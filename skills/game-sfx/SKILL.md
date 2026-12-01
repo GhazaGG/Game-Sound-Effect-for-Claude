@@ -126,7 +126,7 @@ Limits to tell the user about:
 2. **Start from a recipe** in `recipes/` that matches the style. Copy it to `sfx/patches/<name>.json` and edit it for the game's materials and palette. Otherwise write a patch using the category table. `sfx.py` rejects unknown keys, so a typo fails loudly instead of being ignored.
 3. **Render with a picture** into a preview folder while you iterate:
    `python <skill>/scripts/sfx.py sfx/patches/<name>.json -o sfx/preview --png`
-   Once it's right, render the final version (without `--png`) with `-o <audio folder>`. `sfx/preview/` is scratch space, so suggest adding it to `.gitignore`.
+   Once it's right, render the final version (without `--png`) with `-o <audio folder>` (plus `--ogg` / `--target console` / `--godot` as the platform needs, see Delivery). `sfx/preview/` is scratch space, so suggest adding it to `.gitignore`.
 4. **Read the doctor report and open the PNG.** Fix every FAIL/WARN. Check the numbers and the picture match intent: the `pitch` line moves the right way, `hits` is the number of events you meant, the attack is short for impacts, the tail dies out.
 5. **Iterate** 1-3 times, changing one thing at a time. Tell the user what you changed and why in sound terms ("lowered the thump to 60 Hz for more weight"). Then make a `preview.py` file and let them listen.
 6. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them round-robin in the game, never the same one twice in a row.
@@ -251,5 +251,32 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 - **Godot**: import the WAV. Loops rendered by `sfx.py` (a patch with `duration`) carry loop points in a `smpl` chunk, and Godot's default loop mode "Detect From WAV" picks them up. Unreal reads them too. The doctor recognises such files as loops on its own; pass `--loop` for loops without one.
 - **Unity**: use the WAV; Unity compresses it on import. Check "Loop" on the AudioSource. To load clips by name from code (`Resources.Load<AudioClip>("Audio/Hooves/hoof_Dirt_01")`), they must live under `Assets/Resources/`. Otherwise, assign them to serialized `AudioClip` fields. If you keep a synth fallback, make a project check fail when it is used, so a missing file can't silently ship the placeholder.
 - **Unreal**: import the WAV directly.
-- **Web / Phaser / Howler**: convert with `ffmpeg -i x.wav -c:a libvorbis -q:a 5 x.ogg` and add an `.m4a` fallback for Safari. Never use MP3 for loops (the encoder adds a gap).
-- Trigger variants round-robin. Optionally add ±1 semitone of random pitch at runtime on top.
+- **Web / Phaser / Howler**: add `--ogg` to `sfx.py` / `slice.py` (needs ffmpeg; writes `<name>.ogg` next to each WAV, Vorbis q5), and an `.m4a` fallback for Safari. Never use MP3 for loops (the encoder adds a gap). OGG has no loop points: set the engine's loop flag on import.
+- **Platform loudness**: patch levels target mobile/PC (-18 LUFS ladder). `--target console` renders 6 dB quieter (Sony ASWG-R001: -24 LUFS console); `--target mobile` = unchanged. It shifts `master.lufs` and `expect.lufs`, and patches without `master.lufs` are untouched.
+- **Godot variant sets**: `sfx.py patch.json -o <inside the Godot project> --variants 4 --godot [--ogg]` also writes `<name>.tres`, an `AudioStreamRandomizer` (no-repeat random, `res://` paths found from the nearest `project.godot`; errors if there is none). Pitch/volume randomization stays 0 because the variants already differ. Use it as the stream on an `AudioStreamPlayer`.
+- Trigger variants round-robin. Optionally add ±1 semitone of random pitch at runtime on top. Never the same clip twice in a row:
+
+```csharp
+// Unity: drop on the AudioSource's object, assign clips, call Play()
+public class VariantPlayer : MonoBehaviour {
+    public AudioClip[] clips; AudioSource src; int last = -1;
+    void Awake() { src = GetComponent<AudioSource>(); }
+    public void Play() {
+        int i = Random.Range(0, clips.Length);
+        if (i == last && clips.Length > 1) i = (i + 1 + Random.Range(0, clips.Length - 1)) % clips.Length;
+        last = i;
+        src.PlayOneShot(clips[i]);
+    }
+}
+```
+
+```js
+// Howler (Phaser: same idea with this.sound.add per key)
+const sounds = ['hoof_01', 'hoof_02', 'hoof_03', 'hoof_04'].map(n => new Howl({ src: [`sfx/${n}.ogg`, `sfx/${n}.m4a`] }));
+let last = -1;
+function playVariant() {
+  let i;
+  do { i = Math.floor(Math.random() * sounds.length); } while (i === last && sounds.length > 1);
+  sounds[last = i].play();
+}
+```
