@@ -78,7 +78,13 @@ You can also run the scripts yourself:
 ```bash
 python skills/game-sfx/scripts/sfx.py skills/game-sfx/recipes/coin_cartoon.json -o out --variants 4 --png
 python skills/game-sfx/scripts/doctor.py path/to/your/*.wav --png
+
+# straight into a Godot project: 4 variants, OGG, an AudioStreamRandomizer .tres, console loudness
+python skills/game-sfx/scripts/sfx.py skills/game-sfx/recipes/laser_retro.json -o mygame/audio/sfx \
+  --variants 4 --ogg --godot --target console
 ```
+
+`--ogg` needs ffmpeg. For Unity and Phaser/Howler, [SKILL.md](skills/game-sfx/SKILL.md#delivery) has drop-in playback snippets that pick a variant at random, never the same one twice in a row.
 
 ```
 coin_cartoon.wav  0.594s
