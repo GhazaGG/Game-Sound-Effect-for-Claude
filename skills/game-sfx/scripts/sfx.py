@@ -437,7 +437,7 @@ def write_godot(out, name, files):
 
 
 def godot_root(out):
-    d = os.path.realpath(out)  # on-disk letter case: Godot warns on mismatches
+    d = os.path.realpath(out)  # on-disk letter case on Windows: Godot warns on mismatches
     while not os.path.exists(os.path.join(d, "project.godot")):
         if os.path.dirname(d) == d:
             sys.exit(f"--godot: no project.godot found above {os.path.realpath(out)}; write into a Godot project")
