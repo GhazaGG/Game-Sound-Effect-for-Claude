@@ -137,3 +137,18 @@ assert con["expect"] == click["expect"] and con["master"]["lufs"] == click["mast
 d = doctor.loudness(sfx.render(click), SR) - doctor.loudness(sfx.render(con), SR)
 assert abs(d - 6) < 0.5, d
 print("ok --target console")
+
+# --ogg: Vorbis next to the WAV, decodable (skipped without ffmpeg)
+import shutil  # noqa: E402
+
+if shutil.which("ffmpeg"):
+    with tempfile.TemporaryDirectory() as tmp:
+        w = os.path.join(tmp, "click.wav")
+        cx = sfx.render(click)
+        sfx.write_wav(w, cx)
+        assert sfx.write_ogg(w) == os.path.join(tmp, "click.ogg")
+        ox, osr, _ = doctor.read_wav(os.path.join(tmp, "click.ogg"))
+        assert abs(len(ox) - len(cx)) < 0.1 * SR and osr in (SR, 48000), (len(ox), osr)
+    print("ok --ogg")
+else:
+    print("skip --ogg (no ffmpeg)")

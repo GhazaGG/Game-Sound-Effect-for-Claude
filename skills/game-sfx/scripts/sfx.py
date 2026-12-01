@@ -2,7 +2,7 @@
 """Render a JSON sound patch to a game-ready WAV. Python 3.8+ stdlib only.
 
   python sfx.py patch.json [-o OUT_DIR] [--variants N] [--seed S] [--png]
-                           [--target mobile|console]
+                           [--target mobile|console] [--ogg]
 
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
@@ -12,6 +12,7 @@ import math
 import os
 import random
 import struct
+import subprocess
 import sys
 import wave
 
@@ -397,6 +398,23 @@ def write_wav(path, x, loop=False):
             f.write(struct.pack("<I", size))
 
 
+def write_ogg(wav, loop=False):
+    """Vorbis copy next to `wav` (same stem). Missing ffmpeg only warns: the WAV is the deliverable. Returns the path or None."""
+    ogg = os.path.splitext(wav)[0] + ".ogg"
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "5", ogg],
+                           capture_output=True, text=True)
+    except FileNotFoundError:
+        print("WARN --ogg: ffmpeg not found (https://ffmpeg.org), wrote WAV only")
+        return None
+    if r.returncode:
+        print(f"WARN --ogg: ffmpeg failed for {wav}: {r.stderr.strip()}")
+        return None
+    if loop:
+        print(f"  note: {os.path.basename(ogg)} has no loop points; set the loop flag on the OGG import in your engine")
+    return ogg
+
+
 def load_patch(path):
     """Read and validate a patch; sample files become absolute path lists (relative to the patch)."""
     with open(path, encoding="utf-8") as f:
@@ -429,6 +447,7 @@ def main():
     ap.add_argument("--variants", type=int, default=0, help="render N randomized round-robin variants")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
+    ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
     ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
     args = ap.parse_args()
 
@@ -448,6 +467,8 @@ def main():
         path = os.path.join(args.out, stem + ".wav")
         loop = bool(patch.get("duration"))
         write_wav(path, x, loop)
+        if args.ogg:
+            write_ogg(path, loop)
         expect = dict(patch.get("expect") or {})
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
