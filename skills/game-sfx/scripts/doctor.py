@@ -374,7 +374,7 @@ def report(path, m, issues):
 
 def set_report(results, tolerance=1.5):
     """Loudness spread across a set (variants, one sound family). Files more than `tolerance` dB
-    from the set's median LUFS stand out when the game plays them round-robin."""
+    from the set's median LUFS stand out when the game plays them in turn."""
     import statistics
     vals = {p: m["lufs"] for p, m in results if "lufs" in m}
     if len(vals) < 2:

@@ -476,7 +476,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patch")
     ap.add_argument("-o", "--out", default=".")
-    ap.add_argument("--variants", type=int, default=0, help="render N randomized round-robin variants")
+    ap.add_argument("--variants", type=int, default=0, help="render N randomized variants (play at random, never the same twice in a row)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
