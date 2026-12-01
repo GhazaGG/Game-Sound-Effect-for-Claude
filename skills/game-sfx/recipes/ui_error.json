@@ -3,7 +3,7 @@
   "description": "Menu deny: two low square notes falling a minor 3rd (233 -> 196 Hz), softened with a low-pass so it says no without buzzing.",
   "layers": [
     {
-      "wave": "square", "duty": 0.5, "detune_cents": 6,
+      "wave": "square", "duty": 0.5, "detune_cents": 12,
       "freq": [[0, 233], [0.1, 233], [0.1, 196]],
       "env": {"attack": 0.002, "hold": 0.16, "release": 0.08, "curve": 2},
       "filters": [{"type": "lowpass", "cutoff": 2500}]
