@@ -216,11 +216,11 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 | Horse gallop, synth placeholder (`horse_gallop`) | Rejected by ear as toy-like; use only as a stand-in. Loop of 4 strides at 0.42 s, footfalls at 0/0.07/0.16/0.22 s within each stride. Each hoof = click + band-pass noise "clop" (850 Hz, q 5) + sine thump 140→70 Hz + dirt noise. Accent the 4th footfall. Jitter ±8 ms, ±3 dB, ±0.8 st. |
 | Horse gallop, cartoon ✓ | Coconut-shell "clip-clop": woodblock partials alternating 900/640 Hz on the same footfalls + hollow band-pass at 450 Hz (q 6) + a soft accent thump, reverb 0.12 |
 | UI hover | Sine or triangle at 2-3 kHz, 20-40 ms, 6 dB below the click |
-| UI confirm | Two rising notes (major 3rd or 5th), 60 + 120 ms, triangle or square |
-| UI error / deny | Two falling notes, or a buzz at 150-250 Hz (square/saw), 200-300 ms |
-| Laser / shoot | Saw or square, 1500→300 Hz over 100-250 ms + a 5 ms noise click |
-| Explosion | Noise with low-pass sweeping 3 kHz→200 Hz over 0.8-1.5 s, driven sub sine 60→35 Hz, noise crack at the start (HP 1 kHz, 30 ms), -12 LUFS |
-| Power-up | Square or saw sweep 200→1200 Hz over 300-600 ms, or a fast rising arpeggio |
+| UI confirm (`ui_confirm`, awaiting ear check) | Two rising notes (major 3rd or 5th), 60 + 120 ms, triangle or square |
+| UI error / deny (`ui_error`, awaiting ear check) | Two falling notes, or a buzz at 150-250 Hz (square/saw), 200-300 ms |
+| Laser, retro (`laser_retro`, awaiting ear check) | Saw or square, 1500→300 Hz over 100-250 ms + a 5 ms noise click |
+| Explosion, retro (`explosion_retro`, awaiting ear check) | Noise with low-pass sweeping 3 kHz→200 Hz over 0.8-1.5 s, driven sub sine 60→35 Hz, noise crack at the start (HP 1 kHz, 30 ms), -12 LUFS |
+| Power-up, retro (`powerup_retro`, awaiting ear check) | Square or saw sweep 200→1200 Hz over 300-600 ms, or a fast rising arpeggio |
 | Hurt / damage | Square 600→150 Hz over 150 ms + noise burst, a little drive |
 | Death / game over | Square or triangle 600→60 Hz over 0.8-1.2 s, or a slow falling arpeggio |
 | Level-up jingle | Major arpeggio C-E-G-C (523/659/784/1047 Hz), 90 ms per note, last note held 400 ms; layer square + triangle an octave up |
