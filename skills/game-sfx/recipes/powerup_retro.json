@@ -1,0 +1,21 @@
+{
+  "name": "powerup_retro",
+  "description": "Retro power-up: fast rising square arpeggio (C-E-G up two octaves) with a triangle an octave above for sparkle.",
+  "layers": [
+    {
+      "wave": "square", "duty": 0.5,
+      "freq": [[0, 523], [0.05, 523], [0.05, 659], [0.1, 659], [0.1, 784], [0.15, 784], [0.15, 1047], [0.2, 1047], [0.2, 1319], [0.25, 1319], [0.25, 1568], [0.3, 1568], [0.3, 2093]],
+      "env": {"attack": 0.001, "hold": 0.3, "release": 0.15, "curve": 2},
+      "filters": [{"type": "lowpass", "cutoff": 9000}]
+    },
+    {
+      "wave": "triangle",
+      "freq": [[0, 1047], [0.05, 1047], [0.05, 1319], [0.1, 1319], [0.1, 1568], [0.15, 1568], [0.15, 2093], [0.2, 2093], [0.2, 2637], [0.25, 2637], [0.25, 3136], [0.3, 3136], [0.3, 4186]],
+      "env": {"attack": 0.001, "hold": 0.3, "release": 0.12, "curve": 2.5},
+      "gain_db": -10
+    }
+  ],
+  "master": {"lufs": -16, "peak_db": -1, "highpass": 150},
+  "vary": {"pitch": 0.5, "gain_db": 1},
+  "expect": {"pitch": "rising", "duration": [0.3, 0.6], "centroid": [1000, 5000]}
+}
