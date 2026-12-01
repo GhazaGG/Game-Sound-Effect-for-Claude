@@ -56,6 +56,7 @@ def detect(x, min_gap, max_len, rise_db=9.0, floor_db=35.0):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # paths may hold characters a Windows console cannot print
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sources", nargs="+")
     ap.add_argument("-o", "--out", default=".")

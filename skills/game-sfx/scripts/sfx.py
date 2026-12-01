@@ -403,7 +403,7 @@ def write_ogg(wav, loop=False):
     ogg = os.path.splitext(wav)[0] + ".ogg"
     try:
         r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "5", ogg],
-                           capture_output=True, text=True)
+                           capture_output=True, encoding="utf-8", errors="replace")
     except FileNotFoundError:
         print("WARN --ogg: ffmpeg not found (https://ffmpeg.org), wrote WAV only")
         return None
@@ -467,6 +467,7 @@ def retarget(patch, target):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # paths may hold characters a Windows console cannot print
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patch")
     ap.add_argument("-o", "--out", default=".")
