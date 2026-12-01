@@ -15,7 +15,7 @@
       "gain_db": -8
     }
   ],
-  "master": {"lufs": -21, "peak_db": -1, "highpass": 150},
+  "master": {"lufs": -21, "peak_db": -1, "highpass": 300},
   "vary": {"pitch": 0.5, "gain_db": 1},
-  "expect": {"pitch": "falling", "duration": [0.2, 0.3], "centroid": [300, 2000]}
+  "expect": {"pitch": "falling", "duration": [0.2, 0.3], "centroid": [350, 1000]}
 }
