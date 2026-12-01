@@ -2,7 +2,7 @@
 """Render a JSON sound patch to a game-ready WAV. Python 3.8+ stdlib only.
 
   python sfx.py patch.json [-o OUT_DIR] [--variants N] [--seed S] [--png]
-                           [--target mobile|console] [--ogg]
+                           [--target mobile|console] [--ogg] [--godot]
 
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
@@ -415,6 +415,31 @@ def write_ogg(wav, loop=False):
     return ogg
 
 
+def write_godot(out, name, files):
+    """<name>.tres: Godot 4 AudioStreamRandomizer over `files` (res:// paths from the nearest project.godot above `out`)."""
+    root = godot_root(out)
+    ext = [f'[ext_resource type="AudioStream" path="res://{os.path.relpath(f, root).replace(os.sep, "/")}" id="{i}"]'
+           for i, f in enumerate(files, 1)]
+    streams = [f'stream_{i}/stream = ExtResource("{i + 1}")\nstream_{i}/weight = 1.0' for i in range(len(files))]
+    # variation is baked into the files, so no random pitch/volume; mode 0 = PLAYBACK_RANDOM_NO_REPEATS
+    lines = [f'[gd_resource type="AudioStreamRandomizer" load_steps={len(files) + 1} format=3]', "", *ext, "",
+             "[resource]", "playback_mode = 0", "random_pitch = 1.0", "random_volume_offset_db = 0.0",
+             f"streams_count = {len(files)}", *streams]
+    path = os.path.join(out, name + ".tres")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"wrote {path}")
+
+
+def godot_root(out):
+    d = os.path.abspath(out)
+    while not os.path.exists(os.path.join(d, "project.godot")):
+        if os.path.dirname(d) == d:
+            sys.exit(f"--godot: no project.godot found above {os.path.abspath(out)}; write into a Godot project")
+        d = os.path.dirname(d)
+    return d
+
+
 def load_patch(path):
     """Read and validate a patch; sample files become absolute path lists (relative to the patch)."""
     with open(path, encoding="utf-8") as f:
@@ -448,6 +473,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
+    ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
     ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
     args = ap.parse_args()
 
@@ -458,17 +484,20 @@ def main():
     except ValueError as e:
         sys.exit(f"{args.patch}: {e}")
     name = patch.get("name") or os.path.splitext(os.path.basename(args.patch))[0]
+    if args.godot:
+        if not args.variants:
+            sys.exit("--godot needs --variants N")
+        godot_root(args.out)  # fail before rendering
     os.makedirs(args.out, exist_ok=True)
 
     jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(args.variants)] or [(name, args.seed, False, 0)]
-    failed = False
+    failed, written = False, []
     for stem, seed, variant, index in jobs:
         x = render(patch, seed, variant, index)
         path = os.path.join(args.out, stem + ".wav")
         loop = bool(patch.get("duration"))
         write_wav(path, x, loop)
-        if args.ogg:
-            write_ogg(path, loop)
+        written.append((args.ogg and write_ogg(path, loop)) or path)
         expect = dict(patch.get("expect") or {})
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
@@ -478,6 +507,8 @@ def main():
         if args.png:
             doctor.write_png(x, SR, os.path.join(args.out, stem + ".png"))
         failed |= any(level == "FAIL" for level, _ in issues)
+    if args.godot:
+        write_godot(args.out, name, written)
     sys.exit(1 if failed else 0)
 
 

@@ -152,3 +152,21 @@ if shutil.which("ffmpeg"):
     print("ok --ogg")
 else:
     print("skip --ogg (no ffmpeg)")
+
+# --godot: .tres lists the variant files as res:// paths
+with tempfile.TemporaryDirectory() as tmp:
+    sub = os.path.join(tmp, "audio", "sfx")
+    os.makedirs(sub)
+    open(os.path.join(tmp, "project.godot"), "w").close()
+    sfx.write_godot(sub, "ui_click", [os.path.join(sub, f"ui_click_0{i}.wav") for i in (1, 2, 3)])
+    tres = open(os.path.join(sub, "ui_click.tres"), encoding="utf-8").read()
+    assert tres.startswith('[gd_resource type="AudioStreamRandomizer" load_steps=4 format=3]'), tres
+    assert tres.count("[ext_resource") == 3 and "streams_count = 3" in tres
+    assert 'path="res://audio/sfx/ui_click_03.wav" id="3"' in tres and 'stream_2/stream = ExtResource("3")' in tres
+with tempfile.TemporaryDirectory() as tmp:
+    try:
+        sfx.write_godot(tmp, "x", [])
+        raise AssertionError("no project.godot accepted")
+    except SystemExit as e:
+        assert "project.godot" in str(e)
+print("ok --godot")
