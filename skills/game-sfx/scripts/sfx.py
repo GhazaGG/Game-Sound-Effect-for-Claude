@@ -2,6 +2,7 @@
 """Render a JSON sound patch to a game-ready WAV. Python 3.8+ stdlib only.
 
   python sfx.py patch.json [-o OUT_DIR] [--variants N] [--seed S] [--png]
+                           [--target mobile|console]
 
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
@@ -409,6 +410,18 @@ def load_patch(path):
     return patch
 
 
+TARGETS = {"mobile": 0, "console": -6}  # dB vs the patch's loudness ladder; Sony ASWG-R001: -18 LUFS mobile, -24 console
+
+
+def retarget(patch, target):
+    """Shift master.lufs and expect.lufs by the platform offset (a patch without master.lufs is peak-normalized, left alone)."""
+    off = TARGETS[target]
+    if "lufs" in patch.get("master", {}):
+        patch["master"] = {**patch["master"], "lufs": patch["master"]["lufs"] + off}
+    if "lufs" in patch.get("expect", {}):
+        patch["expect"] = {**patch["expect"], "lufs": [v + off for v in patch["expect"]["lufs"]]}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patch")
@@ -416,10 +429,13 @@ def main():
     ap.add_argument("--variants", type=int, default=0, help="render N randomized round-robin variants")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
+    ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
     args = ap.parse_args()
 
     try:
         patch = load_patch(args.patch)
+        if args.target:
+            retarget(patch, args.target)
     except ValueError as e:
         sys.exit(f"{args.patch}: {e}")
     name = patch.get("name") or os.path.splitext(os.path.basename(args.patch))[0]

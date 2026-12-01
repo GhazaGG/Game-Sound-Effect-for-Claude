@@ -126,3 +126,14 @@ assert 'license:"Creative Commons 0"' in a["filter"] and "single_event:true" in 
 assert a["sort"] == "score" and "similar_to" not in a
 assert b["similar_to"] == 434804 and b["similarity_space"] == "laion_clap" and "sort" not in b and "Creative Commons 0" in b["filter"]
 print("ok freesound queries")
+
+# --target console renders 6 LU quieter than the patch as written
+import copy  # noqa: E402
+
+click = sfx.load_patch(os.path.join(os.path.dirname(recipes[0]), "ui_click.json"))
+con = copy.deepcopy(click)
+sfx.retarget(con, "console")
+assert con["expect"] == click["expect"] and con["master"]["lufs"] == click["master"]["lufs"] - 6
+d = doctor.loudness(sfx.render(click), SR) - doctor.loudness(sfx.render(con), SR)
+assert abs(d - 6) < 0.5, d
+print("ok --target console")
