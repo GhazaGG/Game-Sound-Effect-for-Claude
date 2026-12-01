@@ -142,6 +142,9 @@ con = copy.deepcopy(nolufs)
 sfx.retarget(con, "console")
 d = doctor.loudness(sfx.render(nolufs), SR) - doctor.loudness(sfx.render(con), SR)
 assert abs(d - 6) < 0.5, d  # peak-normalized patch: the peak ceiling moves instead
+hand = {"master": {"lufs": -18}, "expect": {"lufs": [-20, -16]}}
+sfx.retarget(hand, "console")
+assert hand["master"]["lufs"] == -24 and hand["expect"]["lufs"] == [-26, -22], hand
 print("ok --target console")
 
 # --ogg: Vorbis next to the WAV, decodable (skipped without ffmpeg)
