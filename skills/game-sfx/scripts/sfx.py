@@ -515,6 +515,8 @@ def main():
             doctor.write_png(x, SR, os.path.join(args.out, stem + ".png"))
         failed |= any(level == "FAIL" for level, _ in issues)
     if args.godot:
+        if args.ogg and any(w.endswith(".wav") for w in written):
+            print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
         write_godot(args.out, name, written)
     sys.exit(1 if failed else 0)
 
