@@ -398,6 +398,9 @@ def write_wav(path, x, loop=False):
             f.write(struct.pack("<I", size))
 
 
+_no_ffmpeg = []
+
+
 def write_ogg(wav, loop=False):
     """Vorbis copy next to `wav` (same stem). Missing ffmpeg only warns: the WAV is the deliverable. Returns the path or None."""
     ogg = os.path.splitext(wav)[0] + ".ogg"
@@ -405,7 +408,9 @@ def write_ogg(wav, loop=False):
         r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "libvorbis", "-q:a", "5", ogg],
                            capture_output=True, encoding="utf-8", errors="replace")
     except FileNotFoundError:
-        print("WARN --ogg: ffmpeg not found (https://ffmpeg.org), wrote WAV only")
+        if not _no_ffmpeg:  # once per run
+            print("WARN --ogg: ffmpeg not found (https://ffmpeg.org), wrote WAV only")
+            _no_ffmpeg.append(1)
         return None
     if r.returncode:
         print(f"WARN --ogg: ffmpeg failed for {wav}: {r.stderr.strip()}")

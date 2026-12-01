@@ -159,6 +159,20 @@ if shutil.which("ffmpeg"):
 else:
     print("skip --ogg (no ffmpeg)")
 
+# missing ffmpeg: one WARN per run, not per file (PATH emptied so subprocess cannot find it)
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+old_path, os.environ["PATH"] = os.environ.get("PATH"), ""
+try:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        assert sfx.write_ogg("a.wav") is None and sfx.write_ogg("b.wav") is None
+finally:
+    os.environ["PATH"] = old_path
+assert buf.getvalue().count("WARN") == 1, buf.getvalue()
+print("ok ffmpeg warn once")
+
 # --godot: .tres lists the variant files as res:// paths
 with tempfile.TemporaryDirectory() as tmp:
     sub = os.path.join(tmp, "audio", "sfx")
