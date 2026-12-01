@@ -129,7 +129,7 @@ Limits to tell the user about:
    Once it's right, render the final version (without `--png`) with `-o <audio folder>` (plus `--ogg` / `--target console` / `--godot` as the platform needs, see Delivery). `sfx/preview/` is scratch space, so suggest adding it to `.gitignore`.
 4. **Read the doctor report and open the PNG.** Fix every FAIL/WARN. Check the numbers and the picture match intent: the `pitch` line moves the right way, `hits` is the number of events you meant, the attack is short for impacts, the tail dies out.
 5. **Iterate** 1-3 times, changing one thing at a time. Tell the user what you changed and why in sound terms ("lowered the thump to 60 Hz for more weight"). Then make a `preview.py` file and let them listen.
-6. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them round-robin in the game, never the same one twice in a row.
+6. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them at random in the game, never the same one twice in a row.
 7. **Wire it up** in the engine (see Delivery) and keep the patch JSON in the repo so the sound can be tweaked later.
 
 Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/*.wav --png`.
@@ -251,19 +251,23 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 - **Godot**: import the WAV. Loops rendered by `sfx.py` (a patch with `duration`) carry loop points in a `smpl` chunk, and Godot's default loop mode "Detect From WAV" picks them up. Unreal reads them too. The doctor recognises such files as loops on its own; pass `--loop` for loops without one.
 - **Unity**: use the WAV; Unity compresses it on import. Check "Loop" on the AudioSource. To load clips by name from code (`Resources.Load<AudioClip>("Audio/Hooves/hoof_Dirt_01")`), they must live under `Assets/Resources/`. Otherwise, assign them to serialized `AudioClip` fields. If you keep a synth fallback, make a project check fail when it is used, so a missing file can't silently ship the placeholder.
 - **Unreal**: import the WAV directly.
-- **Web / Phaser / Howler**: add `--ogg` to `sfx.py` / `slice.py` (needs ffmpeg; writes `<name>.ogg` next to each WAV, Vorbis q5), and an `.m4a` fallback for Safari. Never use MP3 for loops (the encoder adds a gap). OGG has no loop points: set the engine's loop flag on import.
-- **Platform loudness**: patch levels target mobile/PC (-18 LUFS ladder). `--target console` renders 6 dB quieter (Sony ASWG-R001: -24 LUFS console); `--target mobile` = unchanged. It shifts `master.lufs` and `expect.lufs`, and patches without `master.lufs` are untouched.
-- **Godot variant sets**: `sfx.py patch.json -o <inside the Godot project> --variants 4 --godot [--ogg]` also writes `<name>.tres`, an `AudioStreamRandomizer` (no-repeat random, `res://` paths found from the nearest `project.godot`; errors if there is none). Pitch/volume randomization stays 0 because the variants already differ. Use it as the stream on an `AudioStreamPlayer`. The `.tres` is regenerated on every run (a uid the editor added is dropped). With `--ogg` it points at the OGGs, but the WAVs are written too and Godot would import both, shipping the audio twice: render into a folder outside the project and copy the OGGs + `.tres` in (then fix the `res://` paths), or delete the WAVs after checking.
-- Trigger variants round-robin. Optionally add ±1 semitone of random pitch at runtime on top. Never the same clip twice in a row:
+- **Web / Phaser / Howler**: add `--ogg` to `sfx.py` / `slice.py` (needs ffmpeg; writes `<name>.ogg` next to each WAV, Vorbis q5), and an `.m4a` fallback for Safari (`ffmpeg -i x.wav -c:a aac -b:a 128k x.m4a`). Never use MP3 for loops (the encoder adds a gap). OGG has no loop points: set the engine's loop flag on import.
+- **Platform loudness**: patch levels target mobile/PC (-18 LUFS ladder). `--target console` targets 6 LUFS lower (Sony ASWG-R001: -24 LUFS console; the limiter cap can make the measured gap smaller); `--target mobile` = unchanged. It shifts `master.lufs` and `expect.lufs`; a patch without `master.lufs` gets `master.peak_db` shifted instead.
+- **Godot variant sets**: `sfx.py patch.json -o <inside the Godot project> --variants 4 --godot [--ogg]` also writes `<name>.tres`, an `AudioStreamRandomizer` (no-repeat random, `res://` paths found from the nearest `project.godot`; errors if there is none). Pitch/volume randomization stays 0 because the variants already differ. Use it as the stream on an `AudioStreamPlayer`. The `.tres` is regenerated on every run (a uid the editor added is dropped). With `--ogg` it points at the OGGs, but the WAVs are written too and Godot would import both, shipping the audio twice: delete the WAVs after checking (the `.tres` only needs the OGGs).
+- Trigger variants at random, never the same clip twice in a row. Optionally add ±1 semitone of random pitch at runtime on top:
 
 ```csharp
-// Unity: drop on the AudioSource's object, assign clips, call Play()
+// Unity: save as VariantPlayer.cs, add to the AudioSource's object, assign clips, call Play()
+using UnityEngine;
+
+[RequireComponent(typeof(AudioSource))]
 public class VariantPlayer : MonoBehaviour {
     public AudioClip[] clips; AudioSource src; int last = -1;
     void Awake() { src = GetComponent<AudioSource>(); }
     public void Play() {
-        int i = Random.Range(0, clips.Length);
-        if (i == last && clips.Length > 1) i = (i + 1 + Random.Range(0, clips.Length - 1)) % clips.Length;
+        if (clips.Length == 0) return;
+        int i = UnityEngine.Random.Range(0, clips.Length);
+        if (i == last && clips.Length > 1) i = (i + 1 + UnityEngine.Random.Range(0, clips.Length - 1)) % clips.Length;
         last = i;
         src.PlayOneShot(clips[i]);
     }
@@ -275,6 +279,7 @@ public class VariantPlayer : MonoBehaviour {
 const sounds = ['hoof_01', 'hoof_02', 'hoof_03', 'hoof_04'].map(n => new Howl({ src: [`sfx/${n}.ogg`, `sfx/${n}.m4a`] }));
 let last = -1;
 function playVariant() {
+  if (!sounds.length) return;
   let i;
   do { i = Math.floor(Math.random() * sounds.length); } while (i === last && sounds.length > 1);
   sounds[last = i].play();
