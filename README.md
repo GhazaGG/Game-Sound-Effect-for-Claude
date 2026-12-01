@@ -101,13 +101,18 @@ Listen to them in [`examples/`](examples/).
 | `coin_retro` | retro | Two-note square pickup |
 | `jump_retro` | retro | Detuned square sweeping up |
 | `hoof_dirt_foley` | grounded | **Recorded** CC0 hoof impact + dirt texture, 4 paired variants (approved by ear in a Unity prototype) |
+| `laser_retro` | retro | Square zap diving 1500 → 300 Hz with a tick |
+| `powerup_retro` | retro | Fast rising square arpeggio, two octaves up |
+| `explosion_retro` | retro | Noise crack, closing rumble, driven sub drop |
+| `ui_error` | retro | Two muted squares falling, a gentle "no" |
 | `ui_click` | any | Tiny tick + blip |
+| `ui_confirm` | any | Two soft triangle notes rising a 5th |
 | `hit` | synth placeholder | Noise snap + saturated thump + crunch. Replace with recordings for a grounded game |
 | `horse_gallop` | synth placeholder | Procedural gallop loop. It sounds toy-like next to real hooves; use only as a stand-in |
 
 Styles are first-class. Tell Claude your game's look and every sound comes from the same palette (see [SKILL.md](skills/game-sfx/SKILL.md#style)).
 
-[SKILL.md](skills/game-sfx/SKILL.md) has a recipe table for 12 more categories: laser, explosion, power-up, hurt, death, jingle, footstep, whoosh, magic and the UI hover, confirm and error sounds.
+[SKILL.md](skills/game-sfx/SKILL.md) has a recipe table for more categories: hurt, death, jingle, footstep, whoosh, magic and UI hover.
 
 ## It learns your game
 
@@ -143,7 +148,7 @@ request → synth or samples?
 - [x] Game-rhythm A/B previews
 - [x] Intent checks: pitch direction, true peak, loop seams, set loudness; loop points in the WAV
 - [ ] More recipes approved by ear (explosion, laser, magic, footsteps per surface)
-- [ ] OGG export and engine import snippets
+- [x] OGG export, Godot `AudioStreamRandomizer` files, Unity and Howler playback snippets, console/mobile loudness targets
 - [ ] Optional AI backends for realistic sounds (ElevenLabs SFX v3, Stable Audio 3)
 - [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable, side by side with a naive beep
 
