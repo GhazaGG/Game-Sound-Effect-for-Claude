@@ -457,10 +457,11 @@ TARGETS = {"mobile": 0, "console": -6}  # dB vs the patch's loudness ladder; Son
 
 
 def retarget(patch, target):
-    """Shift master.lufs and expect.lufs by the platform offset (a patch without master.lufs is peak-normalized, left alone)."""
+    """Shift master.lufs (or master.peak_db when the patch is peak-normalized) and expect.lufs by the platform offset."""
     off = TARGETS[target]
-    if "lufs" in patch.get("master", {}):
-        patch["master"] = {**patch["master"], "lufs": patch["master"]["lufs"] + off}
+    m = patch.get("master", {})
+    key, default = ("lufs", 0) if "lufs" in m else ("peak_db", -1.0)
+    patch["master"] = {**m, key: m.get(key, default) + off}
     if "lufs" in patch.get("expect", {}):
         patch["expect"] = {**patch["expect"], "lufs": [v + off for v in patch["expect"]["lufs"]]}
 
