@@ -1,0 +1,21 @@
+{
+  "name": "laser_retro",
+  "description": "Retro blaster zap: 25% square diving 1500 -> 300 Hz in 150 ms over a tiny noise click.",
+  "layers": [
+    {
+      "wave": "noise",
+      "env": {"attack": 0.0005, "hold": 0.001, "release": 0.005, "curve": 3},
+      "filters": [{"type": "highpass", "cutoff": 2000}, {"type": "lowpass", "cutoff": 10000}],
+      "gain_db": -8
+    },
+    {
+      "wave": "square", "duty": 0.25,
+      "freq": [[0, 1500], [0.15, 300]],
+      "env": {"attack": 0.001, "hold": 0.04, "release": 0.12, "curve": 2},
+      "filters": [{"type": "lowpass", "cutoff": 9000}]
+    }
+  ],
+  "master": {"lufs": -16, "peak_db": -1, "highpass": 150},
+  "vary": {"pitch": 1, "gain_db": 1},
+  "expect": {"pitch": "falling", "duration": [0.1, 0.25], "centroid": [800, 5000]}
+}
