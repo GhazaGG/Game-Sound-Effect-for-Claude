@@ -9,6 +9,7 @@
 [![Zero dependencies](https://img.shields.io/badge/synth-zero%20dependencies-brightgreen.svg)](#privacy--network)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](#install)
 [![Live demo](https://img.shields.io/badge/%F0%9F%8E%A7-listen%20to%20the%20demo-ff8a4c.svg)](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/)
+[![skills.sh](https://www.skills.sh/b/GhazaGG/Game-Sound-Effect-for-Claude)](https://www.skills.sh/ghazagg/game-sound-effect-for-claude)
 [![Engines](https://img.shields.io/badge/engines-Unity%20%C2%B7%20Godot%20%C2%B7%20Unreal%20%C2%B7%20Phaser-555.svg)](#it-learns-your-game)
 
 </div>
