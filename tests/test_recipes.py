@@ -169,6 +169,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert tres.startswith('[gd_resource type="AudioStreamRandomizer" load_steps=4 format=3]'), tres
     assert tres.count("[ext_resource") == 3 and "streams_count = 3" in tres
     assert 'path="res://audio/sfx/ui_click_03.wav" id="3"' in tres and 'stream_2/stream = ExtResource("3")' in tres
+    # letter case comes from the disk, not from what was typed (only differs on case-insensitive filesystems)
+    odd = os.path.join(tmp, "AUDIO", "sfx")
+    if os.path.isdir(odd):
+        for i in (1, 2, 3):
+            open(os.path.join(sub, f"ui_click_0{i}.wav"), "w").close()
+        sfx.write_godot(odd, "ui_click", [os.path.join(odd, f"ui_click_0{i}.wav") for i in (1, 2, 3)])
+        assert 'path="res://audio/sfx/ui_click_01.wav"' in open(os.path.join(sub, "ui_click.tres"), encoding="utf-8").read()
 with tempfile.TemporaryDirectory() as tmp:
     try:
         sfx.write_godot(tmp, "x", [])

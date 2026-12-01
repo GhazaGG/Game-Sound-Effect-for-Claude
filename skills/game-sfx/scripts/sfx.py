@@ -418,7 +418,7 @@ def write_ogg(wav, loop=False):
 def write_godot(out, name, files):
     """<name>.tres: Godot 4 AudioStreamRandomizer over `files` (res:// paths from the nearest project.godot above `out`)."""
     root = godot_root(out)
-    ext = [f'[ext_resource type="AudioStream" path="res://{os.path.relpath(f, root).replace(os.sep, "/")}" id="{i}"]'
+    ext = [f'[ext_resource type="AudioStream" path="res://{os.path.relpath(os.path.realpath(f), root).replace(os.sep, "/")}" id="{i}"]'
            for i, f in enumerate(files, 1)]
     streams = [f'stream_{i}/stream = ExtResource("{i + 1}")\nstream_{i}/weight = 1.0' for i in range(len(files))]
     # variation is baked into the files, so no random pitch/volume; mode 0 = PLAYBACK_RANDOM_NO_REPEATS
@@ -432,10 +432,10 @@ def write_godot(out, name, files):
 
 
 def godot_root(out):
-    d = os.path.abspath(out)
+    d = os.path.realpath(out)  # on-disk letter case: Godot warns on mismatches
     while not os.path.exists(os.path.join(d, "project.godot")):
         if os.path.dirname(d) == d:
-            sys.exit(f"--godot: no project.godot found above {os.path.abspath(out)}; write into a Godot project")
+            sys.exit(f"--godot: no project.godot found above {os.path.realpath(out)}; write into a Godot project")
         d = os.path.dirname(d)
     return d
 
