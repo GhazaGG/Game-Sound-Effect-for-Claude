@@ -11,7 +11,7 @@ You cannot hear. This skill replaces hearing with four things:
 - a **sample pipeline** for real-world sounds
 - a **doctor** that measures the result and draws a spectrogram you can look at
 
-The user's ears are the final judge, so always hand them a preview.
+The user's ears are the final judge, so always hand them something to listen to: a review page (`review.py`) for a set of sounds, a `preview.py` file for sounds in the game's rhythm.
 
 Scripts live next to this file (Python 3.8+):
 
@@ -22,6 +22,7 @@ Scripts live next to this file (Python 3.8+):
 | `scripts/freesound.py` | Search CC0 recordings, find ones that sound like a good find, download | `FREESOUND_API_KEY` |
 | `scripts/slice.py` | Cut clean single hits out of a recording | ffmpeg for non-WAV sources |
 | `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib |
+| `scripts/review.py` | One self-contained HTML page to listen to and judge every sound (Keep/Redo, score, ★ Best, notes, Copy results), every review round side by side | stdlib; ffmpeg to embed OGG |
 
 ## Step 0: know the project (before the first sound)
 
@@ -60,13 +61,33 @@ sfx/patches/<name>.json   one patch per sound (the editable source)
 When the user says something like "the coin is too shrill" or "the jump needs more bounce":
 
 1. Open `sfx/patches/<name>.json`.
-2. Translate the words into parameters. For example:
-   - shrill → lower the notes or the FM index, low-pass at 6-8 kHz
-   - weak → add a driven sub layer or a longer body
-   - cheap/generic → add a layer or partials, a small room, pitch that moves
-   - too long → shorter release, less reverb
+2. Translate the words into parameters with the table below. Change only what the words point at, and check the patch's `description` still says what the sound is.
 3. Re-render to the **same file name**, so the game's references keep working.
 4. Add one line to Decisions in `SOUND_STYLE.md` (e.g. "coin: lowered a 4th, players found it shrill"), so future sounds don't repeat the mistake.
+
+### Words → parameters
+
+Proven in review rounds by ear:
+
+| User says | What worked |
+|---|---|
+| shrill / piercing / too high | Lower 2-4 semitones or an octave, -2 to -3 LUFS, low-pass 6-8 kHz |
+| thin / not thick enough | Add a triangle an octave below at -5 to -8 dB; don't change the melody itself |
+| fake / out of tune | FM ratio 2 with a low index (0.8-1.5) instead of ratio 3 or 1.4; keep every note in the scale (`key`) |
+| "not high enough" after lowering it | Restore the original notes, keep the new softer timbre |
+| "ends up" when it should fall | No chord change; one falling melodic line plus an octave |
+| a low note is "only for harmony" | That layer -10 to -15 dB; the high melody stays the lead |
+| weak | A driven sub layer or a longer body |
+| cheap / generic | Another layer or partials, a small room, pitch that moves |
+| too long | Shorter release, less reverb |
+| "like X but more Y" / ★ Best on X | Start from X's patch (its waves, FM, partials, room) and change only Y |
+
+**Rejected by ear**, so don't reach for these:
+- FM bells at ratio 3 or 1.4 high up (heard as fake and out of tune).
+- Glints from random frequencies: use notes in the scale.
+- A single note at G6 or above at -21 LUFS or louder.
+- Error sounds built from a chord change: use one falling line.
+- Fixing "thin" by lowering the melody: it is heard as "not high enough". Add a layer below instead.
 
 ## Synth or samples: choose before designing
 
@@ -129,9 +150,27 @@ Limits to tell the user about:
    Once it's right, render the final version (without `--png`) with `-o <audio folder>` (plus `--ogg` / `--target console` / `--godot` as the platform needs, see Delivery). `sfx/preview/` is scratch space, so suggest adding it to `.gitignore`.
    A whole pack at once: `sfx.py "sfx/patches/**/*.json" -o <audio folder> [--mirror-dirs] [--only coin,jump]`. Quote the glob (`**` works on Windows too). It prints the doctor report per file, then one summary line per sound (variants, LUFS, pitch, OK/WARN/FAIL) and a total; it exits 1 if anything FAILs or a patch doesn't load, but carries on with the rest. `--mirror-dirs` keeps each patch's sub-folder under `-o` (relative to the glob's fixed folder, `sfx/patches` above); `--only a,b` filters by patch name or file name and fails on a name that matched nothing. Pass globs, not bare folders; two patches writing the same file is an error.
 4. **Read the doctor report and open the PNG.** Fix every FAIL/WARN. Check the numbers and the picture match intent: the `pitch` line moves the right way, `hits` is the number of events you meant, the attack is short for impacts, the tail dies out.
-5. **Iterate** 1-3 times, changing one thing at a time. Tell the user what you changed and why in sound terms ("lowered the thump to 60 Hz for more weight"). Then make a `preview.py` file and let them listen.
-6. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` (or `"render": {"variants": 4}` in the patch, so a batch needs no manifest) writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them at random in the game, never the same one twice in a row.
-7. **Wire it up** in the engine (see Delivery) and keep the patch JSON in the repo so the sound can be tweaked later.
+5. **Iterate** 1-3 times, changing one thing at a time. Tell the user what you changed and why in sound terms ("lowered the thump to 60 Hz for more weight").
+6. **Let the user listen.** Build a review page from the rendered set and keep the round:
+   ```
+   python <skill>/scripts/review.py "<audio folder>/*.wav" --patches "sfx/patches/**/*.json" \
+     --title "<game> SFX" --snapshot sfx/review
+   ```
+   - `--snapshot sfx/review` copies the files into `sfx/review/vN/` (the next free N) and writes `sfx/review/review.html` with every kept round side by side, latest first. Without it, `-o review.html` is a one-off page.
+   - The page is one file with the audio inside (data: URIs), so it plays in any browser with no other files and no network. It embeds WAV, or OGG Vorbis when the page would pass 20 MB and ffmpeg is there; `--ogg` / `--wav` force it, `--png` adds a spectrogram per file. The script prints the page size.
+   - Give the user the path. They play each sound (one at a time), press Keep or Redo, give an optional 1-10 score, ★ Best ("use this as the palette reference"), write notes guided by the "How to comment" block, then press **Copy results** and paste the text to you: one line per judged sound, e.g. `coin: keep 8/10 ★ (bright, love it)` / `jump: redo 4/10 (too thin at the end)`. Their choices are kept in the browser between visits.
+   - Store the pasted text: save it to a file and run `review.py --record sfx/review vN results.txt` (or pipe it to `--record sfx/review vN -`). The verdicts land in `sfx/review/rounds.json`, each line verbatim, so the next page shows the user their own words next to the old version.
+   - Map the words to parameters (Words → parameters, under "Changing a sound later"); the lowest scores first, Keep means don't touch, ★ Best is the timbre to borrow for the redos. Re-render to the **same names**.
+   - Before the next snapshot, write one line per changed sound into `rounds.json` under the round you are about to make (one past the highest `vN` folder), so the page shows what changed:
+     ```json
+     {"v2": {"verdicts": {"jump": {"line": "redo 4/10 (too thin at the end)", "verdict": "redo",
+                                   "score": 4, "best": false, "notes": "too thin at the end"}}},
+      "v3": {"changes": {"jump": "added a triangle an octave below at -6 dB, melody unchanged"}}}
+     ```
+     `changes` is `{sound name: one line}`; leave `verdicts` to `--record`. Then snapshot again (the command above). `review.py --rounds sfx/review` rebuilds the page from the kept rounds alone, e.g. after editing `changes`.
+   - For sounds heard in a rhythm (footsteps, gallops, sequences), also make a `preview.py` file.
+7. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` (or `"render": {"variants": 4}` in the patch, so a batch needs no manifest) writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them at random in the game, never the same one twice in a row.
+8. **Wire it up** in the engine (see Delivery) and keep the patch JSON in the repo so the sound can be tweaked later.
 
 Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/*.wav --png`.
 
