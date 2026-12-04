@@ -355,6 +355,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o", "ui_click.wav")), r
 print("ok literal brackets")
 
+# a folder (or a glob matching only folders) is a clear message, not a crash
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "sub"))
+    for arg in (os.path.join(tmp, "sub"), os.path.join(tmp, "s*")):
+        r = run_sfx(arg, "-o", os.path.join(tmp, "o"), "--mirror-dirs")
+        assert r.returncode == 1 and "is a folder" in r.stderr and "Traceback" not in r.stderr, r
+    assert "no patch matches" in run_sfx(os.path.join(tmp, "z*.json")).stderr
+print("ok folder args")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)

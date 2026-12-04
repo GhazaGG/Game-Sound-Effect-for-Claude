@@ -579,6 +579,8 @@ def expand(patterns):
     out, seen = [], set()
     for pat in patterns:
         hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) and not os.path.exists(pat) else [pat]  # boss[1].json is a file name
+        if any(map(os.path.isdir, hits)) and not any(map(os.path.isfile, hits)):
+            sys.exit(f"{pat!r} is a folder, pass a glob like {pat.rstrip('/' + os.sep)}/**/*.json")
         if not hits:
             sys.exit(f"no patch matches {pat!r}")
         for h in hits:
