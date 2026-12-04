@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Write one self-contained HTML page where the user listens to every sound and judges it.
+
+  python review.py "out/*.wav" [--patches "sfx/patches/**/*.json"] [--title "SFX review"] [-o review.html]
+                   [--ogg | --wav] [--png]
+
+Variants (name_01..N) are grouped under one sound. Audio is embedded as data: URIs, so the
+page plays from any viewer with no other files and makes no network requests. WAV is embedded
+as is unless the page would pass 20 MB, then OGG Vorbis (needs ffmpeg); --ogg / --wav force it.
+"""
+import argparse
+import base64
+import glob
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import doctor  # noqa: E402
+
+AUDIO = (".wav", ".ogg")
+AUTO_OGG_BYTES = 20 * 1024 * 1024  # embedded WAV above this -> OGG (when ffmpeg is there)
+
+
+def expand(patterns):
+    """Globs (incl. **) and paths -> sorted audio files, each once; Windows shells do not expand globs."""
+    out = {}
+    for pat in patterns:
+        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) and not os.path.exists(pat) else [pat]
+        hits = [h for h in hits if os.path.isfile(h) and h.lower().endswith(AUDIO)]
+        if not hits:
+            sys.exit(f"no WAV/OGG file matches {pat!r}")
+        for h in hits:
+            out.setdefault(os.path.normcase(os.path.abspath(h)), h)
+    return sorted(out.values(), key=lambda p: os.path.basename(p).lower())
+
+
+def group(paths):
+    """Audio files -> {sound name: [files]}; name_01..N become one sound, a WAV beats an OGG of the same stem."""
+    stems = {}
+    for p in paths:
+        stem = os.path.splitext(os.path.basename(p))[0]
+        if stem not in stems or p.lower().endswith(".wav"):
+            stems[stem] = p
+    groups = {}
+    for stem in sorted(stems):
+        m = re.fullmatch(r"(.+)_(\d{2,3})", stem)
+        groups.setdefault(m.group(1) if m else stem, []).append((stem, stems[stem]))
+    out = {}
+    for name, members in groups.items():
+        if len(members) == 1 and members[0][0] != name:  # a lone level_01 keeps its own name
+            name = members[0][0]
+        out[name] = [p for _, p in members]
+    return dict(sorted(out.items()))
+
+
+def descriptions(patterns):
+    """Patch globs -> {patch name and file stem: description}."""
+    out = {}
+    for pat in patterns or ():
+        for path in sorted(glob.glob(pat, recursive=True)):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    patch = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(patch, dict) and patch.get("description"):
+                out[os.path.splitext(os.path.basename(path))[0]] = patch["description"]
+                out[str(patch.get("name", ""))] = patch["description"]
+    return out
+
+
+def have_ffmpeg():
+    try:
+        subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True)
+        return True
+    except (OSError, subprocess.CalledProcessError):
+        return False
+
+
+def audio_uri(path, ogg):
+    """data: URI for one file; WAV becomes OGG Vorbis (q5) when `ogg`."""
+    if ogg and path.lower().endswith(".wav"):
+        data = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-c:a", "libvorbis", "-q:a", "5", "-f", "ogg", "-"],
+                              capture_output=True, check=True).stdout
+        mime = "audio/ogg"
+    else:
+        with open(path, "rb") as f:
+            data = f.read()
+        mime = "audio/ogg" if path.lower().endswith(".ogg") else "audio/wav"
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
+
+def measure(path, png):
+    """Doctor one-liner (LUFS, pitch, length) and an optional spectrogram data URI."""
+    x, sr, _ = doctor.read_wav(path)
+    m, _ = doctor.analyze(x, sr)
+    if "lufs" not in m:
+        line = "silent"
+    else:
+        pitch = m.get("pitch")
+        pitch = (f"pitch {pitch} {m['pitch_st']:+.1f} st" if m.get("pitch_st") is not None and pitch != "polyphonic"
+                 else f"pitch {pitch or 'untracked'}")
+        line = f"{m['lufs']:.1f} LUFS · {pitch} · {m['duration']:.2f} s"
+    img = None
+    if png:
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        try:
+            doctor.write_png(x, sr, tmp, cols=300, wave_h=32, spec_h=110)
+            with open(tmp, "rb") as f:
+                img = "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
+        finally:
+            os.remove(tmp)
+    return line, img
+
+
+def choose_ogg(files, force_ogg, force_wav):
+    wav_bytes = sum(os.path.getsize(f) for f in files)
+    want = force_ogg or (not force_wav and wav_bytes * 4 / 3 > AUTO_OGG_BYTES)
+    if want and not have_ffmpeg():
+        print("WARN ffmpeg not found (https://ffmpeg.org): embedding WAV, the page will be large")
+        return False
+    return want
+
+
+def e(text):
+    return html.escape(str(text), quote=True)
+
+
+def sound_card(sound, ogg, png):
+    """One card: players per variant and round, the doctor line, and the verdict controls."""
+    name = sound["name"]
+    cells = []
+    for i, rnd in enumerate(sound["rounds"]):
+        players = []
+        for path in rnd["files"]:
+            line, img = measure(path, png)
+            stem = os.path.splitext(os.path.basename(path))[0]
+            label = stem[len(name):].lstrip("_") or ("play" if len(rnd["files"]) == 1 else stem)
+            players.append(
+                f'<div class="var"><span class="vl">{e(label)}</span>'
+                f'<audio controls preload="none" src="{audio_uri(path, ogg)}" aria-label="{e(stem)}"></audio>'
+                f'<span class="doc">{e(line)}</span>'
+                + (f'<img src="{img}" alt="spectrogram of {e(stem)}" loading="lazy">' if img else "") + "</div>")
+        meta = ""
+        if rnd.get("changes"):
+            meta += f'<p class="chg"><b>Changed:</b> {e(rnd["changes"])}</p>'
+        if rnd.get("verdict"):
+            meta += f'<p class="said"><b>You said:</b> {e(rnd["verdict"])}</p>'
+        head = ""
+        if rnd.get("label"):
+            head = f'<div class="rl">{e(rnd["label"])}{" · now" if i == 0 else ""}</div>'
+        cells.append(f'<div class="round{" now" if i == 0 else ""}">{head}{"".join(players)}{meta}</div>')
+    desc = f'<p class="desc">{e(sound["desc"])}</p>' if sound.get("desc") else ""
+    score = "".join(f'<option value="{n}">{n}</option>' for n in range(10, 0, -1))
+    return f"""<article class="card" data-name="{e(name)}">
+<header><h2>{e(name)}</h2><span class="tag">{len(sound['rounds'][0]['files'])} file{'s' * (len(sound['rounds'][0]['files']) != 1)}</span></header>
+{desc}<div class="rounds">{''.join(cells)}</div>
+<div class="judge" role="group" aria-label="verdict for {e(name)}">
+<button type="button" class="v keep" data-v="keep" aria-pressed="false">Keep</button>
+<button type="button" class="v redo" data-v="redo" aria-pressed="false">Redo</button>
+<label class="sc">Score <select aria-label="score for {e(name)}"><option value="">–</option>{score}</select></label>
+<button type="button" class="best" aria-pressed="false" title="use this as the palette reference">★ Best</button>
+</div>
+<label class="nl"><span>Notes</span><textarea rows="2" placeholder="what bothers you, and which way to change it"></textarea></label>
+</article>"""
+
+
+CSS = """
+:root{color-scheme:dark;--bg:#0c0e12;--bg2:#12151b;--card:#161a22;--line:#242a35;--line2:#2f3744;
+--fg:#eceef3;--mute:#98a2b3;--dim:#6b7585;--acc:#ff8a4c;--acc2:#ffb27d;--bad:#ff6b6b;--ok:#5ad19a;
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 var(--sans)}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+h1{font-size:1.6rem;letter-spacing:-.02em;margin:8px 0 4px}
+h1 small{color:var(--acc);font:600 .9rem var(--mono);margin-left:8px}
+.sub{color:var(--mute);margin:0 0 18px}
+button,select,textarea{font:inherit;color:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.card.playing{border-color:var(--acc)}
+.card header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card h2{margin:0;font:600 1rem var(--mono);overflow-wrap:anywhere}
+.tag{font:.7rem var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim);white-space:nowrap}
+.desc{margin:0;color:var(--mute);font-size:.88rem}
+.rounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.round{display:flex;flex-direction:column;gap:8px;min-width:0}
+.round:not(.now){border-left:2px solid var(--line2);padding-left:10px;opacity:.9}
+.rl{font:600 .75rem var(--mono);color:var(--acc);text-transform:uppercase;letter-spacing:.08em}
+.round:not(.now) .rl{color:var(--dim)}
+.var{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center}
+.vl{font:.75rem var(--mono);color:var(--dim);min-width:2.2em}
+audio{width:100%;height:36px;min-width:0}
+.doc{grid-column:2;font:.72rem var(--mono);color:var(--dim)}
+.var img{grid-column:2;width:100%;border-radius:6px;background:#000}
+.chg,.said{margin:0;font-size:.84rem;color:var(--mute)}
+.said{color:var(--acc2)}
+.chg b,.said b{color:var(--fg);font-weight:600}
+.judge{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.judge button{background:none;border:1px solid var(--line2);border-radius:999px;padding:6px 14px;cursor:pointer;min-height:36px}
+.judge button:hover{border-color:var(--mute)}
+.keep[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#06140d}
+.redo[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#1a0606}
+.best[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#16100b}
+.sc{display:flex;gap:6px;align-items:center;color:var(--mute);font-size:.88rem}
+select,textarea{background:var(--bg2);border:1px solid var(--line2);border-radius:8px;padding:5px 8px}
+.nl{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--dim)}
+textarea{width:100%;resize:vertical;font-size:.9rem}
+@media(max-width:520px){.grid{grid-template-columns:1fr}.wrap{padding:12px 10px 40px}}
+"""
+
+JS = r"""
+(function(){
+  // one sound at a time
+  document.addEventListener('play', function(ev){
+    document.querySelectorAll('audio').forEach(function(a){ if(a !== ev.target) a.pause(); });
+    document.querySelectorAll('.card.playing').forEach(function(c){ c.classList.remove('playing'); });
+    var c = ev.target.closest('.card'); if(c) c.classList.add('playing');
+  }, true);
+  document.addEventListener('pause', function(ev){
+    var c = ev.target.closest && ev.target.closest('.card'); if(c) c.classList.remove('playing');
+  }, true);
+  document.querySelectorAll('.card').forEach(function(card){
+    var v = card.querySelectorAll('.v'), best = card.querySelector('.best');
+    v.forEach(function(b){ b.addEventListener('click', function(){
+      var on = b.getAttribute('aria-pressed') !== 'true';
+      v.forEach(function(o){ o.setAttribute('aria-pressed', 'false'); });
+      b.setAttribute('aria-pressed', String(on)); changed();
+    }); });
+    best.addEventListener('click', function(){
+      best.setAttribute('aria-pressed', String(best.getAttribute('aria-pressed') !== 'true')); changed();
+    });
+    card.querySelector('select').addEventListener('change', changed);
+    card.querySelector('textarea').addEventListener('input', changed);
+  });
+  function changed(){}
+})();
+"""
+
+
+def page(sounds, title, label, ogg, png):
+    cards = "\n".join(sound_card(s, ogg, png) for s in sounds)
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{e(title)}{' · ' + e(label) if label else ''}</title><style>{CSS}</style></head>
+<body><main class="wrap" data-title="{e(title)}" data-round="{e(label or '')}">
+<h1>{e(title)}{f'<small>{e(label)}</small>' if label else ''}</h1>
+<p class="sub">{len(sounds)} sound{'s' * (len(sounds) != 1)}. Listen to each one, judge it, then copy your results back to the agent.</p>
+<div class="grid">
+{cards}
+</div></main><script>{JS}</script></body></html>
+"""
+
+
+def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False):
+    """Write the page; returns its size in bytes."""
+    files = [f for s in sounds for r in s["rounds"] for f in r["files"]]
+    ogg = choose_ogg(files, force_ogg, force_wav)
+    text = page(sounds, title, label, ogg, png)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    size = os.path.getsize(out)
+    print(f"{out}  {len(sounds)} sounds, {len(files)} files, audio as {'OGG' if ogg else 'WAV'}, {size / 1024 / 1024:.1f} MB")
+    return size
+
+
+def main():
+    sys.stdout.reconfigure(errors="replace")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="*", help="WAV/OGG files or quoted globs (** works)")
+    ap.add_argument("--patches", nargs="+", metavar="GLOB", help="patch JSONs: show each sound's description")
+    ap.add_argument("--title", default="SFX review")
+    ap.add_argument("-o", "--out", default="review.html")
+    fmt = ap.add_mutually_exclusive_group()
+    fmt.add_argument("--ogg", action="store_true", help="embed OGG Vorbis (needs ffmpeg); default only above 20 MB")
+    fmt.add_argument("--wav", action="store_true", help="always embed WAV")
+    ap.add_argument("--png", action="store_true", help="add a small spectrogram per file")
+    args = ap.parse_args()
+    if not args.files:
+        ap.error("give WAV/OGG files or globs")
+    desc = descriptions(args.patches)
+    sounds = [{"name": n, "desc": desc.get(n, ""), "rounds": [{"label": None, "files": fs}]}
+              for n, fs in group(expand(args.files)).items()]
+    build(sounds, args.title, None, args.out, args.ogg, args.wav, args.png)
+
+
+if __name__ == "__main__":
+    main()

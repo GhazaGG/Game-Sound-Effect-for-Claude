@@ -525,3 +525,29 @@ with tempfile.TemporaryDirectory() as tmp:
         r = run_sfx(*pair, "--mirror-dirs")
         assert r.returncode == 1 and "different drives" in r.stderr and "Traceback" not in r.stderr, r
         print("ok two drives")
+
+# review page: variants grouped, one self-contained file, every sound embedded, no network references
+import review  # noqa: E402
+
+REVIEW = os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts", "review.py")
+blip = [math.sin(2 * math.pi * 880 * i / SR) * (1 - i / 2205) for i in range(2205)]
+g = review.group(["a/coin_01.wav", "a/coin_02.wav", "a/coin_02.ogg", "a/jump.wav", "a/jump.ogg", "a/level_01.wav", "a/hit_cartoon.wav"])
+assert g == {"coin": ["a/coin_01.wav", "a/coin_02.wav"], "hit_cartoon": ["a/hit_cartoon.wav"],
+             "jump": ["a/jump.wav"], "level_01": ["a/level_01.wav"]}, g
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "snd"))
+    for stem in ("coin_01", "coin_02", "jump"):
+        sfx.write_wav(os.path.join(tmp, "snd", stem + ".wav"), blip)
+    with open(os.path.join(tmp, "coin.json"), "w") as f:
+        json.dump({"name": "coin", "description": "bright <pickup>", "layers": []}, f)
+    page = os.path.join(tmp, "r.html")
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "**", "*.wav"), "--patches", os.path.join(tmp, "*.json"),
+                        "--title", "Round test", "-o", page], capture_output=True, text=True)
+    assert r.returncode == 0, r
+    text = open(page, encoding="utf-8").read()
+    assert "http" not in text.replace("http-equiv", ""), "page must not reference the network"
+    assert text.count('data-name="') == 2 and "bright &lt;pickup&gt;" in text
+    for stem in ("coin_01", "coin_02", "jump"):
+        with open(os.path.join(tmp, "snd", stem + ".wav"), "rb") as f:
+            assert review.base64.b64encode(f.read()).decode() in text, stem
+print("ok review page")
