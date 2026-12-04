@@ -32,30 +32,49 @@ AUDIO = (".wav", ".ogg")
 AUTO_OGG_BYTES = 20 * 1024 * 1024  # embedded WAV above this -> OGG (when ffmpeg is there)
 
 
-def expand(patterns, quiet=False):
-    """Globs (incl. **) and paths -> sorted audio files, each once; Windows shells do not expand globs."""
+def expand(patterns, quiet=False, base=None):
+    """Globs (incl. **) and paths -> [(file, rel)], each file once; Windows shells do not expand globs.
+    rel is the path below the glob's fixed folder ('/' separators): out/**/*.wav gives hoof/hoof_dirt_01.wav
+    for out/hoof/hoof_dirt_01.wav, so sfx.py --mirror-dirs folders stay apart. A plain path's rel is its file name."""
     out = {}
     for pat in patterns:
-        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) and not os.path.exists(pat) else [pat]
+        is_glob = glob.has_magic(pat) and not os.path.exists(pat)  # boss[1].wav is a file name
+        hits = sorted(glob.glob(pat, recursive=True)) if is_glob else [pat]
         hits = [h for h in hits if os.path.isfile(h) and h.lower().endswith(AUDIO)]
         if not hits and not quiet:
             sys.exit(f"no WAV/OGG file matches {pat!r}")
+        fixed = base
+        if fixed is None:
+            fixed = pat if is_glob else os.path.dirname(pat)
+            while is_glob and glob.has_magic(fixed):
+                fixed = os.path.dirname(fixed)
         for h in hits:
-            out.setdefault(os.path.normcase(os.path.abspath(h)), h)
-    return sorted(out.values(), key=lambda p: os.path.basename(p).lower())
+            rel = os.path.relpath(os.path.abspath(h), os.path.abspath(fixed or ".")).replace(os.sep, "/")
+            out.setdefault(os.path.normcase(os.path.abspath(h)), (h, rel))
+    return sorted(out.values(), key=lambda t: t[1].lower())
 
 
-def group(paths):
-    """Audio files -> {sound name: [files]}; name_01..N become one sound, a WAV beats an OGG of the same stem."""
-    stems = {}
-    for p in paths:
-        stem = os.path.splitext(os.path.basename(p))[0]
-        if stem not in stems or p.lower().endswith(".wav"):
-            stems[stem] = p
+def group(items):
+    """[(file, rel)] (or plain paths) -> {sound name: [files]}. name_01..N become one sound, a WAV beats an
+    OGG of the same name, and a sound in a sub-folder is named folder/name. Two files with one name is an error."""
+    stems, clash = {}, {}
+    for it in items:
+        path, rel = (it, os.path.basename(it)) if isinstance(it, str) else it
+        stem = os.path.splitext(rel)[0]
+        old = stems.get(stem)
+        if old and old.lower().endswith(".wav") == path.lower().endswith(".wav"):
+            clash.setdefault(stem, [old]).append(path)
+        elif not old or path.lower().endswith(".wav"):
+            stems[stem] = path
+    if clash:
+        sys.exit("one sound name, several files (use a glob with ** over their common folder, e.g. \"out/**/*.wav\", "
+                 "so each keeps its sub-folder in its name):\n" + "\n".join(f"  {n}: {', '.join(ps)}" for n, ps in clash.items()))
     groups = {}
     for stem in sorted(stems):
-        m = re.fullmatch(r"(.+)_(\d{2,3})", stem)
-        groups.setdefault(m.group(1) if m else stem, []).append((stem, stems[stem]))
+        folder, _, base = stem.rpartition("/")
+        m = re.fullmatch(r"(.+)_(\d{2,3})", base)
+        key = (folder + "/" if folder else "") + (m.group(1) if m else base)
+        groups.setdefault(key, []).append((stem, stems[stem]))
     out = {}
     for name, members in groups.items():
         if len(members) == 1 and members[0][0] != name:  # a lone level_01 keeps its own name
@@ -174,7 +193,7 @@ def sound_card(sound, ogg, png, cache=None):
         for path in rnd["files"]:
             line, img = measure(path, png and i == 0, cache)  # spectrograms for the current round only
             stem = os.path.splitext(os.path.basename(path))[0]
-            label = "" if len(rnd["files"]) == 1 else stem[len(name):].lstrip("_") or stem
+            label = "" if len(rnd["files"]) == 1 else stem[len(name.rpartition("/")[2]):].lstrip("_") or stem
             players.append(
                 f'<div class="var"><span class="vl">{e(label)}</span>'
                 f'<audio controls preload="none" src="{audio_uri(path, ogg)}" aria-label="{e(stem)}"></audio>'
@@ -428,15 +447,17 @@ def round_dirs(root):
     return sorted(found)
 
 
-def snapshot(files, root):
-    """Copy the files into root/vN (N = one past the highest round so far). Returns 'vN'."""
+def snapshot(items, root):
+    """Copy [(file, rel)] from expand() into root/vN/rel (N = one past the highest round so far). Returns 'vN'."""
+    keep = {f for fs in group(items).values() for f in fs}
     n = max([k for k, _ in round_dirs(root)], default=0) + 1
     dest = os.path.join(root, f"v{n}")
     os.makedirs(dest)
-    for fs in group(files).values():
-        for f in fs:
-            shutil.copy2(f, dest)
-    print(f"snapshot: {len(os.listdir(dest))} files -> {dest}")
+    for path, rel in items:
+        if path in keep:
+            os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+            shutil.copy2(path, os.path.join(dest, rel))
+    print(f"snapshot: {len(keep)} files -> {dest}")
     return f"v{n}"
 
 
@@ -458,7 +479,7 @@ def round_sounds(root, desc):
     if not dirs:
         sys.exit(f"no rounds in {root} (make one with --snapshot {root})")
     info = load_rounds(root)
-    by_round = [(f"v{n}", group(expand([os.path.join(d, "*")], quiet=True))) for n, d in reversed(dirs)]
+    by_round = [(f"v{n}", group(expand([os.path.join(d, "**", "*")], quiet=True, base=d))) for n, d in reversed(dirs)]
     sounds = []
     for name in by_round[0][1]:
         rounds = []
@@ -468,7 +489,7 @@ def round_sounds(root, desc):
                 verdict = r.get("verdicts", {}).get(name)
                 rounds.append({"label": label, "files": groups[name], "changes": r.get("changes", {}).get(name, ""),
                                "verdict": verdict.get("line", "") if isinstance(verdict, dict) else verdict or ""})
-        sounds.append({"name": name, "desc": desc.get(name, ""), "rounds": rounds})
+        sounds.append({"name": name, "desc": desc.get(name) or desc.get(name.rpartition("/")[2], ""), "rounds": rounds})
     return sounds, by_round[0][0]
 
 
@@ -554,7 +575,7 @@ def main():
     if root:
         sounds, label = round_sounds(root, desc)
     else:
-        sounds, label = [{"name": n, "desc": desc.get(n, ""), "rounds": [{"label": None, "files": fs}]}
+        sounds, label = [{"name": n, "desc": desc.get(n) or desc.get(n.rpartition("/")[2], ""), "rounds": [{"label": None, "files": fs}]}
                          for n, fs in group(expand(args.files)).items()], None
     build(sounds, args.title, label, args.out or os.path.join(root or "", "review.html"), args.ogg, args.wav, args.png, root)
 

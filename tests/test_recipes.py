@@ -630,3 +630,21 @@ with tempfile.TemporaryDirectory() as tmp:
         review.doctor.analyze = real
     assert len(calls) == 1 and os.path.exists(os.path.join(root, "measure.json")), calls
 print("ok review measure cache")
+
+# the same file name in two folders: named folder/name with a ** glob (snapshots keep the sub-folders), an error otherwise
+with tempfile.TemporaryDirectory() as tmp:
+    for d in ("grass", "rock"):
+        os.makedirs(os.path.join(tmp, "out", d))
+        for k in (1, 2):
+            sfx.write_wav(os.path.join(tmp, "out", d, f"step_0{k}.wav"), blip)
+    items = review.expand([os.path.join(tmp, "out", "**", "*.wav")])
+    assert list(review.group(items)) == ["grass/step", "rock/step"], review.group(items)
+    root = os.path.join(tmp, "rounds")
+    review.snapshot(items, root)
+    assert sorted(os.listdir(os.path.join(root, "v1", "rock"))) == ["step_01.wav", "step_02.wav"]
+    sounds, _ = review.round_sounds(root, {})
+    assert [s["name"] for s in sounds] == ["grass/step", "rock/step"] and len(sounds[1]["rounds"][0]["files"]) == 2
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "out", "grass", "*.wav"), os.path.join(tmp, "out", "rock", "*.wav"),
+                        "-o", os.path.join(tmp, "p.html")], capture_output=True, text=True)
+    assert r.returncode == 1 and "step_01" in r.stderr and "Traceback" not in r.stderr, r
+print("ok review sub-folders")
