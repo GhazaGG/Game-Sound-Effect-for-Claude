@@ -156,7 +156,7 @@ def sound_card(sound, ogg, png):
         for path in rnd["files"]:
             line, img = measure(path, png)
             stem = os.path.splitext(os.path.basename(path))[0]
-            label = stem[len(name):].lstrip("_") or ("play" if len(rnd["files"]) == 1 else stem)
+            label = "" if len(rnd["files"]) == 1 else stem[len(name):].lstrip("_") or stem
             players.append(
                 f'<div class="var"><span class="vl">{e(label)}</span>'
                 f'<audio controls preload="none" src="{audio_uri(path, ogg)}" aria-label="{e(stem)}"></audio>'
@@ -214,19 +214,22 @@ h1 small{color:var(--acc);font:600 .9rem var(--mono);margin-left:8px}
 .sub{color:var(--mute);margin:0 0 18px}
 button,select,textarea{font:inherit;color:inherit}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.grid.ab{grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .card.playing{border-color:var(--acc)}
 .card header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .card h2{margin:0;font:600 1rem var(--mono);overflow-wrap:anywhere}
 .tag{font:.7rem var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim);white-space:nowrap}
 .desc{margin:0;color:var(--mute);font-size:.88rem}
-.rounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.rounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
 .round{display:flex;flex-direction:column;gap:8px;min-width:0}
 .round:not(.now){border-left:2px solid var(--line2);padding-left:10px;opacity:.9}
 .rl{font:600 .75rem var(--mono);color:var(--acc);text-transform:uppercase;letter-spacing:.08em}
 .round:not(.now) .rl{color:var(--dim)}
 .var{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center}
-.vl{font:.75rem var(--mono);color:var(--dim);min-width:2.2em}
+.vl{font:.75rem var(--mono);color:var(--dim)}
+.vl:empty{display:none}
+.vl:empty+audio,.vl:empty~.doc,.vl:empty~img{grid-column:1/-1}
 audio{width:100%;height:36px;min-width:0}
 .doc{grid-column:2;font:.72rem var(--mono);color:var(--dim)}
 .var img{grid-column:2;width:100%;border-radius:6px;background:#000}
@@ -354,6 +357,7 @@ JS = r"""
 
 def page(sounds, title, label, ogg, png):
     cards = "\n".join(sound_card(s, ogg, png) for s in sounds)
+    ab = " ab" if any(len(s["rounds"]) > 1 for s in sounds) else ""  # rounds side by side need wider cards
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)}{' · ' + e(label) if label else ''}</title><style>{CSS}</style></head>
@@ -361,7 +365,7 @@ def page(sounds, title, label, ogg, png):
 <h1>{e(title)}{f'<small>{e(label)}</small>' if label else ''}</h1>
 <p class="sub">{len(sounds)} sound{'s' * (len(sounds) != 1)}. Listen to each one, judge it, then copy your results back to the agent.</p>
 {GUIDE}
-<div class="grid">
+<div class="grid{ab}">
 {cards}
 </div>
 <div class="bar"><span id="count" aria-live="polite"></span><button type="button" id="copy">Copy results</button>
