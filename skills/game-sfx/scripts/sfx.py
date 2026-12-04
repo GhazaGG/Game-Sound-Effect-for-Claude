@@ -49,6 +49,38 @@ ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequenc
            "files": "file", "loudness": "lufs", "peak": "peak_db", "hp": "highpass", "q_factor": "q", "freq": "cutoff"}
 
 
+# Modal materials: mode frequency ratios (x the layer's freq) and a decay constant d.
+# Decay model (Klatzky, Pai & Krotkov 2000, "Perception of material from contact sounds", Presence 9(4);
+# after Wildes & Richards 1980): a mode at f Hz falls by 1/e in d/f seconds, d = 1/(pi * tan(phi)), tan(phi) = the
+# material's internal friction (loss factor). So T60 = 6.91 * d / f: higher modes die sooner, which is what makes a
+# struck object sound like one material. Listeners in that paper called sounds glass from log10(d) = 2.10 (d ~ 126)
+# and steel from 2.65 (d ~ 450); rubber and wood sat near 0.46-0.50 (d ~ 3).
+# Ratios: John Bower's measured list in the Csound manual, "Appendix: Modal Frequency Ratios"
+# (https://csound.com/manual/misc/modalfreq/), unless noted.
+MATERIALS = {
+    # Csound/Bower "uniform wooden bar" (lower than ideal-beam ratios: thick wood shears). d = 10 is my choice: between the
+    # perceptual wood boundary (~3) and wood's loss factor ~0.01 (d ~ 32), short enough for a knock, long enough to ring.
+    "wood_bar": ((1, 2.572, 4.644, 6.984, 9.723, 12), 10),
+    # Csound/Bower "red cedar wood plate": a thin board, e.g. a box side or a door panel. d as wood_bar (choice).
+    "wood_plate": ((1, 1.47, 2.09, 2.56), 10),
+    # Csound/Bower "uniform aluminum bar" (matches the free-free beam 1, 2.756, 5.404, 8.933). d = 450: Klatzky et al. steel.
+    "metal_bar": ((1, 2.756, 5.423, 8.988, 13.448, 18.68), 450),
+    # Csound/Bower "pot lid": a measured metal dish, used as the plate (no free-plate table found that I could verify). d as metal_bar.
+    "metal_plate": ((1, 3.2, 6.23, 6.27, 9.92, 14.15), 450),
+    # Csound/Bower "wine glass": (n,0) bending modes of a cup shell. d = 126: Klatzky et al. glass.
+    "glass": ((1, 2.32, 4.25, 6.63, 9.38), 126),
+    # No measured ceramic table found: a mug or bowl is a cup shell too, so the wine-glass ratios (approximation).
+    # d = 40 is my choice: between wood and glass (fired clay rings, but duller than glass).
+    "ceramic": ((1, 2.32, 4.25, 6.63, 9.38), 40),
+    # No plastic ratio table found: free-free beam ratios (a generic stiff object). d = 3 is my choice: plastics such as ABS
+    # damp "rubber-like" (loss factor ~0.1 -> d ~ 3) and listeners hear d ~ 3 as rubber/wood, i.e. a dead "tock".
+    "plastic": ((1, 2.756, 5.404, 8.933), 3),
+}
+MODE_GAIN_DB = -4  # per mode step down (mode k starts k * -4 dB); my choice, STK's ModalBar presets also fall 6-14 dB
+MAX_T60 = 3.0  # s; d / f gives a low metal mode 10 s+, longer than any game hit wants (radiation and mounts damp it too)
+MAX_MODES = 32
+
+
 NOTE_RE = re.compile(r"([A-Ga-g])([#b]?)(-?\d+)$")
 SEMI = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
