@@ -715,3 +715,18 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
     assert r.returncode == 1 and "v007.changes" in r.stderr and "Traceback" not in r.stderr, r
 print("ok review nits")
+
+# a snapshot that fails while copying leaves no half round behind
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "coin.wav")
+    sfx.write_wav(src, blip)
+    real_copy = review.shutil.copy2
+    review.shutil.copy2 = lambda *a: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+    try:
+        review.snapshot(review.expand([src]), os.path.join(tmp, "rounds"))
+        raise AssertionError("snapshot did not fail")
+    except SystemExit as ex:
+        assert "No space left" in str(ex) and review.round_dirs(os.path.join(tmp, "rounds")) == [], ex
+    finally:
+        review.shutil.copy2 = real_copy
+print("ok review snapshot cleanup")

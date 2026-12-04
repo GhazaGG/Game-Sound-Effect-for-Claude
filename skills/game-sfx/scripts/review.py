@@ -489,10 +489,14 @@ def snapshot(items, root):
     if os.path.exists(dest):
         sys.exit(f"{dest} exists and is not a round folder: rename or remove it")
     os.makedirs(dest)
-    for path, rel in items:
-        if path in keep:
-            os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-            shutil.copy2(path, os.path.join(dest, rel))
+    try:
+        for path, rel in items:
+            if path in keep:
+                os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
+                shutil.copy2(path, os.path.join(dest, rel))
+    except OSError as ex:  # a half-copied round would show up as the latest one
+        shutil.rmtree(dest, ignore_errors=True)
+        sys.exit(f"snapshot failed, removed {dest}: {ex}")
     print(f"snapshot: {len(keep)} files -> {dest}")
     return f"v{n}"
 
