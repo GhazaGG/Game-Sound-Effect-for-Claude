@@ -587,23 +587,32 @@ def color(t):
 
 def ref_panel(power, sr, ref_power, ref_sr, rows_hz, width=120, span=60.0):
     """Right-hand strip, one pixel row per spectrogram row (same log-frequency axis): render in orange,
-    ref in cyan, level in dB (both scaled to equal total power, 0 at the right edge = the louder of the two peaks)."""
-    def curve(pw, rate):
-        tot, df = sum(pw) or 1.0, rate / (2 * len(pw))
+    ref in cyan, level in dB (matched by the median gap like the ref line, the right edge = the louder peak)."""
+    def curve(pw, rate):  # dB per row (mean power per bin); None above the file's own Nyquist
+        df = rate / (2 * len(pw))
         out = []
         for f in rows_hz:
+            if f > rate / 2 * 0.98:
+                out.append(None)
+                continue
             v = [p for k, p in enumerate(pw) if f / 2 ** (1 / 6) <= k * df < f * 2 ** (1 / 6)] or [pw[min(int(f / df), len(pw) - 1)]]
-            out.append(10 * math.log10(sum(v) / len(v) / tot + 1e-20))
+            out.append(10 * math.log10(sum(v) / len(v) + 1e-20))
         return out
     cur = [curve(power, sr), curve(ref_power, ref_sr)]
-    top = max(max(c) for c in cur)
-    xs = [[min(width - 1, max(0, int((v - top + span) / span * (width - 1)))) for v in c] for c in cur]
+    both = [a - b for a, b in zip(*cur) if a is not None and b is not None]
+    mid = median(both) if both else 0.0  # the same level match as band_gaps
+    cur[0] = [None if v is None else v - mid for v in cur[0]]
+    top = max(v for c in cur for v in c if v is not None)
+    xs = [[None if v is None else min(width - 1, max(0, int((v - top + span) / span * (width - 1)))) for v in c] for c in cur]
     paint = [bytes((255, 150, 0)), bytes((0, 210, 255))]
     out = []
     for r in range(len(rows_hz)):
         row = [bytes((16, 16, 24))] * width
         for xc, rgb in zip(xs, paint):
-            for px in range(min(xc[r], xc[max(r - 1, 0)]), max(xc[r], xc[max(r - 1, 0)]) + 1):
+            if xc[r] is None:
+                continue
+            prev = xc[max(r - 1, 0)] if xc[max(r - 1, 0)] is not None else xc[r]
+            for px in range(min(xc[r], prev), max(xc[r], prev) + 1):
                 row[px] = rgb
         out.append(b"".join(row))
     return out
