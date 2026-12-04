@@ -300,15 +300,15 @@ When the user gives you a sound they like ("make it like this"), you can't hear 
 3. Read the `ref:` line, change the patch toward it, render again, repeat until the distance stops falling. Two or three rounds is normal; don't chase 0.
 4. Once it is right, pin it in the patch: `"expect": {"ref": "refs/example.wav", "ref_distance": 4}` (path relative to the patch file; the batch summary then shows the distance). Over the limit it WARNs with id `ref` (`expect.allow` lets it through).
 
-The `ref:` line lists the 2-4 biggest differences, always as "the render is ... than the example", after both are scaled to the same level:
+The `ref:` line lists up to 4 of the biggest differences, always as "the render is ... than the example", after both are scaled to the same level:
 
-`ref: 9 dB more below 200 Hz | 7 dB darker above 8 kHz | decay 270 ms longer | 3 hits vs 1: fewer hits | distance 4.8`
+`ref: 14 dB darker above 8 kHz | 7 dB darker at 3-8 kHz | 3 hits vs 1 (2 too many) | decay 355 ms longer | distance 12.1`
 
 - `N dB more / less <band>`: low end below 200 Hz, 200-800 Hz, 0.8-3 kHz. "More" means turn that band down (lower filter gains, lower the layer that lives there); "less" means add it.
 - `N dB brighter / darker <3-8 kHz | above 8 kHz>`: darker means open the low-pass or add a high layer, brighter means close it.
-- `decay N ms longer / shorter`, `attack ... slower / faster`, `0.2 s longer / shorter` (audible length): change `release`/`attack`/`duration`.
-- `3 hits vs 1: fewer hits`: the render has 3, the example 1. `pitch rising vs steady`: the render's direction differs.
-- `distance`: RMS dB gap over the 1/3-octave bands from 100 Hz (spectral shape, level matched) plus penalties for decay, attack, length, hit count and pitch direction (details in `ref_compare`). 0 is the same character, about 3 or less is close, 6 or more is far. `close match` means no single difference stands out.
+- `decay N ms longer / shorter`, `attack ... slower / faster`, `0.2 s longer / shorter overall` (audible length): change `release`/`attack`/`duration`.
+- `3 hits vs 1 (2 too many)` / `1 hit vs 3 (2 too few)`: the render has 3, the example 1 (or the reverse). `pitch rising vs steady`: the render's direction differs.
+- `distance`: RMS dB gap over the 1/3-octave bands from 63 Hz (spectral shape; the level is matched by the median band gap, so a sub-bass layer or a different sample rate doesn't tilt every band) plus penalties for decay, attack, length, hit count and pitch direction (details in `ref_compare`). 0 is the same character, about 3 or less is close, 6 or more is far. `close match` means no single difference stands out. Bands too narrow for a short sound are skipped (a 60 ms burst is not judged below about 290 Hz). A distance under about 2 is just seed variation between two renderings of the same kind of noise: don't chase it.
 - `--png --ref` adds a strip on the right of the spectrogram: average spectrum of the render (orange) and the example (cyan) on the same log-frequency rows, so a gap in brightness or low end is visible.
 
 It compares character (brightness, length, weight, hit count), not waveforms: a distance near 0 is a very similar sound, not a copy. Use a reference to match a feel, not to reproduce a copyrighted recording; prefer CC0 examples (`freesound.py` finds CC0 sounds). The example is only read locally and never sent anywhere.
