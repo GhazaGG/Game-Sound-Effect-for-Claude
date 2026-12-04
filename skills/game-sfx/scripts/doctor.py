@@ -564,8 +564,8 @@ def ref_compare(x, sr, m, ref):
     if m["hits"] != rm["hits"]:
         n = m["hits"]
         pen += min(4.0, abs(n - rm["hits"]))
-        cands.append((3 * abs(n - rm["hits"]), f"{n} hit{'s' * (n != 1)} vs {rm['hits']}: "
-                      + ("more hits" if n < rm["hits"] else "fewer hits")))
+        k = abs(n - rm["hits"])
+        cands.append((3 * k, f"{n} hit{'s' * (n != 1)} vs {rm['hits']} ({k} too {'few' if n < rm['hits'] else 'many'})"))
     pa, pb = m.get("pitch"), rm.get("pitch")
     if pa in PITCH_SHAPES and pb in PITCH_SHAPES and pa != pb:
         pen += 2
