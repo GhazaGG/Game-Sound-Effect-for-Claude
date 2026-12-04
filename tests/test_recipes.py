@@ -278,7 +278,7 @@ for bad_key in ("H major", "C dorian", 5):
 
 
 def kw(key, *freqs, wave="sine"):
-    return sfx.key_warnings({"name": "t", "key": key, "layers": [{"wave": wave, "freq": f} for f in freqs]})
+    return sfx.key_warnings({"name": "t", "key": key, "layers": [{"wave": wave, "freq": f, "env": {"hold": 0.5}} for f in freqs]})
 
 
 assert kw("C major pentatonic", 523.25, "C6", 1318.5, 880) == []  # C5, C6, E6, A5 are all in the scale
@@ -287,10 +287,15 @@ assert len(w) == 1 and "layer 0 note 1245 Hz (E6 -99c?)" in w[0] and "outside C 
 assert kw("C major pentatonic", 1300) == []  # 25 cents from E6: within tolerance
 assert kw("C chromatic", 1245) == []
 assert kw("C major pentatonic", 1245, wave="noise") == []
-# sweep endpoints do not count; a held value and a step target do
-assert kw("C major pentatonic", [[0, 1245], [0.1, 523.25]]) == []
-assert len(kw("C major pentatonic", [[0, 1245], [0.1, 1245], [0.1, 523.25]])) == 1
-assert len(kw("C major pentatonic", [[0, 523.25], [0.1, 523.25], [0.1, 1245]])) == 1
+# held time decides: sweep endpoints and zero-length steps do not count; flat segments, the last point (held to the layer's
+# end), a late first point and single-point lists do
+HI, IN = 1245, 523.25  # HI (D#6) is off C major pentatonic
+assert kw("C major pentatonic", [[0, HI], [0.1, IN]]) == []  # sweep up to IN, then held IN (in key)
+assert kw("C major pentatonic", [[0, 200], [0.05, HI]])[0].count("1245") == 1  # last point is held to the end
+assert kw("C major pentatonic", [[0, 200], [0.1, HI], [0.1, "C6"]]) == []  # HI lasts zero seconds before the step
+assert len(kw("C major pentatonic", [[0, HI], [0.1, HI], [0.1, IN]])) == 1
+assert len(kw("C major pentatonic", [[0.1, HI], [0.2, IN]])) == 1  # first point at t>0 is held from the start
+assert len(kw("C major pentatonic", [[0, HI]])) == 1  # single point
 print("ok key")
 
 # bad values are validation errors; a render-time error does not end the batch

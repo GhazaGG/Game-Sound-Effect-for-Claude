@@ -104,24 +104,40 @@ def parse_key(text):
     return (SEMI[m[1].upper()] + {"#": 1, "b": -1, "": 0}[m[2]]) % 12, SCALES[word]
 
 
+def held_notes(layer):
+    """{Hz: seconds that frequency is held} for a synth layer: a scalar for the whole layer, a breakpoint value
+    across a flat segment, before the first point, and from the last point to the layer's end. Sweeps and
+    zero-length steps hold nothing."""
+    env = layer.get("env", {})
+    length = max(env.get("attack", 0.002), 0.0005) + max(env.get("hold", 0.0), 0.0) + max(env.get("release", 0.1), 0.005)
+    spec = layer.get("freq", 440)
+    if not isinstance(spec, (list, tuple)):
+        return {spec: length}
+    held = {}
+
+    def add(v, t0, t1):
+        if min(t1, length) > t0:
+            held[v] = held.get(v, 0.0) + min(t1, length) - t0
+
+    add(spec[0][1], 0.0, spec[0][0])
+    for (t0, v0), (t1, v1) in zip(spec, spec[1:]):
+        if v0 == v1:
+            add(v0, t0, t1)
+    add(spec[-1][1], spec[-1][0], length)
+    return held
+
+
 def key_warnings(patch):
-    """Held notes (a scalar freq, or a breakpoint value that is held or stepped to) more than 30 cents off the patch's key."""
+    """Held notes (see held_notes; at least 20 ms) more than 30 cents off the patch's key."""
     if "key" not in patch:
         return []
     tonic, ivs = parse_key(patch["key"])
     out = []
     for i, layer in enumerate(patch["layers"]):
-        spec = layer.get("freq", 440)
         if layer.get("wave") in ("sample", "noise"):
             continue
-        if isinstance(spec, (list, tuple)):
-            held = {pt[1] for k, pt in enumerate(spec)
-                    if (k and (spec[k - 1][1] == pt[1] or spec[k - 1][0] == pt[0]))
-                    or (k + 1 < len(spec) and (spec[k + 1][1] == pt[1] or spec[k + 1][0] == pt[0]))}
-        else:
-            held = {spec}
-        for hz in sorted(held):
-            if not isinstance(hz, (int, float)) or hz <= 0:
+        for hz, secs in sorted(held_notes(layer).items()):
+            if not isinstance(hz, (int, float)) or hz <= 0 or secs < 0.02:  # shorter than 20 ms is a glide, not a note
                 continue
             x = 69 + 12 * math.log2(hz / 440)
             n = min((n for n in range(round(x) - 6, round(x) + 7) if (n - tonic) % 12 in ivs), key=lambda n: abs(n - x))
