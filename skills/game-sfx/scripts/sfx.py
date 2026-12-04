@@ -60,8 +60,21 @@ def note_hz(v):
         if not m:
             raise ValueError(f"bad note name {v!r} (use e.g. \"C6\", \"F#5\", \"Bb4\"; A4 = 440 Hz)")
         midi = 12 * (int(m[3]) + 1) + SEMI[m[1].upper()] + {"#": 1, "b": -1, "": 0}[m[2]]
-        return 440.0 * 2 ** ((midi - 69) / 12)
+        try:
+            return 440.0 * 2 ** ((midi - 69) / 12)
+        except OverflowError:
+            raise ValueError(f"note {v!r} is out of range") from None
     return v
+
+
+def curve_error(spec, what):
+    """None if `spec` is a number or [[t, value], ...] of numbers, else a message."""
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    if num(spec):
+        return None
+    if isinstance(spec, list) and spec and all(isinstance(p, list) and len(p) == 2 and num(p[0]) and num(p[1]) for p in spec):
+        return None
+    return f"{what} must be a number or [[t, value], ...] breakpoints, got {spec!r}"
 
 
 def freq_hz(spec):
@@ -168,10 +181,13 @@ def validate(patch):
                 errors.append(f"{where}.filters[{j}]: type must be one of {FILTERS}")
             if isinstance(flt, dict) and flt.get("q", 1) <= 0:
                 errors.append(f"{where}.filters[{j}]: q must be > 0")
+            if isinstance(flt, dict) and (msg := curve_error(flt.get("cutoff"), "cutoff")):
+                errors.append(f"{where}.filters[{j}]: {msg} (Hz only, no note names)")
         try:
-            freq_hz(layer.get("freq", 440))
-        except ValueError as e:
-            errors.append(f"{where}.freq: {e}")
+            if msg := curve_error(freq_hz(layer.get("freq", 440)), "freq"):
+                errors.append(f"{where}: {msg}")
+        except ValueError as ex:
+            errors.append(f"{where}.freq: {ex}")
         if layer.get("wave", "sine") not in WAVES + ("sample",):
             errors.append(f"{where}: wave must be one of {WAVES + ('sample',)}")
         if layer.get("wave") == "sample" and not layer.get("file"):
@@ -660,7 +676,11 @@ def main():
         out = args.out
         if args.mirror_dirs:
             out = os.path.normpath(os.path.join(out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
-        r = run_patch(path, args, out)
+        try:
+            r = run_patch(path, args, out)
+        except Exception as ex:  # a render-time error (missing sample, ...) must not end the batch
+            print(f"{path}: {ex}", file=sys.stderr)
+            r = None
         if r is None:
             bad = True
         elif not r.get("skip"):

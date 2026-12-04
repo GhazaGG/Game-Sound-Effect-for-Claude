@@ -292,3 +292,22 @@ assert kw("C major pentatonic", [[0, 1245], [0.1, 523.25]]) == []
 assert len(kw("C major pentatonic", [[0, 1245], [0.1, 1245], [0.1, 523.25]])) == 1
 assert len(kw("C major pentatonic", [[0, 523.25], [0.1, 523.25], [0.1, 1245]])) == 1
 print("ok key")
+
+# bad values are validation errors; a render-time error does not end the batch
+for bad_layer, want in (({"freq": "C999999"}, "out of range"), ({"freq": ["C6", "E6"]}, "layers[0]: freq"),
+                        ({"filters": [{"type": "lowpass", "cutoff": "C7"}]}, "cutoff")):
+    try:
+        sfx.validate({"layers": [bad_layer]})
+        raise AssertionError(f"accepted {bad_layer}")
+    except ValueError as e:
+        assert want in str(e), e
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), os.path.join(tmp, "a_ok.json"))
+    with open(os.path.join(tmp, "b_missing.json"), "w") as f:
+        json.dump({"layers": [{"wave": "sample", "file": "nope.wav"}]}, f)
+    r = run_sfx(os.path.join(tmp, "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "b_missing.json" in r.stderr and "Traceback" not in r.stderr, r
+    shutil.copy(os.path.join(RDIR, "coin_retro.json"), os.path.join(tmp, "c_ok.json"))
+    r = run_sfx(os.path.join(tmp, "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "total: 2 sounds" in r.stdout, r
+print("ok render errors")
