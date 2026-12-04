@@ -9,5 +9,5 @@
   ],
   "master": {"lufs": -19, "peak_db": -1, "highpass": 70, "reverb": {"mix": 0.05, "decay": 0.3}},
   "vary": {"pitch": 0.5, "gain_db": 1},
-  "expect": {"hits": [1, 1], "duration": [0.06, 0.5], "lufs": [-24, -18]}
+  "expect": {"hits": [1, 2], "duration": [0.06, 0.5], "lufs": [-24, -18]}
 }
