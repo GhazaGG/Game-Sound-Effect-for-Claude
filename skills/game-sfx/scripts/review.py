@@ -558,9 +558,14 @@ def record(root, label, text):
         if "verdict" not in v:
             print(f"WARN {name}: could not read {v['line']!r}, kept it verbatim")
     info = load_rounds(root)
-    info.setdefault(label, {}).setdefault("verdicts", {}).update(got)
+    rnd = info.setdefault(label, {})
+    gone = sorted(set(rnd.get("verdicts", {})) - set(got))
+    if gone:  # Copy results always holds the full set, so a re-record replaces the round
+        print(f"replaced {label}: dropped earlier verdicts for {', '.join(gone)}")
+    rnd["verdicts"] = got
+    rnd.pop("other", None)
     if other:
-        info[label]["other"] = other
+        rnd["other"] = other
     os.makedirs(root, exist_ok=True)
     with open(os.path.join(root, "rounds.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(info, f, indent=2, ensure_ascii=False)

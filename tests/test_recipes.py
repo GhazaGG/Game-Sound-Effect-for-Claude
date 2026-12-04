@@ -688,3 +688,10 @@ with tempfile.TemporaryDirectory() as tmp:
     info = json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v1"]
     assert sorted(got) == ["#boss", "coin"] and info["other"] == ["Overall: all too loud"], info
 print("ok review --record lines")
+
+# recording a round again replaces its verdicts (the page's Copy results always holds the full set)
+with tempfile.TemporaryDirectory() as tmp:
+    review.record(tmp, "v1", "coin: keep\njump: redo (thin)\n")
+    review.record(tmp, "v1", "coin: keep 9/10\n")
+    assert list(json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v1"]["verdicts"]) == ["coin"]
+print("ok review re-record")
