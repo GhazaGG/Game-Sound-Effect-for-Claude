@@ -228,3 +228,22 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run_sfx(os.path.join(tmp, "p", "**", "*.json"), "-o", os.path.join(tmp, "o3"))
     assert r.returncode == 1 and "did you mean 'filters'" in r.stderr and "total: 2 sounds" in r.stdout, r
 print("ok batch render")
+
+# render.variants: validated, used by the CLI, overridden by an explicit --variants
+for bad_render, want in (({"variants": -1}, "render.variants"), ({"variants": 2.5}, "render.variants"), ({"varients": 2}, "'variants'")):
+    try:
+        sfx.validate({"layers": [{"wave": "sine"}], "render": bad_render})
+        raise AssertionError("bad render accepted")
+    except ValueError as e:
+        assert want in str(e), e
+with tempfile.TemporaryDirectory() as tmp:
+    with open(os.path.join(RDIR, "ui_click.json"), encoding="utf-8") as f:
+        pj = json.load(f)
+    pj["render"] = {"variants": 3}
+    with open(os.path.join(tmp, "c.json"), "w") as f:
+        json.dump(pj, f)
+    run_sfx(os.path.join(tmp, "c.json"), "-o", os.path.join(tmp, "a"))
+    assert sorted(os.listdir(os.path.join(tmp, "a"))) == ["ui_click_01.wav", "ui_click_02.wav", "ui_click_03.wav"]
+    run_sfx(os.path.join(tmp, "c.json"), "-o", os.path.join(tmp, "b"), "--variants", "1")
+    assert os.listdir(os.path.join(tmp, "b")) == ["ui_click_01.wav"]
+print("ok render.variants")

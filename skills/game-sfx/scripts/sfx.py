@@ -26,7 +26,7 @@ FILTERS = ("lowpass", "highpass", "bandpass")
 
 # Every key the engine reads. Anything else is a typo that would otherwise be silently ignored.
 SCHEMA = {
-    "patch": {"name", "description", "duration", "layers", "master", "vary", "expect"},
+    "patch": {"name", "description", "duration", "layers", "master", "vary", "expect", "render"},
     "layer": {"wave", "freq", "duty", "detune_cents", "env", "filters", "drive", "gain_db", "at", "jitter",
               "fm", "partials", "vibrato", "file", "start", "length"},
     "env": {"attack", "hold", "release", "curve"},
@@ -35,6 +35,7 @@ SCHEMA = {
     "reverb": {"mix", "decay"},
     "jitter": {"time", "pitch", "gain_db"},
     "vary": {"pitch", "gain_db"},
+    "render": {"variants"},
     "fm": {"ratio", "index"},
     "vibrato": {"rate", "depth"},
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
@@ -66,9 +67,12 @@ def validate(patch):
     check(patch, "patch", "patch")
     if not patch.get("layers"):
         errors.append("patch: 'layers' must be a non-empty list")
-    for name in ("master", "vary", "expect"):
+    for name in ("master", "vary", "expect", "render"):
         if name in patch:
             check(patch[name], name, name)
+    n = (patch.get("render") or {}).get("variants", 0) if isinstance(patch.get("render"), dict) else 0
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        errors.append(f"render.variants must be an integer >= 0, got {n!r}")
     pitch = (patch.get("expect") or {}).get("pitch") if isinstance(patch.get("expect"), dict) else None
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
@@ -495,14 +499,15 @@ def run_patch(path, args, out):
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     if args.only and name not in args.only and os.path.splitext(os.path.basename(path))[0] not in args.only:
         return {"skip": True}
+    nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
     if args.godot:
-        if not args.variants:
-            sys.exit("--godot needs --variants N")
+        if not nvar:
+            sys.exit("--godot needs --variants N (or render.variants in the patch)")
         godot_root(out)  # fail before rendering
     os.makedirs(out, exist_ok=True)
 
-    jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(args.variants)] or [(name, args.seed, False, 0)]
-    res = {"name": name, "variants": len(jobs) if args.variants else 1, "lufs": [], "pitch": None,
+    jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(nvar)] or [(name, args.seed, False, 0)]
+    res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None,
            "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
     written = []
     for stem, seed, variant, index in jobs:
@@ -552,7 +557,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patch", nargs="+", help="patch files or globs (** works): sfx/patches/**/*.json")
     ap.add_argument("-o", "--out", default=".")
-    ap.add_argument("--variants", type=int, default=0, help="render N randomized variants (play at random, never the same twice in a row)")
+    ap.add_argument("--variants", type=int, help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
