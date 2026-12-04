@@ -3,12 +3,17 @@
 
   python doctor.py sound.wav [more.wav ...] [--png] [--duration A:B] [--centroid A:B] [--lufs A:B]
                    [--pitch rising|falling|steady] [--loop] [--set] [--allow harsh,flat,...]
+                   [--ref example.wav [--ref-distance MAX]]
 
 Prints peak and true peak, loudness, spectrum balance, attack/decay, hit count, pitch direction
 and OK/WARN/FAIL findings. --loop checks the wrap point (automatic for WAVs with a smpl loop);
 --set compares loudness across the files, for variants of one sound. --png writes
 <name>.png: waveform strip on top, log-frequency spectrogram below with dotted
 lines at 100 Hz, 1 kHz and 10 kHz, white ticks every 100 ms.
+--ref example.wav adds a "ref:" line per file, the biggest differences from the example after matching
+loudness (e.g. "ref: 3 dB darker above 8 kHz | decay 180 ms shorter | distance 4.2"; see ref_compare for the
+distance), and with --png a strip on the right with both average spectra on the spectrogram's frequency
+axis (orange = this file, cyan = the ref). The ref file is only read locally.
 """
 import argparse
 import cmath
@@ -310,12 +315,13 @@ def spectrogram(x, cols, size=512):
 
 PITCH_SHAPES = ("rising", "falling", "steady")
 # ids for expect.allow / --allow: WARNs that are the design, not a mistake (FAILs can't be allowed)
-WARNS = ("peak", "seam", "clicks", "dc", "silence", "tail", "flat", "air", "harsh", "untracked", "poly")
+WARNS = ("peak", "seam", "clicks", "dc", "silence", "tail", "flat", "air", "harsh", "untracked", "poly", "ref")
 
 
 def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     """Metrics + (level, message) findings. `expect` holds [lo, hi] ranges for numeric metrics,
     plus "pitch": rising | falling | steady, and "allow": WARN ids (WARNS) to let through.
+    "ref": a ref_load() dict (compare against it, see ref_compare), "ref_distance": WARN above this distance.
     `loop` checks the wrap point instead of the end fades.
     `pitch_x`: track pitch on this signal instead (the patch's "lead" layers rendered alone)."""
     m, issues = {}, []
@@ -390,6 +396,11 @@ def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     if m["harsh"] > 0.5:
         warn("harsh", f"{m['harsh']:.0%} energy in 2-5 kHz: harsh, ear-fatiguing")
     m["pitch"] = "polyphonic" if m.pop("pitch_poly", False) else shape(m.get("pitch_st"))
+    if expect.get("ref"):
+        m["ref_line"], m["ref_distance"], m["ref_power"] = ref_compare(x, sr, m, expect["ref"])
+        limit = expect.get("ref_distance")
+        if limit is not None and m["ref_distance"] > limit:
+            warn("ref", f"{m['ref_line']} (limit {limit:g}): move the render toward the reference")
     for key, want in expect.items():
         if key == "pitch":
             if m["pitch"] == "polyphonic":
@@ -430,6 +441,8 @@ def report(path, m, issues):
         f"  attack {m['attack_ms']:.0f} ms | decay {m['decay_ms']:.0f} ms | hits {m['hits']} | {pitch}"
         + (f" | loop seam {m['seam']:.1f}" if "seam" in m else ""),
     ]
+    if "ref_line" in m:
+        lines.append("  " + m["ref_line"])
     return "\n".join(lines + [f"  {lv} {msg}" for lv, msg in issues])
 
 
@@ -447,6 +460,104 @@ def set_report(results, tolerance=1.5):
     return "\n".join(out + ([] if odd else [f"  OK every file within {tolerance} dB of the median"]))
 
 
+REF_SIZE = 2048
+# regions the ref line talks about: (upper edge Hz, wording, True if the wording is bright/dark)
+REGIONS = [(200, "below 200 Hz", False), (800, "at 200-800 Hz", False), (3000, "at 0.8-3 kHz", False),
+           (8000, "at 3-8 kHz", True), (float("inf"), "above 8 kHz", True)]
+
+
+def avg_spectrum(x, size=REF_SIZE, frames=32):
+    """Average power spectrum of the audible part of x (leading/trailing silence trimmed)."""
+    peak = max(abs(v) for v in x)
+    a = next(i for i, v in enumerate(x) if abs(v) > peak * 0.01)
+    b = max(i for i, v in enumerate(x) if abs(v) > peak * 1e-3) + 1
+    return [sum(col) for col in zip(*spectrogram(x[a:b], frames, size))]
+
+
+def third_octaves(power, sr, size=REF_SIZE):
+    """[(center Hz, dB)] per 1/3 octave from 100 Hz up to just under Nyquist; a band with no FFT bin is skipped."""
+    out, i, df = [], 0, sr / size
+    while True:
+        c = 100 * 2 ** (i / 3)
+        lo, hi = c / 2 ** (1 / 6), c * 2 ** (1 / 6)
+        i += 1
+        if hi > sr / 2 * 0.98:
+            return out
+        p = [v for k, v in enumerate(power) if lo <= k * df < hi]
+        if p:
+            out.append((c, 10 * math.log10(sum(p) + 1e-20)))
+
+
+def ref_load(path):
+    """Read the reference once: {"path", "sr", "m", "power"}. Exits with a clear message when unusable."""
+    if not os.path.isfile(path):
+        sys.exit(f"reference file not found: {path}")
+    x, sr, _ = read_wav(path)
+    m, _ = analyze(x, sr)
+    if "peak_db" not in m or len(x) < REF_SIZE:
+        sys.exit(f"reference {path}: silent or too short to compare")
+    return {"path": path, "sr": sr, "m": m, "power": avg_spectrum(x)}
+
+
+def _octs(a, b, floor):
+    return math.log2(max(a, floor) / max(b, floor))
+
+
+def ref_compare(x, sr, m, ref):
+    """How the render differs from the reference. Returns (line, distance, power of the render).
+
+    distance = RMS over the shared 1/3-octave bands (from 100 Hz) of the dB gap in the average spectrum,
+    both sounds first scaled to equal total power, plus penalties (each capped at 4):
+    decay 2 per octave (factor 2) of length difference, attack 1 per octave, audible duration 1 per octave,
+    hits 1 per hit of difference, pitch direction mismatch (both tracked) 2.  0 = same character; ~3 close, 6+ far.
+    The line lists the 2-4 biggest gaps, always as "the render is ... than the ref"."""
+    rm = ref["m"]
+    power = avg_spectrum(x)
+    ref_by = dict(third_octaves(ref["power"], ref["sr"]))
+    ta, tb = 10 * math.log10(sum(power) + 1e-20), 10 * math.log10(sum(ref["power"]) + 1e-20)
+    gaps = [(c, max(-20.0, min(20.0, (a - ta) - (ref_by[c] - tb)))) for c, a in third_octaves(power, sr) if c in ref_by]
+    rms = math.sqrt(sum(d * d for _, d in gaps) / len(gaps)) if gaps else 0.0
+
+    cands = []  # (score in dB-equivalents, text)
+    lo = 0
+    for hi, name, bright in REGIONS:
+        d = [g for c, g in gaps if lo <= c < hi]
+        lo = hi
+        if d and abs(sum(d) / len(d)) >= 2.5:
+            v = sum(d) / len(d)
+            word = ("brighter" if v > 0 else "darker") if bright else ("more" if v > 0 else "less")
+            cands.append((abs(v), f"{abs(v):.0f} dB {word} {name}"))
+    pen = 0.0
+
+    def ratio(key, label, floor_ms, per, min_ms, min_ratio, up, down):
+        nonlocal pen
+        a, b = m[key], rm[key]
+        o = _octs(a, b, floor_ms)
+        pen += min(4.0, per * abs(o))
+        if abs(a - b) >= min_ms and abs(o) >= math.log2(min_ratio):
+            cands.append((2 * per * abs(o), f"{label} {abs(a - b):.0f} ms {up if a > b else down}"))
+
+    ratio("decay_ms", "decay", 10, 2, 40, 1.4, "longer", "shorter")
+    ratio("attack_ms", "attack", 2, 1, 8, 2, "slower", "faster")
+    d_a, d_b = (mm["duration"] * 1000 - mm["lead_ms"] - mm["tail_ms"] for mm in (m, rm))  # audible length
+    o = _octs(d_a, d_b, 50)
+    pen += min(4.0, abs(o))
+    if abs(d_a - d_b) >= 80 and abs(o) >= math.log2(1.4):
+        cands.append((3 * abs(o), f"{abs(d_a - d_b) / 1000:.2f} s {'longer' if d_a > d_b else 'shorter'}"))
+    if m["hits"] != rm["hits"]:
+        n = m["hits"]
+        pen += min(4.0, abs(n - rm["hits"]))
+        cands.append((3 * abs(n - rm["hits"]), f"{n} hit{'s' * (n != 1)} vs {rm['hits']}: "
+                      + ("more hits" if n < rm["hits"] else "fewer hits")))
+    pa, pb = m.get("pitch"), rm.get("pitch")
+    if pa in PITCH_SHAPES and pb in PITCH_SHAPES and pa != pb:
+        pen += 2
+        cands.append((4, f"pitch {pa} vs {pb}"))
+    dist = rms + pen
+    top = [t for _, t in sorted(cands, key=lambda c: -c[0])[:4]]
+    return f"ref: {' | '.join(top) if top else 'close match'} | distance {dist:.1f}", dist, power
+
+
 COLORS = [(0, 0, 0), (40, 0, 110), (190, 30, 70), (250, 150, 0), (255, 255, 210)]
 
 
@@ -457,7 +568,32 @@ def color(t):
     return bytes(int(a + (b - a) * f) for a, b in zip(COLORS[i], COLORS[i + 1]))
 
 
-def write_png(x, sr, path, cols=400, wave_h=48, spec_h=200, size=512):
+def ref_panel(power, sr, ref_power, ref_sr, rows_hz, width=120, span=60.0):
+    """Right-hand strip, one pixel row per spectrogram row (same log-frequency axis): render in orange,
+    ref in cyan, level in dB (both scaled to equal total power, 0 at the right edge = the louder of the two peaks)."""
+    def curve(pw, rate):
+        tot, df = sum(pw) or 1.0, rate / (2 * len(pw))
+        out = []
+        for f in rows_hz:
+            v = [p for k, p in enumerate(pw) if f / 2 ** (1 / 6) <= k * df < f * 2 ** (1 / 6)] or [pw[min(int(f / df), len(pw) - 1)]]
+            out.append(10 * math.log10(sum(v) / len(v) / tot + 1e-20))
+        return out
+    cur = [curve(power, sr), curve(ref_power, ref_sr)]
+    top = max(max(c) for c in cur)
+    xs = [[min(width - 1, max(0, int((v - top + span) / span * (width - 1)))) for v in c] for c in cur]
+    paint = [bytes((255, 150, 0)), bytes((0, 210, 255))]
+    out = []
+    for r in range(len(rows_hz)):
+        row = [bytes((16, 16, 24))] * width
+        for xc, rgb in zip(xs, paint):
+            for px in range(min(xc[r], xc[max(r - 1, 0)]), max(xc[r], xc[max(r - 1, 0)]) + 1):
+                row[px] = rgb
+        out.append(b"".join(row))
+    return out
+
+
+def write_png(x, sr, path, cols=400, wave_h=48, spec_h=200, size=512, ref=None):
+    """`ref`: (render power, ref dict) from ref_compare/ref_load, adds the overlaid-spectra strip on the right."""
     spec = spectrogram(x, cols, size)
     db = [[10 * math.log10(p + 1e-12) for p in col] for col in spec]
     top = max(max(col) for col in db)
@@ -483,9 +619,14 @@ def write_png(x, sr, path, cols=400, wave_h=48, spec_h=200, size=512):
     def chunk_(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
 
-    h = wave_h + spec_h
+    h, w = wave_h + spec_h, cols
+    if ref:
+        panel = ref_panel(ref[0], sr, ref[1]["power"], ref[1]["sr"], rows_hz)
+        blank = bytes((16, 16, 24)) * (len(panel[0]) // 3)
+        rows = [r + blank for r in rows[:wave_h]] + [r + p for r, p in zip(rows[wave_h:], panel)]
+        w = cols + len(panel[0]) // 3
     with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n" + chunk_(b"IHDR", struct.pack(">IIBBBBB", cols, h, 8, 2, 0, 0, 0))
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk_(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
                 + chunk_(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9)) + chunk_(b"IEND", b""))
 
 
@@ -498,6 +639,8 @@ def main():
     ap.add_argument("--pitch", choices=PITCH_SHAPES, help="FAIL unless the pitch moves this way")
     ap.add_argument("--loop", action="store_true", help="check the wrap point (automatic for WAVs with a smpl loop)")
     ap.add_argument("--set", action="store_true", help="also compare loudness across the files (variants, one family)")
+    ap.add_argument("--ref", metavar="FILE", help="compare against this example sound: how the files differ (brightness, low end, decay, hits), one line each")
+    ap.add_argument("--ref-distance", type=float, metavar="MAX", help="with --ref: WARN (id ref) when the distance is above MAX")
     ap.add_argument("--allow", metavar="ID,ID", help=f"let these WARNs through: {', '.join(WARNS)}")
     args = ap.parse_args()
     expect = {k: [float(v) for v in getattr(args, k).split(":")] for k in ("duration", "centroid", "lufs") if getattr(args, k)}
@@ -508,6 +651,12 @@ def main():
         if set(expect["allow"]) - set(WARNS):
             ap.error(f"--allow: unknown id(s) {', '.join(sorted(set(expect['allow']) - set(WARNS)))}, use {', '.join(WARNS)}")
 
+    if args.ref:
+        expect["ref"] = ref_load(args.ref)  # read locally, never sent anywhere
+        if args.ref_distance is not None:
+            expect["ref_distance"] = args.ref_distance
+    elif args.ref_distance is not None:
+        ap.error("--ref-distance needs --ref")
     failed, results = False, []
     for path in args.files:
         x, sr, ch = read_wav(path)
@@ -515,7 +664,7 @@ def main():
         m, issues = analyze(x, sr, expect, loop)
         print(report(path, m, issues) + (f"\n  INFO stereo file analyzed as mono sum" if ch > 1 else ""))
         if args.png:
-            write_png(x, sr, os.path.splitext(path)[0] + ".png")
+            write_png(x, sr, os.path.splitext(path)[0] + ".png", ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
         failed |= any(lv == "FAIL" for lv, _ in issues)
         results.append((path, m))
     if args.set:
