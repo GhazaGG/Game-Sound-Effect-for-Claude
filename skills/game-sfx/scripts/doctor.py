@@ -173,7 +173,7 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
     if not starts:
         return []
     loud = max(sum(v * v for v in x[st:st + W]) for st in starts)
-    starts = [st for st in starts if sum(v * v for v in x[st:st + W]) > loud * 1e-2]  # within 20 dB of the loudest
+    starts = [st for st in starts if sum(v * v for v in x[st:st + W]) > loud * 1e-3]  # within 30 dB of the loudest
     starts = starts[::max(1, len(starts) // max_frames)]
     track = []
     for st in starts:
