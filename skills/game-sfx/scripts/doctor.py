@@ -308,7 +308,7 @@ def spectrogram(x, cols, size=512):
 
 PITCH_SHAPES = ("rising", "falling", "steady")
 # ids for expect.allow / --allow: WARNs that are the design, not a mistake (FAILs can't be allowed)
-WARNS = ("peak", "seam", "clicks", "dc", "lead", "tail", "flat", "air", "harsh", "untracked")
+WARNS = ("peak", "seam", "clicks", "dc", "lead", "tail", "flat", "air", "harsh", "untracked", "poly")
 
 
 def analyze(x, sr, expect=None, loop=False, pitch_x=None):
@@ -391,7 +391,7 @@ def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     for key, want in expect.items():
         if key == "pitch":
             if m["pitch"] == "polyphonic":
-                issues.append(("INFO", 'pitch polyphonic: expect.pitch not checked; mark the melody layer "lead"'))
+                warn("poly", 'pitch polyphonic: expect.pitch not checked; mark the melody layer "lead"')
             elif m["pitch"] is None:
                 warn("untracked", f"expected pitch {want}, but no clear pitch to track (noise or too short)")
             elif m["pitch"] != want:

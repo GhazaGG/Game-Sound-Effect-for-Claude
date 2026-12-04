@@ -100,7 +100,8 @@ chord = {"layers": [{"wave": w, "freq": [[0, f], [0.12, f], [0.12, f * 0.75]], "
          "master": {"lufs": -20, "highpass": 150}}
 m, issues = doctor.analyze(sfx.render(chord), SR, {"pitch": "falling"})
 assert m["pitch"] == "polyphonic" and "pitch_st" not in m, m
-assert [lv for lv, _ in issues] == ["INFO", "OK"] and "lead" in issues[0][1], issues
+assert [lv for lv, _ in issues] == ["WARN"] and "lead" in issues[0][1], issues  # never FAIL
+assert doctor.analyze(sfx.render(chord), SR, {"pitch": "falling", "allow": ["poly"]})[1] == [("OK", "(allowed: poly)")]
 assert "pitch polyphonic" in doctor.report("chord.wav", m, issues)
 glide = {**chord, "layers": [{**ly, "freq": [[0, f], [0.3, f * 0.891]], "detune_cents": 8}
                              for ly, f in zip(chord["layers"], (294, 294 * 4 / 3, 294 * 3 / 2))]}
