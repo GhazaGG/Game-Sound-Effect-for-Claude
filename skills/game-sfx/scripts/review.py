@@ -9,8 +9,9 @@
 
 
 Variants (name_01..N) are grouped under one sound. Audio is embedded as data: URIs, so the
-page plays from any viewer with no other files and makes no network requests. WAV is embedded
-as is unless the page would pass 20 MB, then OGG Vorbis (needs ffmpeg); --ogg / --wav force it.
+page needs no other files and makes no network requests; open it in Chrome, Edge or Firefox. WAV is
+embedded as is unless the page would pass 20 MB, then OGG Vorbis (needs ffmpeg); --ogg / --wav force it.
+OGG pages may stay silent in older Safari and on iPhone: use --wav for Safari.
 """
 import argparse
 import base64
@@ -443,7 +444,8 @@ def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     size = os.path.getsize(out)
-    print(f"{out}  {len(sounds)} sounds, {len(files)} files, audio as {'OGG' if ogg else 'WAV'}, {size / 1024 / 1024:.1f} MB")
+    print(f"{out}  {len(sounds)} sounds, {len(files)} files, audio as {'OGG' if ogg else 'WAV'}, {size / 1024 / 1024:.1f} MB"
+          + ("\n  note: OGG plays in Chrome, Edge and Firefox; older Safari and iPhone need --wav" if ogg else ""))
     return size
 
 
