@@ -20,8 +20,8 @@
       "gain_db": -22
     }
   ],
-  "master": {"lufs": -18, "peak_db": -1, "highpass": 200},
+  "master": {"lufs": -21, "peak_db": -1, "highpass": 200},
   "vary": {"pitch": 1, "gain_db": 2},
   "render": {"variants": 4},
-  "expect": {"duration": [0.4, 1.5], "centroid": [700, 3000], "hits": [1, 1]}
+  "expect": {"duration": [0.4, 1.5], "centroid": [700, 3000], "hits": [1, 1], "lufs": [-22, -20]}
 }
