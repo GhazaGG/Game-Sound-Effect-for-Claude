@@ -297,9 +297,10 @@ def spectrogram(x, cols, size=512):
 PITCH_SHAPES = ("rising", "falling", "steady")
 
 
-def analyze(x, sr, expect=None, loop=False):
+def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     """Metrics + (level, message) findings. `expect` holds [lo, hi] ranges for numeric metrics,
-    plus "pitch": rising | falling | steady. `loop` checks the wrap point instead of the end fades."""
+    plus "pitch": rising | falling | steady. `loop` checks the wrap point instead of the end fades.
+    `pitch_x`: track pitch on this signal instead (the patch's "lead" layers rendered alone)."""
     m, issues = {}, []
     n = len(x)
     peak = max((abs(v) for v in x), default=0.0)
@@ -316,7 +317,8 @@ def analyze(x, sr, expect=None, loop=False):
     m["mmax"] = momentary_max(y, sr)
     m.update(envelope_stats(x, sr))
     bests = []
-    m.update(pitch_shape(pitch_track(x, sr, bests=bests), bests) or {})
+    m.update(pitch_shape(pitch_track(x if pitch_x is None else pitch_x, sr, bests=bests), bests) or {})
+    m["pitch_lead"] = pitch_x is not None
     if loop:
         m["seam"] = loop_seam(x)
     m["lead_ms"] = 1000 * next(i for i, v in enumerate(x) if abs(v) > peak * 0.01) / sr
@@ -392,7 +394,7 @@ def report(path, m, issues):
         return f"{path}\n  " + "\n  ".join(f"{lv} {msg}" for lv, msg in issues)
     pitch = ("pitch polyphonic (a chord or stacked notes)" if m.get("pitch") == "polyphonic" else
              f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
-             if m.get("pitch") else "pitch untracked (noise or too short)")
+             if m.get("pitch") else "pitch untracked (noise or too short)") + (" (lead)" if m.get("pitch_lead") else "")
     lines = [
         f"{os.path.basename(path)}  {m['duration']:.3f}s",
         f"  peak {m['peak_db']:.1f} dBFS (true {m['true_peak_db']:.1f}) | {m['lufs']:.1f} LUFS (max momentary {m['mmax']:.1f})"

@@ -99,6 +99,34 @@ glide = {**chord, "layers": [{**ly, "freq": [[0, f], [0.3, f * 0.891]], "detune_
 assert doctor.analyze(sfx.render(glide), SR)[0]["pitch"] == "polyphonic"  # read "rising +17.6 st" before
 print("ok pitch polyphonic")
 
+import json  # noqa: E402
+import subprocess  # noqa: E402
+
+# "lead": a louder steady body hides a quieter rising melody; pitch is tracked on the lead layer alone
+arp = [[0, 523], [0.07, 523], [0.07, 659], [0.14, 659], [0.14, 784], [0.21, 784], [0.21, 1047]]
+item = {"layers": [{"wave": "triangle", "freq": 262, "env": {"attack": 0.005, "hold": 0.25, "release": 0.2}},
+                   {"wave": "sine", "freq": arp, "fm": {"ratio": 2, "index": 0.8}, "lead": True,
+                    "env": {"attack": 0.002, "hold": 0.25, "release": 0.2}, "gain_db": -8}],
+        "master": {"lufs": -18, "highpass": 150}, "expect": {"pitch": "rising"}}
+sfx.validate(item)
+ix = sfx.render(item)
+assert doctor.analyze(ix, SR, item["expect"])[0]["pitch"] == "steady"  # the body wins in the mix
+m, issues = doctor.analyze(ix, SR, item["expect"], pitch_x=sfx.render(item, lead=True))
+assert m["pitch"] == "rising" and issues == [("OK", "no problems found")], issues
+assert doctor.report("item.wav", m, issues).splitlines()[3].endswith("Hz) (lead)")
+with tempfile.TemporaryDirectory() as tmp:
+    pj = os.path.join(tmp, "item.json")
+    with open(pj, "w") as f:
+        json.dump(item, f)
+    out = subprocess.run([sys.executable, sfx.__file__, pj, "-o", tmp], capture_output=True, text=True)
+    assert out.returncode == 0 and "(lead)" in out.stdout, out.stdout + out.stderr
+try:
+    sfx.validate({"layers": [{"wave": "sine", "lead": "yes"}]})
+    raise AssertionError("non-bool lead accepted")
+except ValueError as e:
+    assert "lead" in str(e), e
+print("ok lead layer")
+
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
 tp_sig = [math.sin(math.pi / 2 * i + math.pi / 4) for i in range(2000)]
 assert max(abs(v) for v in tp_sig) < 0.71 and doctor.true_peak(tp_sig) > 0.95

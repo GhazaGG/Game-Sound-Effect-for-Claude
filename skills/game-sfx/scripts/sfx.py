@@ -27,7 +27,7 @@ FILTERS = ("lowpass", "highpass", "bandpass")
 SCHEMA = {
     "patch": {"name", "description", "duration", "layers", "master", "vary", "expect"},
     "layer": {"wave", "freq", "duty", "detune_cents", "env", "filters", "drive", "gain_db", "at", "jitter",
-              "fm", "partials", "vibrato", "file", "start", "length"},
+              "fm", "partials", "vibrato", "file", "start", "length", "lead"},
     "env": {"attack", "hold", "release", "curve"},
     "filter": {"type", "cutoff", "q"},
     "master": {"lufs", "peak_db", "highpass", "reverb", "limit_db"},
@@ -89,6 +89,8 @@ def validate(patch):
                 errors.append(f"{where}.filters[{j}]: q must be > 0")
         if layer.get("wave", "sine") not in WAVES + ("sample",):
             errors.append(f"{where}: wave must be one of {WAVES + ('sample',)}")
+        if not isinstance(layer.get("lead", False), bool):
+            errors.append(f"{where}: lead must be true or false")
         if layer.get("wave") == "sample" and not layer.get("file"):
             errors.append(f"{where}: a sample layer needs 'file' (a path, or a list of paths for variants)")
     if errors:
@@ -299,8 +301,9 @@ def synth(layer, kind, n, pitch, rng):
     return x
 
 
-def render(patch, seed=0, variant=False, index=0):
-    """`index` picks the variant's file when a sample layer lists several (round-robin)."""
+def render(patch, seed=0, variant=False, index=0, lead=False):
+    """`index` picks the variant's file when a sample layer lists several (round-robin).
+    lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
     rng = random.Random(seed)
     vary = patch.get("vary", {}) if variant else {}
     master = patch.get("master", {})
@@ -308,6 +311,8 @@ def render(patch, seed=0, variant=False, index=0):
 
     events = []
     for layer in patch["layers"]:
+        if lead and not layer.get("lead"):
+            continue
         if isinstance(layer.get("file"), list):
             layer = {**layer, "file": layer["file"][index % len(layer["file"])]}
         j = layer.get("jitter", {})
@@ -327,6 +332,8 @@ def render(patch, seed=0, variant=False, index=0):
         for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
             buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
 
+    if lead:
+        return buf
     return finish(buf, master, bool(fixed), -rng.uniform(0, vary.get("gain_db", 0)))
 
 
@@ -509,7 +516,8 @@ def main():
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
             expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
-        metrics, issues = doctor.analyze(x, SR, expect, loop)
+        lead = render(patch, seed, variant, index, lead=True) if any(ly.get("lead") for ly in patch["layers"]) else None
+        metrics, issues = doctor.analyze(x, SR, expect, loop, pitch_x=lead)
         print(doctor.report(path, metrics, issues))
         if args.png:
             doctor.write_png(x, SR, os.path.join(args.out, stem + ".png"))
