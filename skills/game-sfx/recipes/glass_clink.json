@@ -1,0 +1,27 @@
+{
+  "name": "glass_clink",
+  "description": "Two wine glasses touching: glass modes on two near-identical glasses (A5 = 880 and 886 Hz, the second one quieter) struck hard at the rim, so they beat at 6 Hz as they ring, plus a tiny bright contact tick.",
+  "layers": [
+    {
+      "modes": "glass",
+      "freq": "A5",
+      "strike": {"hardness": 0.9, "position": 0.15}
+    },
+    {
+      "modes": "glass",
+      "freq": 886,
+      "strike": {"hardness": 0.85, "position": 0.2},
+      "gain_db": -12
+    },
+    {
+      "wave": "noise",
+      "env": {"attack": 0.0005, "hold": 0.0005, "release": 0.004, "curve": 3},
+      "filters": [{"type": "highpass", "cutoff": 5000}],
+      "gain_db": -22
+    }
+  ],
+  "master": {"lufs": -21, "peak_db": -1, "highpass": 200},
+  "vary": {"pitch": 1, "gain_db": 2},
+  "render": {"variants": 4},
+  "expect": {"duration": [0.4, 1.5], "centroid": [700, 3000], "hits": [1, 1], "lufs": [-22, -20]}
+}

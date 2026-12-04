@@ -51,6 +51,80 @@ except ValueError as e:
     assert "'filters'" in str(e) and "'release'" in str(e), e
 print("ok patch validation")
 
+# modal synthesis: every material is one clean hit; damping orders the decay like the real materials
+import math  # noqa: E402
+import time  # noqa: E402
+
+decay = {}
+for mat in sfx.MATERIALS:
+    p = {"layers": [{"modes": mat, "freq": 600}]}
+    sfx.validate(p)
+    x = sfx.render(p)
+    m, issues = doctor.analyze(x, sfx.SR)
+    assert not [msg for lv, msg in issues if lv == "FAIL" or "click" in msg], (mat, issues)
+    assert abs(x[0]) < 1e-3 and abs(x[-1]) < 1e-3 and m["hits"] == 1, (mat, m["hits"])
+    decay[mat] = m["decay_ms"]
+assert min(decay["glass"], decay["metal_bar"]) > decay["wood_bar"] > decay["plastic"], decay
+for path in recipes:  # the pitch tracker misreads inharmonic modes (a wood plate "rises" an octave): never judge them on it
+    patch = sfx.load_patch(path)
+    if any("modes" in ly for ly in patch["layers"]):
+        assert "pitch" not in patch.get("expect", {}), f"{path}: expect.pitch on a modal patch"
+        assert not any(ly.get("lead") and "modes" in ly for ly in patch["layers"]), f"{path}: lead on a modes layer"
+cent = [doctor.analyze(sfx.render({"layers": [{"modes": "metal_bar", "freq": 400, "strike": {"hardness": h}}]}), sfx.SR)[0]["centroid"]
+        for h in (0, 0.5, 1)]
+assert cent[0] < cent[1] < cent[2], cent
+# explicit modes, bigger = lower, more damping = shorter, and every layer feature still applies
+own = {"modes": [[1, 0, 0.4], [2.7, -6, 0.2]], "freq": "A4", "strike": {"hardness": 0.8, "position": 0.3}, "at": [0, 0.2],
+       "jitter": {"time": 0.01, "pitch": 0.5, "gain_db": 2}, "filters": [{"type": "highpass", "cutoff": 200}], "drive": 1,
+       "gain_db": -3, "lead": True}
+p = {"layers": [own], "vary": {"pitch": 1, "gain_db": 2}}
+sfx.validate(p)
+x = sfx.render(p)
+assert x == sfx.render(p) and sfx.render(p, 1, True) != sfx.render(p, 2, True) and abs(x[-1]) < 1e-3
+assert doctor.analyze(x, sfx.SR)[0]["hits"] == 2 and any(sfx.render(p, lead=True))
+assert [b[0] for b in sfx.mode_bank({**own, "size": 2}, 1)] == [220.0, 220.0 * 2.7]
+assert sfx.mode_bank({**own, "damping": 2}, 1)[0][2] == 0.2
+# one resonator: rings at its frequency and falls 60 dB per T60
+one = sfx.modal([(1000.0, 1.0, 0.5)], sfx.SR, {"hardness": 1}, random.Random(0))
+zc = [i for i in range(int(0.05 * sfx.SR), int(0.45 * sfx.SR)) if one[i - 1] < 0 <= one[i]]
+hz = (len(zc) - 1) * sfx.SR / (zc[-1] - zc[0])
+assert abs(hz - 1000) < 10, hz
+
+
+def rms_at(x, t, w=0.02):
+    seg = x[int(t * sfx.SR):int((t + w) * sfx.SR)]
+    return math.sqrt(sum(v * v for v in seg) / len(seg))
+
+
+fall = 20 * math.log10(rms_at(one, 0.45) / rms_at(one, 0.05))  # 0.4 s = 0.8 T60 -> -48 dB
+assert abs(fall + 48) < 1, fall
+mid = sfx.mode_bank({"modes": "metal_bar", "freq": 400, "strike": {"position": 0.5}}, 1)
+assert mid[1][1] <= 0.1 * mid[0][1], mid  # struck in the middle: mode 2 has a node there, >= 20 dB down
+assert len(sfx.mode_bank({"modes": "metal_bar", "freq": 8000}, 1)) == 1  # 8000 * 2.756 Hz is above 0.45 * SR: dropped
+assert len(sfx.mode_bank({"modes": [[1 + k, 0, 0.1] for k in range(40)], "freq": 100}, 1)) == sfx.MAX_MODES
+assert max(b[2] for b in sfx.mode_bank({"modes": "metal_bar", "freq": 300, "damping": 0.5}, 1)) <= sfx.MAX_T60
+for capped in ({"modes": "metal_bar", "freq": 200, "damping": 0.25}, {"modes": [[1, 0, 15]], "freq": 200}):  # cap after damping
+    assert max(b[2] for b in sfx.mode_bank(capped, 1)) == sfx.MAX_T60, capped
+assert sfx.key_warnings({"key": "C major", "layers": [{"modes": "glass", "freq": 440 * 2 ** (1 / 12), "size": 2 ** (1 / 12)}]}) == []
+assert sfx.modal_warnings({"layers": [{"modes": "glass", "freq": 100, "size": 4}]}) and not sfx.modal_warnings({"layers": [own]})
+t = time.perf_counter()
+x = sfx.render({"layers": [{"modes": [[1 + k * 1.37, -3 * k, 1.0] for k in range(8)], "freq": 300}]})
+took = time.perf_counter() - t
+assert took < 3.0 and len(x) > 0.8 * sfx.SR, took  # ~0.1 s on a normal PC; loose so slow CI does not flake
+for bad_layer, want in (({"modes": "metal_bra"}, "did you mean 'metal_bar'?"), ({"modes": "zinc"}, "use: wood_bar"),
+                  ({"modes": [[1, 0]]}, "[[ratio, gain_db, t60_s]"), ({"modes": "glass", "strike": {"hardness": 2}}, "strike.hardness"),
+                  ({"modes": "glass", "strike": {"hardnes": 1}}, "did you mean 'hardness'?"), ({"modes": "glass", "size": 0}, "size: must be"),
+                  ({"modes": "glass", "partials": [[1, 0, 1]]}, "remove 'partials'"), ({"wave": "sine", "damping": 2}, "only works on a layer with 'modes'"),
+                  ({"modes": "glass", "freq": [[0, 400], [0.1, 800]]}, "no sweep"), ({"modes": [[1 + k, 0, 0.1] for k in range(33)]}, "at most 32"),
+                  ({"modes": "glass", "freq": 21000}, "every mode is at or above"),
+                  ({"modes": "glass", "strike": {"position": 0}}, "strike.position")):
+    try:
+        sfx.validate({"layers": [bad_layer]})
+        raise AssertionError(f"accepted {bad_layer}")
+    except ValueError as e:
+        assert want in str(e), (bad_layer, str(e))
+print(f"ok modal synthesis (8 modes, 1 s: {took * 1000:.0f} ms)")
+
 # doctor checks intent: pitch direction, true peak, hits, loop seam, set loudness
 import math  # noqa: E402
 import tempfile  # noqa: E402

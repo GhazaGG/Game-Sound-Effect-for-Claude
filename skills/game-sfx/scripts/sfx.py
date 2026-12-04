@@ -29,7 +29,7 @@ FILTERS = ("lowpass", "highpass", "bandpass")
 SCHEMA = {
     "patch": {"name", "description", "duration", "layers", "master", "vary", "expect", "render", "key"},
     "layer": {"wave", "freq", "duty", "detune_cents", "env", "filters", "drive", "gain_db", "at", "jitter",
-              "fm", "partials", "vibrato", "file", "start", "length", "lead"},
+              "fm", "partials", "vibrato", "file", "start", "length", "lead", "modes", "strike", "size", "damping"},
     "env": {"attack", "hold", "release", "curve"},
     "filter": {"type", "cutoff", "q"},
     "master": {"lufs", "peak_db", "highpass", "reverb", "limit_db"},
@@ -39,6 +39,7 @@ SCHEMA = {
     "render": {"variants"},
     "fm": {"ratio", "index"},
     "vibrato": {"rate", "depth"},
+    "strike": {"hardness", "position"},
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
                "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow", "ref", "ref_distance"},
 }
@@ -47,6 +48,102 @@ SCHEMA = {
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
            "gain": "gain_db", "volume": "gain_db", "waveform": "wave", "type": "wave", "detune": "detune_cents",
            "files": "file", "loudness": "lufs", "peak": "peak_db", "hp": "highpass", "q_factor": "q", "freq": "cutoff"}
+
+
+# Modal materials: mode frequency ratios (x the layer's freq) and a decay constant d.
+# Decay model (Klatzky, Pai & Krotkov 2000, "Perception of material from contact sounds", Presence 9(4);
+# after Wildes & Richards 1980): a mode at f Hz falls by 1/e in d/f seconds, d = 1/(pi * tan(phi)), tan(phi) = the
+# material's internal friction (loss factor). So T60 = 6.91 * d / f: higher modes die sooner, which is what makes a
+# struck object sound like one material. In that paper's Experiment 4, half the listeners called a sound glass at
+# log10(d) = 2.10 (d ~ 126) and steel at 2.65 (d ~ 450); rubber and wood sat near 0.46-0.50 (d ~ 3). Their stimuli were
+# clamped-clamped bars struck at 0.61 of the length with d from 3 to 300, so the steel value is extrapolated past them.
+# Ratios: the list John Bower compiled for the Csound manual, "Appendix: Modal Frequency Ratios"
+# (https://csound.com/manual/misc/modalfreq/), unless noted.
+MATERIALS = {
+    # Csound/Bower "uniform wooden bar" (lower than ideal-beam ratios: thick wood shears). d = 10 is my choice, above the paper's
+    # wood value (~3.2) and below wood's loss factor ~0.01 (d ~ 32): short enough for a knock, long enough to ring.
+    "wood_bar": ((1, 2.572, 4.644, 6.984, 9.723, 12), 10),
+    # Csound/Bower "red cedar wood plate": a thin board, e.g. a box side or a door panel. d as wood_bar (choice).
+    "wood_plate": ((1, 1.47, 2.09, 2.56), 10),
+    # Csound/Bower "uniform aluminum bar" (matches the free-free beam 1, 2.756, 5.404, 8.933). d = 450: Klatzky et al. steel (extrapolated, see above).
+    "metal_bar": ((1, 2.756, 5.423, 8.988, 13.448, 18.68), 450),
+    # Csound/Bower "pot lid": a measured metal dish, used as the plate (no free-plate table found that I could verify). d as metal_bar.
+    "metal_plate": ((1, 3.2, 6.23, 6.27, 9.92, 14.15), 450),
+    # Csound/Bower "wine glass": (n,0) bending modes of a cup shell. d = 126: Klatzky et al. glass.
+    "glass": ((1, 2.32, 4.25, 6.63, 9.38), 126),
+    # No measured ceramic table found: a mug or bowl is a cup shell too, so the wine-glass ratios (approximation).
+    # d = 40 is my choice: between wood and glass (fired clay rings, but duller than glass).
+    "ceramic": ((1, 2.32, 4.25, 6.63, 9.38), 40),
+    # No plastic ratio table found: free-free beam ratios (a generic stiff object). d = 3 is my choice, deader than the
+    # material: glassy plastics have loss factors ~0.01-0.05 (d ~ 6-30), but listeners hear d ~ 3 as rubber/wood, a dead "tock".
+    "plastic": ((1, 2.756, 5.404, 8.933), 3),
+}
+MODE_GAIN_DB = -4  # per mode step down (mode k starts k * -4 dB); my choice, STK's ModalBar presets also fall 6-14 dB
+MAX_T60 = 3.0  # s, after damping, for every mode: d / f gives a low metal mode 10 s+, longer than any game hit wants
+MAX_MODES = 32
+
+
+def mode_bank(layer, pitch):
+    """[(Hz, linear gain, T60 s), ...] for a modal layer, after size, damping, strike position and the 0.45 * SR limit."""
+    f0 = freq_hz(layer.get("freq", 440)) * pitch / layer.get("size", 1)
+    damping = layer.get("damping", 1)
+    spec = layer["modes"]
+    if isinstance(spec, str):
+        ratios, d = MATERIALS[spec]
+        spec = [[r, MODE_GAIN_DB * k, 6.91 * d / (f0 * r)] for k, r in enumerate(ratios)]
+    pos = layer.get("strike", {}).get("position")
+    bank = []
+    for k, (ratio, gdb, t60) in enumerate(spec[:MAX_MODES], 1):
+        f = f0 * ratio
+        if f >= 0.45 * SR:
+            continue
+        # Strike position: a simply supported beam's mode k has shape sin(pi k x), so a hit at x excites it by |sin(pi k pos)|.
+        # Exact only for that beam; for plates and shells it is a rough "middle = low modes, edge = high modes" control.
+        # Floor 0.1 (-20 dB): real objects never have perfect nodes.
+        w = max(abs(math.sin(math.pi * k * pos)), 0.1) if pos is not None else 1.0
+        bank.append((f, 10 ** (gdb / 20) * w, min(t60 / damping, MAX_T60)))
+    return bank
+
+
+def exciter(strike, rng):
+    """Strike force pulse, area 1, 5 ms wide (soft mallet, hardness 0) down to 0.2 ms (hard, hardness 1), log-spaced.
+    A wide pulse cannot excite modes above ~1/width, so softer = darker. Hard hits add a little contact noise.
+    Gaussian, not a raised cosine: a 5 ms raised cosine has a spectral null at 400 Hz that silenced a 400 Hz mode.
+    sigma = width / 6, so the pulse is -5 dB at 1/width Hz, -19 dB at 2/width, about -41 dB at 3/width (the Gaussian is cut at +-3 sigma)."""
+    h = strike.get("hardness", 0.5)
+    w = max(3, round(SR * 0.005 * 0.04 ** h))
+    sig = w / 6
+    ex = [math.exp(-0.5 * ((i + 0.5 - w / 2) / sig) ** 2) for i in range(w)]
+    area = sum(ex)
+    ex = [v / area for v in ex]
+    nl = int(0.001 * SR)
+    ex += [0.0] * max(0, nl - w)
+    amp = 0.25 * h * h * 2 / w  # up to ~0.21 of the pulse peak (hardness 1), ~0.05 at 0.5
+    for i in range(nl):
+        ex[i] += amp * rng.uniform(-1, 1) * (1 - i / nl) ** 2
+    return ex
+
+
+def modal(bank, n, strike, rng):
+    """Two-pole resonator per mode, y[i] = 2r cos(w) y[i-1] - r^2 y[i-2] + g x[i], r = exp(-6.91 / (T60 * SR)),
+    driven by the strike; the sum is normalized to peak 1 so `gain_db` means the same as on other layers."""
+    ex = exciter(strike, rng)
+    ne = min(len(ex), n)
+    out = [0.0] * n
+    for f, gain, t60 in bank:
+        w = 2 * math.pi * f / SR
+        r = math.exp(-6.91 / (t60 * SR))
+        c1, c2, g = 2 * r * math.cos(w), r * r, gain * math.sin(w)  # sin(w): a unit impulse rings at amplitude `gain`
+        m = min(n, ne + int(t60 * SR * 4 / 3))  # stop at -80 dB: saves most of the work on short modes
+        y1 = y2 = 0.0
+        for i in range(ne):
+            y1, y2 = c1 * y1 - c2 * y2 + g * ex[i], y1
+            out[i] += y1
+        for i in range(ne, m):
+            y1, y2 = c1 * y1 - c2 * y2, y1
+            out[i] += y1
+    peak = max(map(abs, out), default=0) or 1.0
+    return [v / peak for v in out]
 
 
 NOTE_RE = re.compile(r"([A-Ga-g])([#b]?)(-?\d+)$")
@@ -113,6 +210,9 @@ def held_notes(layer):
     env = layer.get("env", {})
     length = max(env.get("attack", 0.002), 0.0005) + max(env.get("hold", 0.0), 0.0) + max(env.get("release", 0.1), 0.005)
     spec = layer.get("freq", 440)
+    if "modes" in layer:  # sounds at freq / size; how long depends on the material, so count it as held
+        size = layer.get("size", 1)
+        return {spec / size: 1.0} if isinstance(spec, (int, float)) and isinstance(size, (int, float)) and size > 0 else {}
     if not isinstance(spec, (list, tuple)):
         return {spec: length}
     held = {}
@@ -156,6 +256,17 @@ def key_warnings(patch):
         where = f"layer {layers[0]}" if len(layers) == 1 else f"layers {', '.join(map(str, layers))}"
         out.append(f"{patch.get('name', '?')}: {where} note {hz:g} Hz is {abs(cents):.0f}c {'above' if cents > 0 else 'below'} "
                    f"{names[n % 12]}{n // 12 - 1} (nearest note in {key})")
+    return out
+
+
+def modal_warnings(patch):
+    """Modes layers whose fundamental (freq / size) is below 30 Hz: sub-audio rings read as dozens of hits and waste headroom."""
+    out = []
+    for i, layer in enumerate(patch["layers"]):
+        f = layer.get("freq", 440)
+        if "modes" in layer and isinstance(f, (int, float)) and f / layer.get("size", 1) < 30:
+            out.append(f"{patch.get('name', '?')}: layer {i} modes fundamental {f / layer.get('size', 1):.1f} Hz (freq / size) "
+                       "is below 30 Hz: sub-audio, the doctor reads it as many hits; raise freq or lower size")
     return out
 
 
@@ -214,7 +325,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         for j, flt in enumerate(layer.get("filters", [])):
@@ -236,8 +347,56 @@ def validate(patch):
             errors.append(f"{where}: lead must be true or false")
         if layer.get("wave") == "sample" and not layer.get("file"):
             errors.append(f"{where}: a sample layer needs 'file' (a path, or a list of paths for variants)")
+        errors += modes_errors(layer, where)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
+
+
+def modes_errors(layer, where):
+    """Problems with a layer's modal keys (modes, strike, size, damping), as messages."""
+    import difflib
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    out = []
+    if "modes" not in layer:
+        return [f"{where}: '{k}' only works on a layer with 'modes'" for k in ("strike", "size", "damping") if k in layer]
+    spec = layer["modes"]
+    if isinstance(spec, str):
+        if spec not in MATERIALS:
+            hint = next(iter(difflib.get_close_matches(spec, MATERIALS, 1)), None)
+            out.append(f"{where}.modes: unknown material {spec!r}" + (f", did you mean {hint!r}?" if hint else
+                                                                    f" (use: {', '.join(MATERIALS)})"))
+    elif not (isinstance(spec, list) and spec and all(isinstance(m, list) and len(m) == 3 and all(map(num, m))
+                                                      and m[0] > 0 and m[2] > 0 for m in spec)):
+        out.append(f"{where}.modes: use a material ({', '.join(MATERIALS)}) or [[ratio, gain_db, t60_s], ...] "
+                   f"with ratio > 0 and t60_s > 0, got {spec!r}")
+    elif len(spec) > MAX_MODES:
+        out.append(f"{where}.modes: at most {MAX_MODES} modes, got {len(spec)} (the quietest high ones add little)")
+    clash = [k for k in ("wave", "partials", "fm", "vibrato", "detune_cents", "duty", "file") if k in layer]
+    if clash:
+        out.append(f"{where}: a 'modes' layer makes its own sound, remove {', '.join(map(repr, clash))}")
+    try:
+        f = freq_hz(layer.get("freq", 440))
+    except ValueError:
+        f = None  # already reported by the freq check
+    if f is not None and not (num(f) and f > 0):
+        out.append(f"{where}.freq: a 'modes' layer needs one fundamental > 0 (Hz or a note name, no sweep), got {f!r}")
+    for k in ("size", "damping"):
+        if k in layer and not (num(layer[k]) and layer[k] > 0):
+            out.append(f"{where}.{k}: must be a number > 0, got {layer[k]!r}")
+    if not out and num(f) and f > 0:
+        lowest = f / layer.get("size", 1) * min(r for r in (MATERIALS[spec][0] if isinstance(spec, str) else [m[0] for m in spec]))
+        if lowest >= 0.45 * SR:
+            out.append(f"{where}: every mode is at or above {0.45 * SR:.0f} Hz (lowest {lowest:.0f} Hz), the layer would be "
+                       "silent; lower freq or raise size")
+    strike = layer.get("strike", {})
+    v = strike.get("hardness", 0.5) if isinstance(strike, dict) else 0.5
+    if not (num(v) and 0 <= v <= 1):
+        out.append(f"{where}.strike.hardness: must be a number from 0 to 1, got {v!r}")
+    v = strike.get("position", 0.5) if isinstance(strike, dict) else 0.5
+    if not (num(v) and 0 < v < 1):  # the very ends are a node of every mode: all would sit on the 0.1 floor
+        out.append(f"{where}.strike.position: must be a number between 0 and 1 (not 0 or 1, the ends are a node "
+                   f"of every mode), got {v!r}")
+    return out
 
 
 def sample_curve(spec, n, scale=1.0):
@@ -386,6 +545,13 @@ def render_layer(layer, rng, pitch, gain_db):
             x.append(src[k] + (src[k + 1] - src[k]) * (p - k))
         dur = len(x) / SR
         env = {"attack": 0.001, "hold": max(0.0, dur - 0.011), "release": 0.01, "curve": 1, **layer.get("env", {})}
+    elif "modes" in layer:  # the T60s shape the decay; the env only guards the ends: hold 75%, fade the last 25% to 0
+        bank = mode_bank(layer, pitch)
+        if not bank:  # validation catches this at the written pitch; vary/jitter can still push it over
+            print(f"WARN modes layer at {freq_hz(layer.get('freq', 440)) * pitch:.0f} Hz: every mode is at or above "
+                  f"{0.45 * SR:.0f} Hz, the layer is silent", file=sys.stderr)
+        ring = max((t for _, _, t in bank), default=0.05)
+        env = {"attack": 0.0005, "hold": 0.75 * ring, "release": 0.25 * ring, "curve": 1, **layer.get("env", {})}
     else:
         env = layer.get("env", {})
     a = max(env.get("attack", 0.002), 0.0005)  # floor = no start click
@@ -397,6 +563,8 @@ def render_layer(layer, rng, pitch, gain_db):
         n = min(n, len(x))
         x = x[:n]
         r = max(0.005, n / SR - a - h)
+    elif "modes" in layer:
+        x = modal(bank, n, layer.get("strike", {}), rng)
     else:
         x = synth(layer, kind, n, pitch, rng)
 
@@ -678,7 +846,7 @@ def run_patch(path, args, out):
         return None
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
-    key_warn = key_warnings(patch)
+    key_warn = key_warnings(patch) + modal_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
     godot = args.godot
@@ -737,7 +905,7 @@ def run_patch(path, args, out):
         res["lufs"].append(metrics.get("lufs"))
         if "ref_distance" in metrics:
             res["dist"].append(metrics["ref_distance"])
-        if res["pitch"] is None and metrics.get("pitch"):
+        if res["pitch"] is None and metrics.get("pitch") and not any("modes" in ly for ly in patch["layers"]):  # tracker misreads inharmonic modes
             res["pitch"] = metrics["pitch"] + (f" {metrics['pitch_st']:+.1f} st" if "pitch_st" in metrics else "")
     if godot:
         if args.ogg and any(w.endswith(".wav") for w in written):

@@ -101,6 +101,30 @@ Proven in review rounds by ear:
 
 You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch plays a WAV. It can be pitched, filtered, enveloped and stacked with synth layers or other samples.
 
+### Struck objects: modes, partials or samples
+
+| Use | When |
+|---|---|
+| `modes` | A thing that is hit and rings: knock on a wooden box, a dropped pan, a glass clink, a ceramic cup, a plastic crate. It should sound like its **material**. |
+| `partials` | Cartoon and musical hits: a woodblock "tok", a bell "ding". You set each partial's fade by hand. |
+| samples | Anything with texture or a messy contact: footsteps, hooves, debris, breaking glass, cloth. Modes give clean resonance, not grit. |
+
+`modes` is a bank of resonators struck by a short pulse. The material sets the mode ratios and how fast each mode dies: higher modes die sooner, and how much sooner is what the ear reads as the material. Set `freq` to the fundamental.
+
+| `modes` | Sounds like | Rings (T60 of a 600 Hz fundamental) |
+|---|---|---|
+| `metal_bar` | Bar, rod, pipe, tool, cutlery | 5.2 s, capped at 3 s (`damping` 2 still gives 2.6 s; use 2-4 for game hits) |
+| `metal_plate` | Pot lid, pan, sheet, tray | 5.2 s, capped at 3 s |
+| `glass` | Wine glass, bottle, window tap | 1.5 s |
+| `ceramic` | Mug, plate, tile, pot | 0.5 s |
+| `wood_bar` | Stick, plank, marimba-ish bar | 0.1 s |
+| `wood_plate` | Box side, door, crate, table top | 0.1 s |
+| `plastic` | Crate, toy, case: a dead "tock" | 0.03 s |
+
+**Don't trust the doctor's pitch on `modes` layers**, and don't set `expect.pitch` or `lead` on them. Modes are inharmonic: the tracker locks onto whatever pair of modes looks like harmonics, and that changes as the high modes die. `wood_plate` (1, 1.47, 2.09) looks like harmonics 2, 3, 4 of half the fundamental, so a plain knock reads "rising +12 st"; two glasses read "falling". Judge modal sounds by decay, centroid and hits.
+
+With a material, ring time scales with 1 / frequency: a lower `freq` or a bigger `size` rings longer, as real objects do. Your own `[[ratio, gain_db, t60_s]]` list keeps its T60s whatever the pitch. Ratios come from a list John Bower compiled for the Csound manual; glass and metal damping come from a material-perception study (metal extrapolated past its stimuli); the wood, ceramic and plastic damping values are hand-picked, and the ceramic and plastic ratios are borrowed (sources in `sfx.py`, `MATERIALS`).
+
 ### The foley pattern (proven by ear)
 
 **One shared impact + a recorded surface texture + a small room.** In a real project, raw single-recording cuts sounded like six different horses. This layered version is the one the user approved, so start every footstep or hoof set from [recipes/hoof_dirt_foley.json](recipes/hoof_dirt_foley.json):
@@ -207,7 +231,7 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `wave` | `sine` (pure, thin alone), `triangle` (soft), `square` (+`duty`, chiptune), `saw` (buzzy), `noise` (white; shape it with filters), `sample` (a recording, see `file`) |
 | `file`, `start`, `length` | Sample layers only. `file` is a path relative to the patch, or a **list** of paths: variant *i* uses entry *i* (round-robin). `start` and `length` crop it, in seconds. The pitch of a sample is its playback rate (linear interpolation), so higher also means shorter. Without `env`, the whole sample plays with 1 ms / 10 ms fades. |
 | `freq`, `cutoff` | A number, or `[[t, value], ...]` breakpoints in seconds from the layer start. Sweeps are exponential. Two points with the same `t` make an instant step (arpeggios). `freq` (not `cutoff`) also takes note names: `"C6"`, `"F#5"`, `"Bb4"`, `"A4"` = 440 Hz, mixable with Hz in one breakpoint list. |
-| `key` | `"<tonic> <scale>"`: `major`, `minor`, `major pentatonic`, `minor pentatonic`, `chromatic`. Short forms: `"C pentatonic"` = major pentatonic, `"Am"` = A minor, `"F#m pentatonic"`. Copy it from `SOUND_STYLE.md` into every patch: `sfx.py` WARNs for each held `freq` note (a scalar, a repeated breakpoint value, or a step target; not sweep ends, partials or fm) more than 30 cents from the scale (held = 20 ms or more, counting the last point to the layer's end). It also WARNs when `vary.pitch` is above 0.3 st, because variants would drift off the scale. |
+| `key` | `"<tonic> <scale>"`: `major`, `minor`, `major pentatonic`, `minor pentatonic`, `chromatic`. Short forms: `"C pentatonic"` = major pentatonic, `"Am"` = A minor, `"F#m pentatonic"`. Copy it from `SOUND_STYLE.md` into every patch: `sfx.py` WARNs for each held `freq` note (a scalar, a repeated breakpoint value, or a step target; not sweep ends, partials or fm; a `modes` layer counts as holding `freq` / `size`) more than 30 cents from the scale (held = 20 ms or more, counting the last point to the layer's end). It also WARNs when `vary.pitch` is above 0.3 st, because variants would drift off the scale. |
 | `render` | `{"variants": N}`: how many variants to write (N >= 0). An explicit `--variants` on the command line overrides it. |
 | `env` | `attack` (min 0.5 ms), `hold` at full level, `release` to exactly zero. `curve` 1 = linear fade, 2-3 = percussive. Layer length = attack + hold + release. |
 | `filters` | Applied in order. `lowpass` / `highpass` / `bandpass`; `q` 0.7 = gentle, 4-8 = resonant ring. Bandpass is unity gain at the center. |
@@ -215,6 +239,10 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `drive` | tanh saturation. 0.5-2 adds warmth and loudness to low thumps. |
 | `fm` | `{"ratio": 3, "index": [[0, 2.5], [0.4, 0.3]]}` (sine only). Integer ratio = glassy/bell; 1.4 or 3.5 = metallic/gong. A falling index gives a "bling" that mellows. |
 | `partials` | `[[ratio, gain_db, release_scale], ...]` stacks copies of the layer at frequency ratios. Wood/xylophone `[[1,0,1],[2.76,-8,0.5],[5.4,-16,0.3]]`. Bell `[[1,0,1],[2.4,-4,0.8],[5.95,-10,0.5]]`. Rich tone `[[1,0,1],[2,-10,0.6],[3,-18,0.4]]`. |
+| `modes` | A material (`wood_bar`, `wood_plate`, `metal_bar`, `metal_plate`, `glass`, `ceramic`, `plastic`) or your own `[[ratio, gain_db, t60_s], ...]` (t60 = seconds to fall 60 dB). Replaces `wave`; `freq` is the fundamental, one value (Hz or a note). Up to 32 modes. Modes at or above 19.8 kHz are dropped (all of them is an error). Every T60 (yours too) is capped at 3 s after `damping`. Default `env` only guards the ends: hold for 75% of the longest T60, then fade to zero; an `env` key you set replaces just that key. |
+| `strike` | `{"hardness": 0-1, "position": 0-1}`. Hardness sets the strike pulse from 5 ms (felt mallet, knuckle: dark) to 0.2 ms (metal on metal: bright, a little contact noise); default 0.5. Position (between 0 and 1, not the ends) weights mode *k* by \|sin(π·k·position)\| (exact for a bar, rough for plates and cups): 0.5 = middle, fewer even modes; near 0 = edge, brighter. Default: all modes equal. |
+| `size` | Scales the object: 2 = twice as big = one octave down (and a material rings longer). Default 1. `sfx.py` WARNs when `freq` / `size` is below 30 Hz. |
+| `damping` | Divides every T60: 2 = stops twice as fast (a hand on it, a soft floor), 0.5 = rings twice as long, still capped at 3 s. Default 1. |
 | `vibrato` | `{"rate": 16, "depth": semitones or breakpoints}`. 5-7 Hz = singing. 12-20 Hz with a decaying depth = spring "boing". |
 | `gain_db` | Layer balance. The master is normalized afterwards, so only the differences between layers matter. |
 | `at` | Start times. A list fires the layer repeatedly (footsteps, gallops, rolls). |
@@ -256,6 +284,9 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 | Jump, cartoon ✓ | "Boing": sine with rich partials rising 220→540 Hz then settling to 480 Hz, a 16 Hz spring vibrato that decays, a soft band-passed air whoosh |
 | Hit, synth placeholder (`hit`) | Noise snap (HP 2 kHz, 15 ms) + driven sine 160→55 Hz (150 ms) + band-pass noise 1200→400 Hz crunch. For a grounded game, replace it with recorded impacts. |
 | Hoof / footstep, grounded ✓ (`hoof_dirt_foley`) | **The foley pattern**: shared CC0 hoof impact (HP 150, LP 3.5 kHz, -3 dB) + dirt texture cut, reverb 0.05, -19 LUFS, 4 paired variants. Approved by ear. |
+| Knock on wood (`chest_knock_wood`, awaiting ear check) | `wood_plate` modes at 300 Hz, hardness 0.6, + a box-cavity mode pair at 130 Hz (T60 0.12 s) + a 9 ms noise tick, -19 LUFS (a knock this sharp cannot reach -16 within the default 6 dB `limit_db`) |
+| Metal drop (`metal_drop`, awaiting ear check) | `metal_bar` at 880 Hz, damping 8 (a longer ring buries the bounces), struck at 0 / 0.2 / 0.34 / 0.44 / 0.52 s: bounces at -3 / -5 / -7 / -7 dB, each softer and at another `position`, + a noise tick (-16 dB) on every strike, reverb 0.1. The doctor reads 4-7 hits for the 5 strikes |
+| Glass clink (`glass_clink`, awaiting ear check) | Two `glass` layers at A5 and 886 Hz, the second at -12 dB: a gentle 6 Hz beat (louder, or further apart, and the doctor counts every beat as a hit), hardness 0.9 near the rim, + a 5 ms tick above 5 kHz, -21 LUFS (the same `limit_db` ceiling as the knock) |
 | Hit, cartoon ✓ | "Bonk": driven sine 300→70 Hz + woodblock partials at 520 Hz + soft cloth slap, reverb 0.1 |
 | UI click ✓ | Noise tick (HP 3 kHz, 6 ms) + triangle 2000→1700 Hz (25 ms), master HP 300 Hz, -20 LUFS |
 | Horse gallop, synth placeholder (`horse_gallop`) | Rejected by ear as toy-like; use only as a stand-in. Loop of 4 strides at 0.42 s, footfalls at 0/0.07/0.16/0.22 s within each stride. Each hoof = click + band-pass noise "clop" (850 Hz, q 5) + sine thump 140→70 Hz + dirt noise. Accent the 4th footfall. Jitter ±8 ms, ±3 dB, ±0.8 st. |
