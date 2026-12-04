@@ -296,6 +296,9 @@ assert kw("C major pentatonic", [[0, 200], [0.1, HI], [0.1, "C6"]]) == []  # HI 
 assert len(kw("C major pentatonic", [[0, HI], [0.1, HI], [0.1, IN]])) == 1
 assert len(kw("C major pentatonic", [[0.1, HI], [0.2, IN]])) == 1  # first point at t>0 is held from the start
 assert len(kw("C major pentatonic", [[0, HI]])) == 1  # single point
+vw = sfx.key_warnings({"name": "t", "key": "C", "vary": {"pitch": 1}, "layers": [{"freq": "C5"}, {"freq": "E5"}]})
+assert len(vw) == 1 and "vary.pitch 1 st" in vw[0], vw
+assert sfx.key_warnings({"name": "t", "key": "C", "vary": {"pitch": 0.3}, "layers": [{"freq": "C5"}]}) == []
 print("ok key")
 
 # bad values are validation errors; a render-time error does not end the batch

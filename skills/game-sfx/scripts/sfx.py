@@ -133,6 +133,10 @@ def key_warnings(patch):
         return []
     tonic, ivs = parse_key(patch["key"])
     out = []
+    vp = (patch.get("vary") or {}).get("pitch", 0)
+    if isinstance(vp, (int, float)) and vp > 0.3:  # variants shift the whole sound by up to +-vary.pitch semitones
+        out.append(f"{patch.get('name', '?')}: vary.pitch {vp:g} st moves variants up to {vp * 100:.0f}c off the scale "
+                   "(keep it at 0.3 or less in a keyed pack)")
     for i, layer in enumerate(patch["layers"]):
         if layer.get("wave") in ("sample", "noise"):
             continue
