@@ -143,7 +143,8 @@ def true_peak(x, over=4, taps=8):
 def envelope_stats(x, sr, hop_s=0.005):
     """Attack and decay of the loudest event (10%->90% rise, then peak -> 40 dB down), and onset count."""
     hop = max(1, int(hop_s * sr))
-    env = [math.sqrt(sum(v * v for v in x[i:i + hop]) / hop) for i in range(0, len(x), hop)]
+    pw = [sum(v * v for v in x[i:i + hop]) / hop for i in range(0, len(x), hop)]
+    env = [math.sqrt(p) for p in pw]
     pk = max(env)
     ip = env.index(pk)
     i10 = ip
@@ -152,13 +153,17 @@ def envelope_stats(x, sr, hop_s=0.005):
     i90 = next(i for i in range(i10, ip + 1) if env[i] >= 0.9 * pk)
     floor = pk * 10 ** (-40 / 20)
     end = next((i for i in range(ip, len(env)) if env[i] < floor), len(env))
-    gate, rise = pk * 10 ** (-30 / 20), 10 ** (6 / 20)
+    # Onsets use the power over the last 25 ms, stepping 5 ms: a lone 5 ms frame is shorter than a cycle below
+    # 200 Hz and wobbles on booms and narrow noise. The wider window blurs strikes, hence 4 dB rather than 6.
+    win = max(1, round(0.025 / hop_s))
+    gate, rise, sag = pk * pk * 1e-3, 10 ** (4 / 10), 10 ** (-3 / 10)  # power ratios: -30, +4, -3 dB
     hits, low, last, rising = 0, 0.0, -10 ** 9, False
-    for i, e in enumerate(env):  # an onset = level jumps 6 dB over the lowest point since the previous one's peak
+    for i in range(len(pw)):  # an onset = level jumps 4 dB over the lowest point since the previous one's peak
+        e = sum(pw[max(0, i - win + 1):i + 1]) / win
         if e > gate and e > rise * low and i - last >= 0.03 / hop_s:
             hits, last, rising = hits + 1, i, True
-        rising = rising and e >= low  # follow the attack up: a strike late in a frame leaves that frame quiet,
-        low = e if rising else min(low, e)  # and its own ring must not read as a second hit 30 ms later
+        rising = rising and e >= sag * low  # follow the attack up to its peak (dips under 3 dB on the way are
+        low = max(low, e) if rising else min(low, e)  # part of the rise), then track the lowest point after it
     return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
 
 

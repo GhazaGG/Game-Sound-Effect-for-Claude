@@ -294,6 +294,15 @@ gallop = [int((0.1 + t) * SR) for t in (0, 0.06, 0.16, 0.22, 0.42, 0.48, 0.58, 0
 assert doctor.envelope_stats(strikes(gallop, decay=0.02), SR)["hits"] == 8
 # a rise spread over several frames is still a hit: the baseline stops following once the level falls
 assert doctor.envelope_stats(strikes([int(0.1 * SR), int(0.4 * SR)], decay=0.2, attack=0.02), SR)["hits"] == 2
+# a 5 ms frame is shorter than a 40 Hz cycle: the boom's own wobble is no new hit
+boom = [0.8 * math.exp(-i / SR / 0.3) * math.sin(2 * math.pi * 40 * i / SR) for i in range(SR * 3 // 2)]
+assert doctor.envelope_stats(boom, SR)["hits"] == 1
+swell = [min(1, i / (0.5 * SR)) * math.exp(-max(0, i - SR // 2) / SR / 0.2) for i in range(SR * 3 // 2)]  # 0.5 s up
+assert doctor.envelope_stats([a * math.sin(2 * math.pi * 220 * i / SR) for i, a in enumerate(swell)], SR)["hits"] == 1
+assert doctor.envelope_stats([a * rng.uniform(-1, 1) for a in swell], SR)["hits"] == 1
+whoosh = sfx.render({"layers": [{"wave": "noise", "env": {"attack": 0.5, "release": 0.6, "curve": 2},
+                                 "filters": [{"type": "lowpass", "cutoff": 800}]}]})
+assert doctor.envelope_stats(whoosh, SR)["hits"] == 1
 print("ok hit count")
 
 loop_patch = sfx.load_patch(os.path.join(os.path.dirname(recipes[0]), "horse_gallop_cartoon.json"))
