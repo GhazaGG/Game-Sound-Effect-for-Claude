@@ -51,6 +51,50 @@ except ValueError as e:
     assert "'filters'" in str(e) and "'release'" in str(e), e
 print("ok patch validation")
 
+# modal synthesis: every material is one clean hit; damping orders the decay like the real materials
+import time  # noqa: E402
+
+decay = {}
+for mat in sfx.MATERIALS:
+    p = {"layers": [{"modes": mat, "freq": 600}]}
+    sfx.validate(p)
+    x = sfx.render(p)
+    m, issues = doctor.analyze(x, sfx.SR)
+    assert not [msg for lv, msg in issues if lv == "FAIL" or "click" in msg], (mat, issues)
+    assert abs(x[0]) < 1e-3 and abs(x[-1]) < 1e-3 and m["hits"] == 1, (mat, m["hits"])
+    decay[mat] = m["decay_ms"]
+assert min(decay["glass"], decay["metal_bar"]) > decay["wood_bar"] > decay["plastic"], decay
+cent = [doctor.analyze(sfx.render({"layers": [{"modes": "metal_bar", "freq": 400, "strike": {"hardness": h}}]}), sfx.SR)[0]["centroid"]
+        for h in (0, 0.5, 1)]
+assert cent[0] < cent[1] < cent[2], cent
+# explicit modes, bigger = lower, more damping = shorter, and every layer feature still applies
+own = {"modes": [[1, 0, 0.4], [2.7, -6, 0.2]], "freq": "A4", "strike": {"hardness": 0.8, "position": 0.3}, "at": [0, 0.2],
+       "jitter": {"time": 0.01, "pitch": 0.5, "gain_db": 2}, "filters": [{"type": "highpass", "cutoff": 200}], "drive": 1,
+       "gain_db": -3, "lead": True}
+p = {"layers": [own], "vary": {"pitch": 1, "gain_db": 2}}
+sfx.validate(p)
+x = sfx.render(p)
+assert x == sfx.render(p) and sfx.render(p, 1, True) != sfx.render(p, 2, True) and abs(x[-1]) < 1e-3
+assert doctor.analyze(x, sfx.SR)[0]["hits"] == 2 and any(sfx.render(p, lead=True))
+assert [b[0] for b in sfx.mode_bank({**own, "size": 2}, 1)] == [220.0, 220.0 * 2.7]
+assert sfx.mode_bank({**own, "damping": 2}, 1)[0][2] == 0.2
+assert sfx.key_warnings({"key": "C major", "layers": [{"modes": "glass", "freq": 440 * 2 ** (1 / 12), "size": 2 ** (1 / 12)}]}) == []
+t = time.perf_counter()
+x = sfx.render({"layers": [{"modes": [[1 + k * 1.37, -3 * k, 1.0] for k in range(8)], "freq": 300}]})
+took = time.perf_counter() - t
+assert took < 1.0 and len(x) > 0.8 * sfx.SR, took
+for bad_layer, want in (({"modes": "metal_bra"}, "did you mean 'metal_bar'?"), ({"modes": "zinc"}, "use: wood_bar"),
+                  ({"modes": [[1, 0]]}, "[[ratio, gain_db, t60_s]"), ({"modes": "glass", "strike": {"hardness": 2}}, "strike.hardness"),
+                  ({"modes": "glass", "strike": {"hardnes": 1}}, "did you mean 'hardness'?"), ({"modes": "glass", "size": 0}, "size: must be"),
+                  ({"modes": "glass", "partials": [[1, 0, 1]]}, "remove 'partials'"), ({"wave": "sine", "damping": 2}, "only works on a layer with 'modes'"),
+                  ({"modes": "glass", "freq": [[0, 400], [0.1, 800]]}, "no sweep")):
+    try:
+        sfx.validate({"layers": [bad_layer]})
+        raise AssertionError(f"accepted {bad_layer}")
+    except ValueError as e:
+        assert want in str(e), (bad_layer, str(e))
+print(f"ok modal synthesis (8 modes, 1 s: {took * 1000:.0f} ms)")
+
 # doctor checks intent: pitch direction, true peak, hits, loop seam, set loudness
 import math  # noqa: E402
 import tempfile  # noqa: E402

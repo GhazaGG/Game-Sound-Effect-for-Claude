@@ -329,8 +329,46 @@ def validate(patch):
             errors.append(f"{where}: lead must be true or false")
         if layer.get("wave") == "sample" and not layer.get("file"):
             errors.append(f"{where}: a sample layer needs 'file' (a path, or a list of paths for variants)")
+        errors += modes_errors(layer, where)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
+
+
+def modes_errors(layer, where):
+    """Problems with a layer's modal keys (modes, strike, size, damping), as messages."""
+    import difflib
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    out = []
+    if "modes" not in layer:
+        return [f"{where}: '{k}' only works on a layer with 'modes'" for k in ("strike", "size", "damping") if k in layer]
+    spec = layer["modes"]
+    if isinstance(spec, str):
+        if spec not in MATERIALS:
+            hint = next(iter(difflib.get_close_matches(spec, MATERIALS, 1)), None)
+            out.append(f"{where}.modes: unknown material {spec!r}" + (f", did you mean {hint!r}?" if hint else
+                                                                    f" (use: {', '.join(MATERIALS)})"))
+    elif not (isinstance(spec, list) and spec and all(isinstance(m, list) and len(m) == 3 and all(map(num, m))
+                                                      and m[0] > 0 and m[2] > 0 for m in spec)):
+        out.append(f"{where}.modes: use a material ({', '.join(MATERIALS)}) or [[ratio, gain_db, t60_s], ...] "
+                   f"with ratio > 0 and t60_s > 0, got {spec!r}")
+    clash = [k for k in ("wave", "partials", "fm", "vibrato", "detune_cents", "duty", "file") if k in layer]
+    if clash:
+        out.append(f"{where}: a 'modes' layer makes its own sound, remove {', '.join(map(repr, clash))}")
+    try:
+        f = freq_hz(layer.get("freq", 440))
+    except ValueError:
+        f = None  # already reported by the freq check
+    if f is not None and not (num(f) and f > 0):
+        out.append(f"{where}.freq: a 'modes' layer needs one fundamental > 0 (Hz or a note name, no sweep), got {f!r}")
+    for k in ("size", "damping"):
+        if k in layer and not (num(layer[k]) and layer[k] > 0):
+            out.append(f"{where}.{k}: must be a number > 0, got {layer[k]!r}")
+    strike = layer.get("strike", {})
+    for k in ("hardness", "position"):
+        v = strike.get(k, 0.5) if isinstance(strike, dict) else 0.5
+        if not (num(v) and 0 <= v <= 1):
+            out.append(f"{where}.strike.{k}: must be a number from 0 to 1, got {v!r}")
+    return out
 
 
 def sample_curve(spec, n, scale=1.0):
