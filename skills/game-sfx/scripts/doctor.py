@@ -411,7 +411,7 @@ def analyze(x, sr, expect=None, loop=False, pitch_x=None):
                 warn("untracked", f"expected pitch {want}, but no clear pitch to track (noise or too short)")
             elif m["pitch"] != want:
                 issues.append(("FAIL", f"pitch is {m['pitch']} ({m['pitch_st']:+.1f} st), expected {want}"))
-        elif key in m:
+        elif key in m and key != "ref_distance":
             lo, hi = want
             if not lo <= m[key] <= hi:
                 issues.append(("FAIL", f"{key} {m[key]:.3g} outside expected {lo}..{hi}"))

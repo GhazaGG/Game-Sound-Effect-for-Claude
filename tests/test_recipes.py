@@ -755,3 +755,73 @@ with tempfile.TemporaryDirectory() as tmp:
         review.doctor.analyze = real
     assert not calls and "LUFS" in line and img.startswith("data:image/png;base64,"), (calls, line)
 print("ok review png from cache")
+
+
+# doctor --ref: identical -> ~0, lowpassed -> darker, longer decay -> longer, expect.ref WARN/allow, missing ref -> clean error
+def _noise(decay, lp=False, hits=1):
+    rng = random.Random(1)
+    x = [0.0] * int(0.6 * sfx.SR)
+    for h in range(hits):
+        for i in range(int(0.5 * sfx.SR)):
+            if h * 8820 + i < len(x):
+                x[h * 8820 + i] += rng.uniform(-1, 1) * math.exp(-i / sfx.SR / decay) * 0.5
+    if lp:
+        y = 0.0
+        for i, v in enumerate(x):
+            y += 0.2 * (v - y)
+            x[i] = y * 2
+    return x
+
+
+_DOCTOR = os.path.join(os.path.dirname(SFX), "doctor.py")
+with tempfile.TemporaryDirectory() as tmp:
+    def wav(name, x):
+        sfx.write_wav(os.path.join(tmp, name), x)
+        return os.path.join(tmp, name)
+    ref = wav("ref.wav", _noise(0.05))
+    rd = doctor.ref_load(ref)
+
+    def vs(x):
+        m, _ = doctor.analyze(x, sfx.SR)
+        return doctor.ref_compare(x, sfx.SR, m, rd)[:2]
+    line, dist = vs(_noise(0.05))
+    assert dist < 0.1 and "close match" in line, line
+    line, dist = vs(_noise(0.05, lp=True))
+    assert "darker" in line and dist > 3, line
+    line, dist = vs(_noise(0.15))
+    assert "decay" in line and "longer" in line, line
+    line, dist = vs(_noise(0.05, hits=3))
+    assert "3 hits vs 1" in line, line
+    dark = wav("dark.wav", _noise(0.05, lp=True))
+    r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--png"],
+                       capture_output=True, encoding="utf-8")
+    assert "ref: " in r.stdout and "WARN ref:" in r.stdout and os.path.getsize(os.path.join(tmp, "dark.png")) > 0, r.stdout + r.stderr
+    r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--allow", "ref"],
+                       capture_output=True, encoding="utf-8")
+    assert "WARN ref:" not in r.stdout and "ref: " in r.stdout, r.stdout
+    r = subprocess.run([sys.executable, _DOCTOR, ref, "--ref", os.path.join(tmp, "nope.wav")], capture_output=True, encoding="utf-8")
+    assert r.returncode == 1 and "not found" in r.stderr and "Traceback" not in r.stderr, r.stderr
+
+    os.makedirs(os.path.join(tmp, "p", "refs"))
+    shutil.copy(ref, os.path.join(tmp, "p", "refs", "metal.wav"))
+    patch = {"layers": [{"wave": "noise", "gain_db": -12, "env": {"attack": 0.001, "release": 0.3}}],
+             "expect": {"ref": "refs/metal.wav", "ref_distance": 1.0}}
+    pf = os.path.join(tmp, "p", "hit.json")
+
+    def put():
+        with open(pf, "w") as f:
+            json.dump(patch, f)
+    put()
+    shutil.copy(pf, os.path.join(tmp, "p", "hit2.json"))
+    r = run_sfx(os.path.join(tmp, "p", "*.json"), "-o", os.path.join(tmp, "o"))  # a glob prints the batch summary
+    assert "WARN ref:" in r.stdout and " ref " in r.stdout.split("summary")[1], r.stdout + r.stderr
+    patch["expect"]["allow"] = ["ref"]
+    put()
+    r = run_sfx(pf, "-o", os.path.join(tmp, "o"))
+    assert "WARN ref:" not in r.stdout and r.returncode == 0, r.stdout + r.stderr
+    patch["expect"]["ref"] = "refs/missing.wav"
+    put()
+    os.remove(os.path.join(tmp, "p", "hit2.json"))
+    r = run_sfx(pf, "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "not found" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok doctor --ref")

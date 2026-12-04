@@ -40,7 +40,7 @@ SCHEMA = {
     "fm": {"ratio", "index"},
     "vibrato": {"rate", "depth"},
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
-               "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow"},
+               "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow", "ref", "ref_distance"},
 }
 
 
@@ -194,6 +194,12 @@ def validate(patch):
     pitch = (patch.get("expect") or {}).get("pitch") if isinstance(patch.get("expect"), dict) else None
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
+    ex = patch["expect"] if isinstance(patch.get("expect"), dict) else {}
+    if "ref" in ex and not isinstance(ex["ref"], str):
+        errors.append("expect.ref must be a file path (relative to the patch file)")
+    if "ref_distance" in ex and (isinstance(ex["ref_distance"], bool) or not isinstance(ex["ref_distance"], (int, float))
+                                 or ex["ref_distance"] <= 0 or "ref" not in ex):
+        errors.append("expect.ref_distance must be a number > 0 and needs expect.ref")
     allow = patch["expect"].get("allow", []) if isinstance(patch.get("expect"), dict) else []
     if not isinstance(allow, list):
         errors.append(f"expect.allow must be a list of ids: {', '.join(doctor.WARNS)}")
@@ -695,7 +701,14 @@ def run_patch(path, args, out):
             return None
     for stem, *_ in jobs:
         args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))] = path
-    res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None,
+    ref = None
+    if (patch.get("expect") or {}).get("ref"):
+        try:  # the ref is read locally, relative to the patch file
+            ref = doctor.ref_load(os.path.join(os.path.dirname(os.path.abspath(path)), patch["expect"]["ref"]))
+        except SystemExit as e:
+            print(f"{path}: expect.ref: {e}", file=sys.stderr)
+            return None
+    res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None, "dist": [],
            "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
     res["counts"]["WARN"] += len(key_warn)
     written = []
@@ -706,6 +719,8 @@ def run_patch(path, args, out):
         write_wav(wav, x, loop)
         written.append((args.ogg and write_ogg(wav, loop)) or wav)
         expect = dict(patch.get("expect") or {})
+        if ref:
+            expect["ref"] = ref
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
             expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
@@ -713,11 +728,13 @@ def run_patch(path, args, out):
         metrics, issues = doctor.analyze(x, SR, expect, loop, pitch_x=lead)
         print(doctor.report(wav, metrics, issues))
         if args.png:
-            doctor.write_png(x, SR, os.path.join(out, stem + ".png"))
+            doctor.write_png(x, SR, os.path.join(out, stem + ".png"), ref=(metrics["ref_power"], ref) if ref else None)
         for level, _ in issues:
             res["counts"][level] = res["counts"].get(level, 0) + 1
         res["failed"] |= any(level == "FAIL" for level, _ in issues)
         res["lufs"].append(metrics.get("lufs"))
+        if "ref_distance" in metrics:
+            res["dist"].append(metrics["ref_distance"])
         if res["pitch"] is None and metrics.get("pitch"):
             res["pitch"] = metrics["pitch"] + (f" {metrics['pitch_st']:+.1f} st" if "pitch_st" in metrics else "")
     if godot:
@@ -737,8 +754,9 @@ def summary(results):
         mean = f"{sum(lv) / len(lv):.1f}" if lv else "-"
         for k in tot:
             tot[k] += c.get(k, 0)
+        dist = f"  ref {sum(r['dist']) / len(r['dist']):.1f}" if r.get("dist") else ""
         lines.append(f"  {r['name']:<{w}}  x{r['variants']:<3} {mean:>6} LUFS  "
-                     f"{r['pitch'] or 'pitch -':<18} {c['OK']} OK {c['WARN']} WARN {c['FAIL']} FAIL")
+                     f"{r['pitch'] or 'pitch -':<18} {c['OK']} OK {c['WARN']} WARN {c['FAIL']} FAIL{dist}")
     lines.append(f"total: {len(results)} sound{'s' * (len(results) != 1)}, {tot['OK']} OK {tot['WARN']} WARN {tot['FAIL']} FAIL")
     return "\n".join(lines)
 
