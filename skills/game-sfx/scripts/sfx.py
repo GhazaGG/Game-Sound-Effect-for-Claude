@@ -162,6 +162,8 @@ def key_warnings(patch):
 def validate(patch):
     """Raise ValueError listing every unknown key or bad value, with a 'did you mean' hint."""
     import difflib
+    if not isinstance(patch, dict) or "layers" not in patch:  # e.g. a manifest.json caught by a ** glob
+        raise ValueError('not a patch: expected a JSON object with "layers"')
     errors = []
 
     def check(obj, kind, where):

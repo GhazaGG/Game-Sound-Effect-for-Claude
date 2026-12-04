@@ -123,6 +123,12 @@ drop = {"layers": [{"wave": "square", "freq": [[0, 1047], [0.1, 1047], [0.1, 349
 assert doctor.analyze(sfx.render(drop), SR, {"pitch": "falling"})[0]["pitch"] == "falling"
 print("ok pitch polyphonic")
 
+try:  # a manifest.json caught by a ** glob is not a patch: say so plainly
+    sfx.validate([{"name": "coin"}])
+    raise AssertionError("list accepted as a patch")
+except ValueError as e:
+    assert "not a patch" in str(e), e
+
 import json  # noqa: E402
 import subprocess  # noqa: E402
 
