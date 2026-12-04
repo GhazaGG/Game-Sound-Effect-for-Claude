@@ -106,12 +106,18 @@ assert m["pitch"] == "polyphonic" and "pitch_st" not in m, m
 assert [lv for lv, _ in issues] == ["WARN"] and "lead" in issues[0][1], issues  # never FAIL
 assert doctor.analyze(sfx.render(chord), SR, {"pitch": "falling", "allow": ["poly"]})[1] == [("OK", "(allowed: poly)")]
 assert "pitch polyphonic" in doctor.report("chord.wav", m, issues)
+cx = sfx.render(chord)  # the lead layers are the chord: marking a lead would not help
+assert "chord themselves" in doctor.analyze(cx, SR, {"pitch": "falling"}, pitch_x=cx)[1][0][1]
 glide = {**chord, "layers": [{**ly, "freq": [[0, f], [0.3, f * 0.891]], "detune_cents": 8}
                              for ly, f in zip(chord["layers"], (294, 294 * 4 / 3, 294 * 3 / 2))]}
 assert doctor.analyze(sfx.render(glide), SR)[0]["pitch"] == "polyphonic"  # read "rising +17.6 st" before
 # ...but a clean note step is one voice: a wrong-direction step must still FAIL
 m, issues = doctor.analyze(sfx.render(ding), SR, {"pitch": "falling"})
 assert m["pitch"] != "polyphonic" and any(lv == "FAIL" for lv, _ in issues), (m["pitch"], issues)
+for w in ("square", "sine"):  # an octave leap down, and a plain two-note step, read their direction
+    for a, b, want in ((880, 440, "falling"), (523, 659, "rising")):
+        step = {"layers": [{"wave": w, "freq": [[0, a], [0.06, a], [0.06, b]], "env": {"attack": 0.002, "hold": 0.084, "release": 0.036}}]}
+        assert doctor.analyze(sfx.render(step), SR)[0]["pitch"] == want, (w, a, b)
 print("ok pitch polyphonic")
 
 import json  # noqa: E402
@@ -147,7 +153,7 @@ by_design = {
     "harsh": [{"wave": "sine", "freq": 3200, "env": {"attack": 0.001, "release": 0.05}}],
     "flat": [{"wave": "sine", "freq": [[0, 700], [0.5, 1400]], "vibrato": {"rate": 6, "depth": 0.3},
               "env": {"attack": 0.03, "hold": 0.4, "release": 0.08, "curve": 1}}],
-    "lead": [{"wave": "noise", "env": {"attack": 0.35, "release": 0.1},
+    "silence": [{"wave": "noise", "env": {"attack": 0.35, "release": 0.1},
               "filters": [{"type": "bandpass", "cutoff": [[0, 400], [0.4, 2000]], "q": 1.5}]}],
 }
 for wid, layers in by_design.items():
@@ -168,7 +174,7 @@ with tempfile.TemporaryDirectory() as tmp:
     w = os.path.join(tmp, "glint.wav")
     sfx.write_wav(w, sfx.render({"layers": by_design["harsh"], "master": {"lufs": -18}}))
     cli = [sys.executable, doctor.__file__, w, "--allow"]
-    out = subprocess.run(cli + ["harsh,flat"], capture_output=True, text=True)
+    out = subprocess.run(cli + ["harsh, flat"], capture_output=True, text=True)
     assert out.returncode == 0 and "OK (allowed: harsh)" in out.stdout, out.stdout + out.stderr
     assert subprocess.run(cli + ["hrsh"], capture_output=True, text=True).returncode == 2
 print("ok expect.allow")

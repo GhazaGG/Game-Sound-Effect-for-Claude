@@ -308,7 +308,7 @@ def spectrogram(x, cols, size=512):
 
 PITCH_SHAPES = ("rising", "falling", "steady")
 # ids for expect.allow / --allow: WARNs that are the design, not a mistake (FAILs can't be allowed)
-WARNS = ("peak", "seam", "clicks", "dc", "lead", "tail", "flat", "air", "harsh", "untracked", "poly")
+WARNS = ("peak", "seam", "clicks", "dc", "silence", "tail", "flat", "air", "harsh", "untracked", "poly")
 
 
 def analyze(x, sr, expect=None, loop=False, pitch_x=None):
@@ -378,7 +378,7 @@ def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     if abs(m["dc"]) > 0.01:
         warn("dc", "DC offset: high-pass at 20-40 Hz")
     if m["lead_ms"] > 10 and "lead_ms" not in expect and not loop:
-        warn("lead", f"{m['lead_ms']:.0f} ms leading silence: trim, it reads as input lag")
+        warn("silence", f"{m['lead_ms']:.0f} ms leading silence: trim, it reads as input lag")
     if m["tail_ms"] > 100 and "tail_ms" not in expect and not loop:
         warn("tail", f"{m['tail_ms']:.0f} ms silent tail: trim")
     if m["crest_db"] < 6:
@@ -391,7 +391,9 @@ def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     for key, want in expect.items():
         if key == "pitch":
             if m["pitch"] == "polyphonic":
-                warn("poly", 'pitch polyphonic: expect.pitch not checked; mark the melody layer "lead"')
+                warn("poly", "pitch polyphonic: expect.pitch not checked; " + (
+                    "the lead layers are a chord themselves, mark only the melody" if pitch_x is not None
+                    else 'mark the melody layer "lead"'))
             elif m["pitch"] is None:
                 warn("untracked", f"expected pitch {want}, but no clear pitch to track (noise or too short)")
             elif m["pitch"] != want:
@@ -500,7 +502,7 @@ def main():
     if args.pitch:
         expect["pitch"] = args.pitch
     if args.allow:
-        expect["allow"] = args.allow.split(",")
+        expect["allow"] = [a.strip() for a in args.allow.split(",")]
         if set(expect["allow"]) - set(WARNS):
             ap.error(f"--allow: unknown id(s) {', '.join(sorted(set(expect['allow']) - set(WARNS)))}, use {', '.join(WARNS)}")
 
