@@ -52,6 +52,7 @@ except ValueError as e:
 print("ok patch validation")
 
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
+import math  # noqa: E402
 import time  # noqa: E402
 
 decay = {}
@@ -83,6 +84,25 @@ assert x == sfx.render(p) and sfx.render(p, 1, True) != sfx.render(p, 2, True) a
 assert doctor.analyze(x, sfx.SR)[0]["hits"] == 2 and any(sfx.render(p, lead=True))
 assert [b[0] for b in sfx.mode_bank({**own, "size": 2}, 1)] == [220.0, 220.0 * 2.7]
 assert sfx.mode_bank({**own, "damping": 2}, 1)[0][2] == 0.2
+# one resonator: rings at its frequency and falls 60 dB per T60
+one = sfx.modal([(1000.0, 1.0, 0.5)], sfx.SR, {"hardness": 1}, random.Random(0))
+zc = [i for i in range(int(0.05 * sfx.SR), int(0.45 * sfx.SR)) if one[i - 1] < 0 <= one[i]]
+hz = (len(zc) - 1) * sfx.SR / (zc[-1] - zc[0])
+assert abs(hz - 1000) < 10, hz
+
+
+def rms_at(x, t, w=0.02):
+    seg = x[int(t * sfx.SR):int((t + w) * sfx.SR)]
+    return math.sqrt(sum(v * v for v in seg) / len(seg))
+
+
+fall = 20 * math.log10(rms_at(one, 0.45) / rms_at(one, 0.05))  # 0.4 s = 0.8 T60 -> -48 dB
+assert abs(fall + 48) < 1, fall
+mid = sfx.mode_bank({"modes": "metal_bar", "freq": 400, "strike": {"position": 0.5}}, 1)
+assert mid[1][1] <= 0.1 * mid[0][1], mid  # struck in the middle: mode 2 has a node there, >= 20 dB down
+assert len(sfx.mode_bank({"modes": "metal_bar", "freq": 8000}, 1)) == 1  # 8000 * 2.756 Hz is above 0.45 * SR: dropped
+assert len(sfx.mode_bank({"modes": [[1 + k, 0, 0.1] for k in range(40)], "freq": 100}, 1)) == sfx.MAX_MODES
+assert max(b[2] for b in sfx.mode_bank({"modes": "metal_bar", "freq": 300, "damping": 0.5}, 1)) <= sfx.MAX_T60
 for capped in ({"modes": "metal_bar", "freq": 200, "damping": 0.25}, {"modes": [[1, 0, 15]], "freq": 200}):  # cap after damping
     assert max(b[2] for b in sfx.mode_bank(capped, 1)) == sfx.MAX_T60, capped
 assert sfx.key_warnings({"key": "C major", "layers": [{"modes": "glass", "freq": 440 * 2 ** (1 / 12), "size": 2 ** (1 / 12)}]}) == []
