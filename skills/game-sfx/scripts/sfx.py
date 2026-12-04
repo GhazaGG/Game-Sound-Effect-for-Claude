@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Render a JSON sound patch to a game-ready WAV. Python 3.8+ stdlib only.
 
-  python sfx.py patch.json [-o OUT_DIR] [--variants N] [--seed S] [--png]
-                           [--target mobile|console] [--ogg] [--godot]
+  python sfx.py patch.json|"dir/**/*.json" ... [-o OUT_DIR] [--variants N] [--seed S] [--png]
+                           [--target mobile|console] [--ogg] [--godot] [--mirror-dirs] [--only a,b]
 
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
 import argparse
+import glob
 import json
 import math
 import os
@@ -471,10 +472,85 @@ def retarget(patch, target):
         patch["expect"] = {**patch["expect"], "lufs": [v + off for v in patch["expect"]["lufs"]]}
 
 
+def expand(patterns):
+    """Paths and globs (incl. **) -> sorted unique file list; Windows shells do not expand globs."""
+    out = []
+    for pat in patterns:
+        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) else [pat]
+        if not hits:
+            sys.exit(f"no patch matches {pat!r}")
+        out += [h for h in hits if not os.path.isdir(h) and h not in out]
+    return out
+
+
+def run_patch(path, args, out):
+    """Load, render and report one patch. Returns {name, variants, lufs, pitch, counts, failed} or None if it did not load."""
+    try:
+        patch = load_patch(path)
+        if args.target:
+            retarget(patch, args.target)
+    except (ValueError, OSError) as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return None
+    name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
+    if args.only and name not in args.only and os.path.splitext(os.path.basename(path))[0] not in args.only:
+        return {"skip": True}
+    if args.godot:
+        if not args.variants:
+            sys.exit("--godot needs --variants N")
+        godot_root(out)  # fail before rendering
+    os.makedirs(out, exist_ok=True)
+
+    jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(args.variants)] or [(name, args.seed, False, 0)]
+    res = {"name": name, "variants": len(jobs) if args.variants else 1, "lufs": [], "pitch": None,
+           "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
+    written = []
+    for stem, seed, variant, index in jobs:
+        x = render(patch, seed, variant, index)
+        wav = os.path.join(out, stem + ".wav")
+        loop = bool(patch.get("duration"))
+        write_wav(wav, x, loop)
+        written.append((args.ogg and write_ogg(wav, loop)) or wav)
+        expect = dict(patch.get("expect") or {})
+        if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
+            lo, hi = expect["lufs"]
+            expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
+        metrics, issues = doctor.analyze(x, SR, expect, loop)
+        print(doctor.report(wav, metrics, issues))
+        if args.png:
+            doctor.write_png(x, SR, os.path.join(out, stem + ".png"))
+        for level, _ in issues:
+            res["counts"][level] = res["counts"].get(level, 0) + 1
+        res["failed"] |= any(level == "FAIL" for level, _ in issues)
+        res["lufs"].append(metrics.get("lufs"))
+        if res["pitch"] is None and metrics.get("pitch"):
+            res["pitch"] = f"{metrics['pitch']} {metrics['pitch_st']:+.1f} st"
+    if args.godot:
+        if args.ogg and any(w.endswith(".wav") for w in written):
+            print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
+        write_godot(out, name, written)
+    return res
+
+
+def summary(results):
+    """One line per sound plus a total."""
+    lines, tot = ["", "summary"], {"OK": 0, "WARN": 0, "FAIL": 0}
+    w = max(len(r["name"]) for r in results)
+    for r in results:
+        lv = [v for v in r["lufs"] if v is not None]
+        c = r["counts"]
+        for k in tot:
+            tot[k] += c.get(k, 0)
+        lines.append(f"  {r['name']:<{w}}  x{r['variants']:<3} {sum(lv) / len(lv) if lv else 0:6.1f} LUFS  "
+                     f"{r['pitch'] or 'pitch -':<18} {c['OK']} OK {c['WARN']} WARN {c['FAIL']} FAIL")
+    lines.append(f"total: {len(results)} sounds, {tot['OK']} OK {tot['WARN']} WARN {tot['FAIL']} FAIL")
+    return "\n".join(lines)
+
+
 def main():
     sys.stdout.reconfigure(errors="replace")  # paths may hold characters a Windows console cannot print
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("patch")
+    ap.add_argument("patch", nargs="+", help="patch files or globs (** works): sfx/patches/**/*.json")
     ap.add_argument("-o", "--out", default=".")
     ap.add_argument("--variants", type=int, default=0, help="render N randomized variants (play at random, never the same twice in a row)")
     ap.add_argument("--seed", type=int, default=0)
@@ -482,43 +558,28 @@ def main():
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
     ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
+    ap.add_argument("--mirror-dirs", action="store_true", help="keep each patch's sub-folder (relative to the inputs' common folder) under -o")
+    ap.add_argument("--only", type=lambda s: s.split(","), help="render only these patch names (comma list)")
     args = ap.parse_args()
 
-    try:
-        patch = load_patch(args.patch)
-        if args.target:
-            retarget(patch, args.target)
-    except ValueError as e:
-        sys.exit(f"{args.patch}: {e}")
-    name = patch.get("name") or os.path.splitext(os.path.basename(args.patch))[0]
-    if args.godot:
-        if not args.variants:
-            sys.exit("--godot needs --variants N")
-        godot_root(args.out)  # fail before rendering
-    os.makedirs(args.out, exist_ok=True)
-
-    jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(args.variants)] or [(name, args.seed, False, 0)]
-    failed, written = False, []
-    for stem, seed, variant, index in jobs:
-        x = render(patch, seed, variant, index)
-        path = os.path.join(args.out, stem + ".wav")
-        loop = bool(patch.get("duration"))
-        write_wav(path, x, loop)
-        written.append((args.ogg and write_ogg(path, loop)) or path)
-        expect = dict(patch.get("expect") or {})
-        if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
-            lo, hi = expect["lufs"]
-            expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
-        metrics, issues = doctor.analyze(x, SR, expect, loop)
-        print(doctor.report(path, metrics, issues))
-        if args.png:
-            doctor.write_png(x, SR, os.path.join(args.out, stem + ".png"))
-        failed |= any(level == "FAIL" for level, _ in issues)
-    if args.godot:
-        if args.ogg and any(w.endswith(".wav") for w in written):
-            print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
-        write_godot(args.out, name, written)
-    sys.exit(1 if failed else 0)
+    paths = expand(args.patch)
+    base = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths])
+    results, bad = [], False
+    for path in paths:
+        out = args.out
+        if args.mirror_dirs:
+            out = os.path.normpath(os.path.join(out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
+        r = run_patch(path, args, out)
+        if r is None:
+            bad = True
+        elif not r.get("skip"):
+            results.append(r)
+            bad |= r["failed"]
+    if not results and not bad:
+        sys.exit("--only matched no patch")
+    if len(results) + bad > 1 and results:
+        print(summary(results))
+    sys.exit(1 if bad else 0)
 
 
 if __name__ == "__main__":

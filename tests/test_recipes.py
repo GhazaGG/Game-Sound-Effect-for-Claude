@@ -200,3 +200,31 @@ with tempfile.TemporaryDirectory() as tmp:
     except SystemExit as e:
         assert "project.godot" in str(e)
 print("ok --godot")
+
+# batch: globs with **, --mirror-dirs, --only, a broken patch does not stop the batch (exit 1)
+import json  # noqa: E402
+import subprocess  # noqa: E402
+
+SFX = os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts", "sfx.py")
+RDIR = os.path.dirname(recipes[0])
+
+
+def run_sfx(*a):
+    return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    for sub, nm in (("ui", "ui_click"), ("pickups/coins", "coin_retro")):
+        os.makedirs(os.path.join(tmp, "p", sub))
+        shutil.copy(os.path.join(RDIR, nm + ".json"), os.path.join(tmp, "p", sub))
+    r = run_sfx(os.path.join(tmp, "p", "**", "*.json"), "-o", os.path.join(tmp, "o"), "--mirror-dirs")
+    assert r.returncode == 0 and "total: 2 sounds" in r.stdout, r.stdout + r.stderr
+    assert os.path.exists(os.path.join(tmp, "o", "ui", "ui_click.wav"))
+    assert os.path.exists(os.path.join(tmp, "o", "pickups", "coins", "coin_retro.wav"))
+    r = run_sfx(os.path.join(tmp, "p", "**", "*.json"), "-o", os.path.join(tmp, "o2"), "--only", "coin_retro")
+    assert r.returncode == 0 and os.listdir(os.path.join(tmp, "o2")) == ["coin_retro.wav"], r.stdout
+    with open(os.path.join(tmp, "p", "bad.json"), "w") as f:
+        json.dump({"layers": [{"wave": "sine", "filter": []}]}, f)
+    r = run_sfx(os.path.join(tmp, "p", "**", "*.json"), "-o", os.path.join(tmp, "o3"))
+    assert r.returncode == 1 and "did you mean 'filters'" in r.stderr and "total: 2 sounds" in r.stdout, r
+print("ok batch render")
