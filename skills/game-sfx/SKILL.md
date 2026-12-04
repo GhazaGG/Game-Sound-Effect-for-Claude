@@ -281,7 +281,7 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 - **attack / decay**: rise time (10% to 90%) and fall to 40 dB down, for the loudest event. Impacts and clicks attack in 0-5 ms; a 30 ms attack on a hit sounds soft.
 - **hits**: how many separate events. A one-shot is 1. More than planned means a double trigger or a smeared transient; a gallop loop should show its footfalls.
 - **pitch**: the net movement in semitones from the start to the end, with the frequencies. `untracked` means noise or a very short sound, which is normal for clicks, noise hits and foley. `polyphonic` means a chord or stacked notes with no single line to follow: `expect.pitch` is not checked (a WARN, never a FAIL), so mark the melody layer `"lead": true`. Chords shorter than about 0.1 s (UI stabs) are too short to detect as polyphonic and can read a large false move: give them a `lead` layer too. `(lead)` at the end means it was tracked on the lead layers alone.
-- **allow**: `expect.allow` (or `doctor.py --allow harsh,flat`) lets WARNs through that are the design; the last line then reads `OK (allowed: harsh)`. FAILs can't be allowed. Ids: `peak` (peak or true peak over -1), `seam` (loop click), `clicks` (starts/ends off zero), `dc`, `silence` (leading silence, e.g. a swell), `tail` (silent tail), `flat` (crest < 6 dB, e.g. a slide whistle), `air` (> 16 kHz), `harsh` (2-5 kHz, e.g. a glint), `untracked` (expected a pitch, found none), `poly` (expected a pitch, found a chord). Allow only what you meant; say why in the patch `description`.
+- **allow**: `expect.allow` (or `doctor.py --allow harsh,flat`) lets WARNs through that are the design; the last line then reads `OK (allowed: harsh)`. FAILs can't be allowed. Ids: `peak` (peak or true peak over -1), `seam` (loop click), `clicks` (starts/ends off zero), `dc`, `silence` (leading silence, e.g. a swell), `tail` (silent tail), `flat` (crest < 6 dB, e.g. a slide whistle), `air` (> 16 kHz), `harsh` (2-5 kHz, e.g. a glint), `untracked` (expected a pitch, found none), `poly` (expected a pitch, found a chord), `ref` (too far from `expect.ref`, see Matching an example sound). Allow only what you meant; say why in the patch `description`.
 - **loop seam** (loops only): how hard the wrap point jumps, compared with the file's own biggest steps. Above 2 the loop clicks on every repeat.
 - **crest**: peak-to-RMS ratio. Below 6 dB the sound is flat or droning (no transient). Above 20 dB it is mostly a spike with weak body.
 - **centroid**: the brightness centre of gravity. UI 1-4 kHz, pickups 1.5-5 kHz, impacts 150-1500 Hz, explosions below 800 Hz, gallops and footsteps 200-1500 Hz.
@@ -290,6 +290,28 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
   - Sweeps show up as diagonal lines.
   - Noise shows up as vertical smears.
   - A tonal sound shows its harmonics as stacked horizontal lines.
+
+## Matching an example sound
+
+When the user gives you a sound they like ("make it like this"), you can't hear it, but the doctor can compare:
+
+1. Render a first version from the words, as usual.
+2. `python <skill>/scripts/doctor.py out.wav --ref example.wav` (also `out_*.wav --ref example.wav`; add `--png` for the picture). The example can be WAV, OGG or MP3.
+3. Read the `ref:` line, change the patch toward it, render again, repeat until the distance stops falling. Two or three rounds is normal; don't chase 0.
+4. Once it is right, pin it in the patch: `"expect": {"ref": "refs/example.wav", "ref_distance": 4}` (path relative to the patch file; the batch summary then shows the distance). Over the limit it WARNs with id `ref` (`expect.allow` lets it through).
+
+The `ref:` line lists the 2-4 biggest differences, always as "the render is ... than the example", after both are scaled to the same level:
+
+`ref: 9 dB more below 200 Hz | 7 dB darker above 8 kHz | decay 270 ms longer | 3 hits vs 1: fewer hits | distance 4.8`
+
+- `N dB more / less <band>`: low end below 200 Hz, 200-800 Hz, 0.8-3 kHz. "More" means turn that band down (lower filter gains, lower the layer that lives there); "less" means add it.
+- `N dB brighter / darker <3-8 kHz | above 8 kHz>`: darker means open the low-pass or add a high layer, brighter means close it.
+- `decay N ms longer / shorter`, `attack ... slower / faster`, `0.2 s longer / shorter` (audible length): change `release`/`attack`/`duration`.
+- `3 hits vs 1: fewer hits`: the render has 3, the example 1. `pitch rising vs steady`: the render's direction differs.
+- `distance`: RMS dB gap over the 1/3-octave bands from 100 Hz (spectral shape, level matched) plus penalties for decay, attack, length, hit count and pitch direction (details in `ref_compare`). 0 is the same character, about 3 or less is close, 6 or more is far. `close match` means no single difference stands out.
+- `--png --ref` adds a strip on the right of the spectrogram: average spectrum of the render (orange) and the example (cyan) on the same log-frequency rows, so a gap in brightness or low end is visible.
+
+It compares character (brightness, length, weight, hit count), not waveforms: a distance near 0 is a very similar sound, not a copy. Use a reference to match a feel, not to reproduce a copyrighted recording; prefer CC0 examples (`freesound.py` finds CC0 sounds). The example is only read locally and never sent anywhere.
 
 ## Delivery
 
