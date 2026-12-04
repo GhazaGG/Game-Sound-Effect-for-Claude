@@ -275,12 +275,13 @@ assert doctor.envelope_stats(two, SR)["hits"] == 2
 hop = int(0.005 * SR)  # the doctor's frame
 
 
-def strikes(starts, n=SR * 3 // 2, decay=0.15, hz=880.0):
+def strikes(starts, n=SR * 3 // 2, decay=0.15, hz=880.0, attack=0.0):
     """A ringing bar struck at these sample offsets."""
     y = [0.0] * n
     for s in starts:
         for i in range(n - s):
-            y[s + i] += 0.3 * math.exp(-i / SR / decay) * math.sin(2 * math.pi * hz * i / SR)
+            a = min(1.0, i / SR / attack) if attack else 1.0
+            y[s + i] += a * 0.3 * math.exp(-i / SR / decay) * math.sin(2 * math.pi * hz * i / SR)
     return y
 
 
@@ -291,6 +292,8 @@ roll = [int((0.1 + k * 0.035) * SR) + k * 37 for k in range(8)]  # a fast roll: 
 assert doctor.envelope_stats(strikes(roll, decay=0.004), SR)["hits"] == 8
 gallop = [int((0.1 + t) * SR) for t in (0, 0.06, 0.16, 0.22, 0.42, 0.48, 0.58, 0.64)]  # pairs 60 ms apart
 assert doctor.envelope_stats(strikes(gallop, decay=0.02), SR)["hits"] == 8
+# a rise spread over several frames is still a hit: the baseline stops following once the level falls
+assert doctor.envelope_stats(strikes([int(0.1 * SR), int(0.4 * SR)], decay=0.2, attack=0.02), SR)["hits"] == 2
 print("ok hit count")
 
 loop_patch = sfx.load_patch(os.path.join(os.path.dirname(recipes[0]), "horse_gallop_cartoon.json"))
