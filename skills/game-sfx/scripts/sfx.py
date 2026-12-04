@@ -351,6 +351,8 @@ def modes_errors(layer, where):
                                                       and m[0] > 0 and m[2] > 0 for m in spec)):
         out.append(f"{where}.modes: use a material ({', '.join(MATERIALS)}) or [[ratio, gain_db, t60_s], ...] "
                    f"with ratio > 0 and t60_s > 0, got {spec!r}")
+    elif len(spec) > MAX_MODES:
+        out.append(f"{where}.modes: at most {MAX_MODES} modes, got {len(spec)} (the quietest high ones add little)")
     clash = [k for k in ("wave", "partials", "fm", "vibrato", "detune_cents", "duty", "file") if k in layer]
     if clash:
         out.append(f"{where}: a 'modes' layer makes its own sound, remove {', '.join(map(repr, clash))}")
@@ -363,6 +365,11 @@ def modes_errors(layer, where):
     for k in ("size", "damping"):
         if k in layer and not (num(layer[k]) and layer[k] > 0):
             out.append(f"{where}.{k}: must be a number > 0, got {layer[k]!r}")
+    if not out and num(f) and f > 0:
+        lowest = f / layer.get("size", 1) * min(r for r in (MATERIALS[spec][0] if isinstance(spec, str) else [m[0] for m in spec]))
+        if lowest >= 0.45 * SR:
+            out.append(f"{where}: every mode is at or above {0.45 * SR:.0f} Hz (lowest {lowest:.0f} Hz), the layer would be "
+                       "silent; lower freq or raise size")
     strike = layer.get("strike", {})
     for k in ("hardness", "position"):
         v = strike.get(k, 0.5) if isinstance(strike, dict) else 0.5
@@ -519,6 +526,9 @@ def render_layer(layer, rng, pitch, gain_db):
         env = {"attack": 0.001, "hold": max(0.0, dur - 0.011), "release": 0.01, "curve": 1, **layer.get("env", {})}
     elif "modes" in layer:  # the T60s shape the decay; the env only guards the ends: hold 75%, fade the last 25% to 0
         bank = mode_bank(layer, pitch)
+        if not bank:  # validation catches this at the written pitch; vary/jitter can still push it over
+            print(f"WARN modes layer at {freq_hz(layer.get('freq', 440)) * pitch:.0f} Hz: every mode is at or above "
+                  f"{0.45 * SR:.0f} Hz, the layer is silent", file=sys.stderr)
         ring = max((t for _, _, t in bank), default=0.05)
         env = {"attack": 0.0005, "hold": 0.75 * ring, "release": 0.25 * ring, "curve": 1, **layer.get("env", {})}
     else:
