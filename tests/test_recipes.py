@@ -825,3 +825,95 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run_sfx(pf, "-o", os.path.join(tmp, "o"))
     assert r.returncode == 1 and "not found" in r.stderr and "Traceback" not in r.stderr, r.stderr
 print("ok doctor --ref")
+
+
+# doctor --ref, round 2: level match, sample rates, seeds, wording direction, short refs, batch, PNG width
+def _burst(decay, lp=False, hits=1, seed=1, n=0.6, sub=0.0, sr=SR, attack=0.0):
+    rng = random.Random(seed)
+    x = [0.0] * int(n * sr)
+    for h in range(hits):
+        for i in range(int(0.5 * sr)):
+            j = int(h * 0.2 * sr) + i
+            if j < len(x):
+                x[j] += rng.uniform(-1, 1) * math.exp(-i / sr / decay) * min(1.0, i / (attack * sr + 1)) * 0.5
+    if lp:
+        y = 0.0
+        for i, v in enumerate(x):
+            y += 0.2 * (v - y)
+            x[i] = y * 2
+    for i in range(len(x) if sub else 0):
+        x[i] += sub * math.sin(2 * math.pi * 50 * i / sr) * math.exp(-i / sr / decay)
+    return x
+
+
+def _vs(x, ref_x, ref_sr=SR, sr=SR):
+    with tempfile.TemporaryDirectory() as t:
+        rp = os.path.join(t, "r.wav")
+        sfx.write_wav(rp, ref_x) if ref_sr == SR else _write_sr(rp, ref_x, ref_sr)
+        rd = doctor.ref_load(rp)
+    m, _ = doctor.analyze(x, sr)
+    return doctor.ref_compare(x, sr, m, rd)[:2]
+
+
+def _write_sr(path, x, sr):
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(b"".join(int(max(-1, min(1, v)) * 32767).to_bytes(2, "little", signed=True) for v in x))
+
+
+_base = _burst(0.05)
+line, dist = _vs(_burst(0.05, lp=True), _base)
+assert "darker" in line and "dB more" not in line, line  # a lowpass is darker, not "more low end"
+line, dist = _vs(_burst(0.05, sub=0.5), _base)
+assert "more below 200 Hz" in line and "darker" not in line and "less" not in line, line  # sub-bass shows at the low band only
+line, dist = _vs(_burst(0.05, lp=True), _burst(0.05, lp=True, sub=0.5))
+assert "less below 200 Hz" in line, line
+line, dist = _vs(_base, _burst(0.05, lp=True))
+assert "brighter" in line, line
+line, dist = _vs(_base, _burst(0.05, sr=22050), 22050)
+assert dist < 2.5 and "close match" in line, (line, dist)  # same sound, ref at another sample rate
+line, dist = _vs(_burst(0.01, seed=3, n=0.06), _burst(0.01, seed=2, n=0.06))
+assert dist < 3 and "below 200" not in line, (line, dist)  # 60 ms of noise: seed variation, no phantom low end
+line, dist = _vs(_burst(0.05, hits=1), _burst(0.05, hits=3))
+assert "1 hit vs 3 (2 too few)" in line, line
+line, dist = _vs(_burst(0.05, hits=3), _burst(0.05, hits=1))
+assert "3 hits vs 1 (2 too many)" in line, line
+line, dist = _vs(_burst(0.05, attack=0.03), _base)
+assert "attack" in line and "slower" in line, line
+line, dist = _vs(_base, _burst(0.05, attack=0.03))
+assert "attack" in line and "faster" in line, line
+line, dist = _vs(_burst(0.15), _base)
+assert "longer" in line, line
+line, dist = _vs(_base, _burst(0.15))
+assert "shorter" in line, line
+line, dist = _vs(_base, [v for v in _burst(0.005, n=0.04)])  # a 40 ms click as the ref is accepted
+assert line.startswith("ref: "), line
+
+with tempfile.TemporaryDirectory() as tmp:
+    rp = os.path.join(tmp, "r22.wav")
+    _write_sr(rp, _burst(0.05, sr=22050), 22050)
+    op = os.path.join(tmp, "o.wav")
+    sfx.write_wav(op, _base)
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--png"], capture_output=True, encoding="utf-8")
+    with open(os.path.join(tmp, "o.png"), "rb") as f:
+        assert int.from_bytes(f.read(24)[16:20], "big") == 520, r.stdout + r.stderr  # 400 columns + 120 strip
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref-distance", "2"], capture_output=True, encoding="utf-8")
+    assert r.returncode == 2 and "--ref" in r.stderr, r.stderr
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--ref-distance", "-1"], capture_output=True, encoding="utf-8")
+    assert r.returncode == 2, r.stderr
+    # one patch has a missing ref, the other renders anyway
+    os.makedirs(os.path.join(tmp, "p"))
+    for nm, rf in (("a_bad", "gone.wav"), ("b_ok", "../r22.wav")):
+        with open(os.path.join(tmp, "p", nm + ".json"), "w") as f:
+            json.dump({"layers": [{"wave": "noise", "gain_db": -12, "env": {"attack": 0.001, "release": 0.3}}],
+                       "expect": {"ref": rf}}, f)
+    r = run_sfx(os.path.join(tmp, "p", "*.json"), "-o", os.path.join(tmp, "o2"))
+    assert r.returncode == 1 and "gone.wav" in r.stderr and os.path.exists(os.path.join(tmp, "o2", "b_ok.wav")), r.stdout + r.stderr
+    assert "total: 1 sound" in r.stdout, r.stdout
+    with open(os.path.join(tmp, "p", "c_empty.json"), "w") as f:
+        json.dump({"layers": [{"wave": "sine"}], "expect": {"ref": ""}}, f)
+    r = run_sfx(os.path.join(tmp, "p", "c_empty.json"), "-o", os.path.join(tmp, "o3"))
+    assert r.returncode == 1 and "expect.ref" in r.stderr, r.stderr
+print("ok doctor --ref round 2")
