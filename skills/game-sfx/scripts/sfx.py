@@ -728,7 +728,7 @@ def run_patch(path, args, out):
         metrics, issues = doctor.analyze(x, SR, expect, loop, pitch_x=lead)
         print(doctor.report(wav, metrics, issues))
         if args.png:
-            doctor.write_png(x, SR, os.path.join(out, stem + ".png"), ref=(metrics["ref_power"], ref) if ref else None)
+            doctor.write_png(x, SR, os.path.join(out, stem + ".png"), ref=(metrics["ref_power"], ref) if "ref_power" in metrics else None)
         for level, _ in issues:
             res["counts"][level] = res["counts"].get(level, 0) + 1
         res["failed"] |= any(level == "FAIL" for level, _ in issues)
