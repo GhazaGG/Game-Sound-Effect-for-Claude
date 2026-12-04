@@ -80,9 +80,11 @@ def group(items):
         groups.setdefault(key, []).append((stem, stems[stem]))
     out = {}
     for name, members in groups.items():
-        if len(members) == 1 and members[0][0] != name:  # a lone level_01 keeps its own name
-            name = members[0][0]
-        out[name] = [p for _, p in members]
+        nums = [int(s.rsplit("_", 1)[1]) if s != name else None for s, _ in members]
+        if nums != list(range(1, len(members) + 1)) or len(members) == 1:  # not a 01..N set: each file is its own sound
+            out.update((s, [p]) for s, p in members)
+        else:
+            out[name] = [p for _, p in members]
     return dict(sorted(out.items()))
 
 
@@ -163,8 +165,11 @@ def measure(path, png, cache=None):
     return line, img
 
 
-def choose_ogg(files, force_ogg, force_wav):
-    wav_bytes = sum(os.path.getsize(f) for f in files)
+PNG_BYTES = 40 * 1024  # a 300x142 spectrogram, roughly
+
+
+def choose_ogg(files, force_ogg, force_wav, pngs=0):
+    wav_bytes = sum(os.path.getsize(f) for f in files) + pngs * PNG_BYTES
     want = force_ogg or (not force_wav and wav_bytes * 4 / 3 > AUTO_OGG_BYTES)
     if want and not have_ffmpeg():
         print("WARN ffmpeg not found (https://ffmpeg.org): embedding WAV, the page will be large")
@@ -427,7 +432,7 @@ def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False
     """Write the page; returns its size in bytes. With `root` (a rounds folder), doctor lines are cached
     in root/measure.json, so a rebuild only measures new or changed files."""
     files = [f for s in sounds for r in s["rounds"] for f in r["files"]]
-    ogg = choose_ogg(files, force_ogg, force_wav)
+    ogg = choose_ogg(files, force_ogg, force_wav, sum(len(s["rounds"][0]["files"]) for s in sounds) if png else 0)
     cache_path = root and os.path.join(root, "measure.json")
     cache = {}
     if cache_path and os.path.exists(cache_path):
@@ -450,7 +455,7 @@ def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False
 
 
 def round_dirs(root):
-    """[(N, path)] of root/v1, root/v2, ... in order."""
+    """[(N, path)] of root/v1, root/v2, ... in order (the folder name is the round's label, v007 stays v007)."""
     found = []
     for d in os.listdir(root) if os.path.isdir(root) else ():
         m = re.fullmatch(r"v(\d+)", d)
@@ -481,6 +486,8 @@ def snapshot(items, root):
     keep = {f for fs in group(items).values() for f in fs}
     n = max([k for k, _ in round_dirs(root)], default=0) + 1
     dest = os.path.join(root, f"v{n}")
+    if os.path.exists(dest):
+        sys.exit(f"{dest} exists and is not a round folder: rename or remove it")
     os.makedirs(dest)
     for path, rel in items:
         if path in keep:
@@ -497,9 +504,21 @@ def load_rounds(root):
         return {}
     with open(path, encoding="utf-8") as f:
         try:
-            return json.load(f)
+            info = json.load(f)
         except ValueError as ex:
             sys.exit(f"{path}: not valid JSON ({ex})")
+    shape = {"verdicts": dict, "changes": dict, "other": list}
+    for label, rnd in info.items() if isinstance(info, dict) else [("", None)]:
+        if not isinstance(rnd, dict):
+            sys.exit(f"{path}: expected {{\"v1\": {{\"verdicts\": {{...}}, \"changes\": {{\"sound\": \"one line\"}}}}}}, "
+                     f"found {type(rnd).__name__} at {label or 'the top'}")
+        for key, want in shape.items():
+            if not isinstance(rnd.get(key, want()), want):
+                sys.exit(f"{path}: {label}.{key} must be a {'{sound name: ...}' if want is dict else 'list'} "
+                         f"object, not {type(rnd[key]).__name__}")
+        if any(not isinstance(v, str) for v in rnd.get("changes", {}).values()):
+            sys.exit(f"{path}: {label}.changes values must be one line of text per sound")
+    return info
 
 
 def round_sounds(root, desc):
@@ -508,7 +527,7 @@ def round_sounds(root, desc):
     if not dirs:
         sys.exit(f"no rounds in {root} (make one with --snapshot {root})")
     info = load_rounds(root)
-    by_round = [(f"v{n}", group(expand([os.path.join(glob.escape(d), "**", "*")], quiet=True, base=d))) for n, d in reversed(dirs)]
+    by_round = [(os.path.basename(d), group(expand([os.path.join(glob.escape(d), "**", "*")], quiet=True, base=d))) for n, d in reversed(dirs)]
     sounds = []
     for name in by_round[0][1]:
         rounds = []

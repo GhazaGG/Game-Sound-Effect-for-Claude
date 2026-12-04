@@ -82,7 +82,7 @@ Proven in review rounds by ear:
 | too long | Shorter release, less reverb |
 | "like X but more Y" / ★ Best on X | Start from X's patch (its waves, FM, partials, room) and change only Y |
 
-**Rejected by ear**, so don't reach for these:
+**Rejected by ear** in earlier projects. Treat these as defaults from experience, not rules: the current user's ear overrides them.
 - FM bells at ratio 3 or 1.4 high up (heard as fake and out of tune).
 - Glints from random frequencies: use notes in the scale.
 - A single note at G6 or above at -21 LUFS or louder.

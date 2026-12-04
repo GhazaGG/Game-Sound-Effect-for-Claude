@@ -695,3 +695,23 @@ with tempfile.TemporaryDirectory() as tmp:
     review.record(tmp, "v1", "coin: keep 9/10\n")
     assert list(json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v1"]["verdicts"]) == ["coin"]
 print("ok review re-record")
+
+# nits: variants only as a 01..N set, round folders keep their label, a file named like the next round, rounds.json shape
+assert review.group(["a/x_02.wav", "a/x_03.wav"]) == {"x_02": ["a/x_02.wav"], "x_03": ["a/x_03.wav"]}
+assert list(review.group(["a/x_01.wav", "a/x_02.wav", "a/x.wav"])) == ["x", "x_01", "x_02"]
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "coin.wav")
+    sfx.write_wav(src, blip)
+    root = os.path.join(tmp, "rounds")
+    os.makedirs(os.path.join(root, "v007"))
+    sfx.write_wav(os.path.join(root, "v007", "coin.wav"), blip)
+    assert review.round_sounds(root, {})[1] == "v007"
+    open(os.path.join(root, "v8"), "w").close()
+    r = subprocess.run([sys.executable, REVIEW, src, "--snapshot", root], capture_output=True, text=True)
+    assert r.returncode == 1 and "not a round folder" in r.stderr, r
+    os.remove(os.path.join(root, "v8"))
+    with open(os.path.join(root, "rounds.json"), "w") as f:
+        json.dump({"v007": {"changes": "louder"}}, f)
+    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
+    assert r.returncode == 1 and "v007.changes" in r.stderr and "Traceback" not in r.stderr, r
+print("ok review nits")
