@@ -886,7 +886,7 @@ def run_patch(path, args, out):
             res["counts"][level] = res["counts"].get(level, 0) + 1
         res["failed"] |= any(level == "FAIL" for level, _ in issues)
         res["lufs"].append(metrics.get("lufs"))
-        if res["pitch"] is None and metrics.get("pitch"):
+        if res["pitch"] is None and metrics.get("pitch") and not any("modes" in ly for ly in patch["layers"]):  # tracker misreads inharmonic modes
             res["pitch"] = metrics["pitch"] + (f" {metrics['pitch_st']:+.1f} st" if "pitch_st" in metrics else "")
     if godot:
         if args.ogg and any(w.endswith(".wav") for w in written):
