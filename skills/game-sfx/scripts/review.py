@@ -526,11 +526,11 @@ LINE = re.compile(r"(?:(keep|redo)\b)?\s*(?:(\d{1,2})\s*/\s*10)?\s*(★)?\s*(?:\
 def parse_line(line):
     """'coin: keep 8/10 ★ (bright, love it)' -> ('coin', {line, verdict, score, best, notes}); None for headers and blanks.
     A line in another shape is kept verbatim in "line" with no fields."""
-    line = line.strip()
-    if not line or line.startswith("#") or ":" not in line:
+    line = re.sub(r"^(?:[-*•+]|\d+[.)])\s+", "", line.strip())  # list bullets added by a chat app or by hand
+    if not line or ":" not in line or re.match(r"#(\s|#|$)", line):  # "# title · v2" is the header, "#boss: keep" is not
         return None
     name, _, rest = line.partition(":")
-    rest = rest.strip()
+    name, rest = name.strip().strip("*`").strip(), rest.strip().lstrip("*`").strip()  # **coin**: / **coin:** / `coin`:
     out = {"line": rest}
     m = LINE.fullmatch(rest)
     if m and rest:
@@ -547,11 +547,20 @@ def record(root, label, text):
     if not os.path.isdir(os.path.join(root, label)):
         print(f"WARN {os.path.join(root, label)} does not exist")
     got = dict(filter(None, map(parse_line, text.splitlines())))
+    folder, other = os.path.join(root, label), []
+    if os.path.isdir(folder):  # a line about no sound of that round ("Overall: too loud") is kept apart, not as a sound
+        names = group(expand([os.path.join(glob.escape(folder), "**", "*")], quiet=True, base=folder))
+        other = [f"{n}: {v['line']}" for n, v in got.items() if names and n not in names]
+        got = {n: v for n, v in got.items() if not names or n in names}
+        for line in other:
+            print(f"WARN not a sound in {label}, kept under \"other\": {line}")
     for name, v in got.items():
         if "verdict" not in v:
             print(f"WARN {name}: could not read {v['line']!r}, kept it verbatim")
     info = load_rounds(root)
     info.setdefault(label, {}).setdefault("verdicts", {}).update(got)
+    if other:
+        info[label]["other"] = other
     os.makedirs(root, exist_ok=True)
     with open(os.path.join(root, "rounds.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(info, f, indent=2, ensure_ascii=False)

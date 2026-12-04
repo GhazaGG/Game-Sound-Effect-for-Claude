@@ -674,3 +674,17 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, REVIEW, good, junk, "--snapshot", root], capture_output=True, text=True)
     assert r.returncode == 1 and "junk.wav: not a WAV" in r.stderr and review.round_dirs(root)[-1][0] == 1, r
 print("ok review bad files")
+
+# --record reads hand-edited or chat-formatted lines, and keeps lines about no sound of that round apart
+assert review.parse_line("- coin: keep")[0] == "coin" and review.parse_line("**coin**: keep 7/10")[1]["score"] == 7
+assert review.parse_line("**coin:** redo (thin)") == ("coin", {"line": "redo (thin)", "verdict": "redo", "score": None, "best": False, "notes": "thin"})
+assert review.parse_line("2. jump: keep")[0] == "jump" and review.parse_line("#boss: keep")[0] == "#boss"
+assert review.parse_line("# SFX review: round 2 · v2") is None
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "v1"))
+    for n in ("coin", "#boss"):
+        sfx.write_wav(os.path.join(tmp, "v1", n + ".wav"), blip)
+    got = review.record(tmp, "v1", "# t · v1\n- coin: keep\n#boss: redo\nOverall: all too loud\n")
+    info = json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v1"]
+    assert sorted(got) == ["#boss", "coin"] and info["other"] == ["Overall: all too loud"], info
+print("ok review --record lines")
