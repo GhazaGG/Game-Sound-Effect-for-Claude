@@ -17,7 +17,7 @@ Scripts live next to this file (Python 3.8+):
 
 | Script | Job | Needs |
 |---|---|---|
-| `scripts/sfx.py` | Render a JSON patch: synth layers, sample layers, or both | stdlib |
+| `scripts/sfx.py` | Render JSON patches (one, or a whole folder with globs): synth layers, sample layers, or both | stdlib |
 | `scripts/doctor.py` | Check any sound file (level, true peak, pitch direction, hits, loop seam, set loudness) and draw a spectrogram | stdlib; ffmpeg for float WAV, OGG, MP3 |
 | `scripts/freesound.py` | Search CC0 recordings, find ones that sound like a good find, download | `FREESOUND_API_KEY` |
 | `scripts/slice.py` | Cut clean single hits out of a recording | ffmpeg for non-WAV sources |
@@ -127,9 +127,10 @@ Limits to tell the user about:
 3. **Render with a picture** into a preview folder while you iterate:
    `python <skill>/scripts/sfx.py sfx/patches/<name>.json -o sfx/preview --png`
    Once it's right, render the final version (without `--png`) with `-o <audio folder>` (plus `--ogg` / `--target console` / `--godot` as the platform needs, see Delivery). `sfx/preview/` is scratch space, so suggest adding it to `.gitignore`.
+   A whole pack at once: `sfx.py "sfx/patches/**/*.json" -o <audio folder> [--mirror-dirs] [--only coin,jump]`. Quote the glob (`**` works on Windows too). It prints the doctor report per file, then one summary line per sound (variants, LUFS, pitch, OK/WARN/FAIL) and a total; it exits 1 if anything FAILs or a patch doesn't load, but carries on with the rest. `--mirror-dirs` keeps each patch's sub-folder under `-o`; `--only` filters by patch name.
 4. **Read the doctor report and open the PNG.** Fix every FAIL/WARN. Check the numbers and the picture match intent: the `pitch` line moves the right way, `hits` is the number of events you meant, the attack is short for impacts, the tail dies out.
 5. **Iterate** 1-3 times, changing one thing at a time. Tell the user what you changed and why in sound terms ("lowered the thump to 60 Hz for more weight"). Then make a `preview.py` file and let them listen.
-6. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them at random in the game, never the same one twice in a row.
+6. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` (or `"render": {"variants": 4}` in the patch, so a batch needs no manifest) writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them at random in the game, never the same one twice in a row.
 7. **Wire it up** in the engine (see Delivery) and keep the patch JSON in the repo so the sound can be tweaked later.
 
 Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/*.wav --png`.
@@ -154,6 +155,8 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
       "jitter": {"time": 0, "pitch": 0, "gain_db": 0}
     }
   ],
+  "key": "C major pentatonic",
+  "render": {"variants": 0},
   "master": {"lufs": -16, "peak_db": -1, "highpass": 150},
   "vary": {"pitch": 1, "gain_db": 1},
   "expect": {"pitch": "rising", "duration": [0.2, 0.4], "centroid": [1500, 6000]}
@@ -164,7 +167,9 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 |---|---|
 | `wave` | `sine` (pure, thin alone), `triangle` (soft), `square` (+`duty`, chiptune), `saw` (buzzy), `noise` (white; shape it with filters), `sample` (a recording, see `file`) |
 | `file`, `start`, `length` | Sample layers only. `file` is a path relative to the patch, or a **list** of paths: variant *i* uses entry *i* (round-robin). `start` and `length` crop it, in seconds. The pitch of a sample is its playback rate (linear interpolation), so higher also means shorter. Without `env`, the whole sample plays with 1 ms / 10 ms fades. |
-| `freq`, `cutoff` | A number, or `[[t, value], ...]` breakpoints in seconds from the layer start. Sweeps are exponential. Two points with the same `t` make an instant step (arpeggios). |
+| `freq`, `cutoff` | A number, or `[[t, value], ...]` breakpoints in seconds from the layer start. Sweeps are exponential. Two points with the same `t` make an instant step (arpeggios). `freq` (not `cutoff`) also takes note names: `"C6"`, `"F#5"`, `"Bb4"`, `"A4"` = 440 Hz, mixable with Hz in one breakpoint list. |
+| `key` | `"<tonic> <scale>"`: `major`, `minor`, `major pentatonic`, `minor pentatonic`, `chromatic`. Short forms: `"C pentatonic"` = major pentatonic, `"Am"` = A minor, `"F#m pentatonic"`. Copy it from `SOUND_STYLE.md` into every patch: `sfx.py` WARNs for each held `freq` note (a scalar, a repeated breakpoint value, or a step target; not sweep ends, partials or fm) more than 30 cents from the scale. |
+| `render` | `{"variants": N}`: how many variants to write (N >= 0). An explicit `--variants` on the command line overrides it. |
 | `env` | `attack` (min 0.5 ms), `hold` at full level, `release` to exactly zero. `curve` 1 = linear fade, 2-3 = percussive. Layer length = attack + hold + release. |
 | `filters` | Applied in order. `lowpass` / `highpass` / `bandpass`; `q` 0.7 = gentle, 4-8 = resonant ring. Bandpass is unity gain at the center. |
 | `detune_cents` | Two slightly detuned copies. 5-15 makes it thick instead of thin. |
