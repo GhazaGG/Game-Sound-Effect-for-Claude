@@ -156,8 +156,9 @@ def envelope_stats(x, sr, hop_s=0.005):
     return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
 
 
-def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
-    """YIN pitch track -> [(time s, Hz), ...] over the frames where a pitch is clear. Noise gives few or none."""
+def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
+    """YIN pitch track -> [(time s, Hz), ...] over the frames where a pitch is clear. Noise gives few or none.
+    `bests`, if a list, collects every loud frame's best CMNDF (0 = perfectly periodic, ~1 = noise)."""
     d = max(1, int(sr // 11025))
     if d > 1:  # anti-alias, then decimate to ~11 kHz: fast enough in pure Python, fine up to fmax
         w = 2 * math.pi * min(fmax * 1.3, 0.45 * sr / d) / sr
@@ -183,6 +184,8 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
             run += diff[tau]
             cmn.append(diff[tau] * tau / run if run else 1.0)
         best = min(cmn[tmin:W - 1])
+        if bests is not None:
+            bests.append(best)
         if best > 0.3:
             continue  # no clear period: noise or a chord
         # A note over a ringing tail (C6 then G6) repeats exactly only at their common sub-multiple (C5),
@@ -213,12 +216,18 @@ def snap_octaves(track, k=2):
     return out
 
 
-def pitch_shape(track):
-    """Net pitch movement in semitones (median of the last quarter vs the first), or None if untracked."""
+def pitch_shape(track, bests=()):
+    """Net pitch movement in semitones (median of the last quarter vs the first), or None if untracked.
+    {"pitch_poly": True} for a chord or stacked notes: the loud frames are only half periodic (`bests`
+    from pitch_track), or the track keeps hopping between unrelated pitches."""
     import statistics
     if len(track) < 3:
         return None
     st = [12 * math.log2(f / 440) for _, f in track]
+    spikes = sum((b - a) * (b - c) > 0 and min(abs(b - a), abs(b - c)) > 1.5 for a, b, c in zip(st, st[1:], st[2:]))
+    strays = sum(abs(v - statistics.median(st[max(0, i - 2):i + 3])) > 3 for i, v in enumerate(st))
+    if (bests and statistics.median(bests) > 0.2) or spikes >= 0.15 * (len(st) - 2) or strays >= 0.1 * len(st):
+        return {"pitch_poly": True}
     k = max(1, len(st) // 4)
     a, b = statistics.median(st[:k]), statistics.median(st[-k:])
     return {"pitch_st": b - a, "pitch_from": 440 * 2 ** (a / 12), "pitch_to": 440 * 2 ** (b / 12)}
@@ -306,7 +315,8 @@ def analyze(x, sr, expect=None, loop=False):
     m["lufs"] = loudness(x, sr, y)
     m["mmax"] = momentary_max(y, sr)
     m.update(envelope_stats(x, sr))
-    m.update(pitch_shape(pitch_track(x, sr)) or {})
+    bests = []
+    m.update(pitch_shape(pitch_track(x, sr, bests=bests), bests) or {})
     if loop:
         m["seam"] = loop_seam(x)
     m["lead_ms"] = 1000 * next(i for i, v in enumerate(x) if abs(v) > peak * 0.01) / sr
@@ -352,10 +362,12 @@ def analyze(x, sr, expect=None, loop=False):
         issues.append(("WARN", f"{m['air']:.0%} energy above 16 kHz: aliasing or hiss, low-pass 8-12 kHz"))
     if m["harsh"] > 0.5:
         issues.append(("WARN", f"{m['harsh']:.0%} energy in 2-5 kHz: harsh, ear-fatiguing"))
-    m["pitch"] = shape(m.get("pitch_st"))
+    m["pitch"] = "polyphonic" if m.pop("pitch_poly", False) else shape(m.get("pitch_st"))
     for key, want in expect.items():
         if key == "pitch":
-            if m["pitch"] is None:
+            if m["pitch"] == "polyphonic":
+                issues.append(("INFO", 'pitch polyphonic: expect.pitch not checked; mark the melody layer "lead"'))
+            elif m["pitch"] is None:
                 issues.append(("WARN", f"expected pitch {want}, but no clear pitch to track (noise or too short)"))
             elif m["pitch"] != want:
                 issues.append(("FAIL", f"pitch is {m['pitch']} ({m['pitch_st']:+.1f} st), expected {want}"))
@@ -363,7 +375,9 @@ def analyze(x, sr, expect=None, loop=False):
             lo, hi = want
             if not lo <= m[key] <= hi:
                 issues.append(("FAIL", f"{key} {m[key]:.3g} outside expected {lo}..{hi}"))
-    return m, issues or [("OK", "no problems found")]
+    if not any(lv in ("WARN", "FAIL") for lv, _ in issues):
+        issues.append(("OK", "no problems found"))
+    return m, issues
 
 
 def shape(st):
@@ -376,7 +390,8 @@ def shape(st):
 def report(path, m, issues):
     if "peak_db" not in m:
         return f"{path}\n  " + "\n  ".join(f"{lv} {msg}" for lv, msg in issues)
-    pitch = (f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
+    pitch = ("pitch polyphonic (a chord or stacked notes)" if m.get("pitch") == "polyphonic" else
+             f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
              if m.get("pitch") else "pitch untracked (noise or too short)")
     lines = [
         f"{os.path.basename(path)}  {m['duration']:.3f}s",

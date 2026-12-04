@@ -85,6 +85,20 @@ snapped = [f for _, f in doctor.snap_octaves([(i, f) for i, f in enumerate([440,
 assert snapped == [440] * 7, snapped
 print("ok pitch octave errors")
 
+# three voices falling together: no direction to read, so say polyphonic and don't judge expect.pitch
+chord = {"layers": [{"wave": w, "freq": [[0, f], [0.12, f], [0.12, f * 0.75]], "env": {"attack": 0.002, "hold": 0.2, "release": 0.1},
+                     "gain_db": g, "filters": [{"type": "lowpass", "cutoff": 4000}]}
+                    for w, f, g in (("square", 233, 0), ("triangle", 277, -2), ("saw", 349, -4))],
+         "master": {"lufs": -20, "highpass": 150}}
+m, issues = doctor.analyze(sfx.render(chord), SR, {"pitch": "falling"})
+assert m["pitch"] == "polyphonic" and "pitch_st" not in m, m
+assert [lv for lv, _ in issues] == ["INFO", "OK"] and "lead" in issues[0][1], issues
+assert "pitch polyphonic" in doctor.report("chord.wav", m, issues)
+glide = {**chord, "layers": [{**ly, "freq": [[0, f], [0.3, f * 0.891]], "detune_cents": 8}
+                             for ly, f in zip(chord["layers"], (294, 294 * 4 / 3, 294 * 3 / 2))]}
+assert doctor.analyze(sfx.render(glide), SR)[0]["pitch"] == "polyphonic"  # read "rising +17.6 st" before
+print("ok pitch polyphonic")
+
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
 tp_sig = [math.sin(math.pi / 2 * i + math.pi / 4) for i in range(2000)]
 assert max(abs(v) for v in tp_sig) < 0.71 and doctor.true_peak(tp_sig) > 0.95
