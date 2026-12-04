@@ -181,6 +181,21 @@ def sound_card(sound, ogg, png):
 </article>"""
 
 
+GUIDE = """<details id="guide" open><summary>How to comment (so the agent can change the right thing)</summary>
+<p>Say <b>what bothers you</b> and <b>which way to change it</b>. Name the part if you can: the start, the end, the high note.</p>
+<dl>
+<dt>Pitch</dt><dd>too high · not high enough · too low</dd>
+<dt>Body</dt><dd>thin · too thick, and which part: start, end, high note</dd>
+<dt>Feel</dt><dd>out of tune · fake · piercing · empty · too loud</dd>
+<dt>Length</dt><dd>too long · too short · fade not smooth</dd>
+<dt>Compare</dt><dd>"v1 fit better" · "like coin but softer" · "like X but more Y"</dd>
+<dt>Score 1-10</dt><dd>sets the order: the lowest scores get fixed first</dd>
+<dt>★ Best</dt><dd>"use this as the palette reference": new and redone sounds borrow its timbre</dd>
+</dl>
+<p>Keep = done, don't touch. Redo = change it (the notes say how). A sound you don't judge is left out of the results.</p>
+</details>"""
+
+
 CSS = """
 :root{color-scheme:dark;--bg:#0c0e12;--bg2:#12151b;--card:#161a22;--line:#242a35;--line2:#2f3744;
 --fg:#eceef3;--mute:#98a2b3;--dim:#6b7585;--acc:#ff8a4c;--acc2:#ffb27d;--bad:#ff6b6b;--ok:#5ad19a;
@@ -230,6 +245,13 @@ background:rgba(18,21,27,.96);border:1px solid var(--line2);border-radius:12px;p
 #copy:hover{background:var(--acc2)}
 #msg{font-size:.85rem;color:var(--mute)}
 #out{flex-basis:100%;font:.85rem var(--mono)}
+#guide{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 16px}
+#guide summary{cursor:pointer;font-weight:600;color:var(--acc2)}
+#guide p{margin:8px 0;color:var(--mute)}
+#guide dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0}
+#guide dt{font-weight:600}
+#guide dd{margin:0;color:var(--mute)}
+@media(max-width:520px){#guide dl{grid-template-columns:1fr}#guide dd{margin-bottom:6px}}
 @media(max-width:520px){.grid{grid-template-columns:1fr}.wrap{padding:12px 10px 40px}}
 """
 
@@ -257,6 +279,11 @@ JS = r"""
     card.querySelector('select').addEventListener('change', changed);
     card.querySelector('textarea').addEventListener('input', changed);
   });
+  // the comment guide is open on the first visit only
+  try {
+    if(localStorage.getItem('game-sfx-review:guide-seen')) document.getElementById('guide').open = false;
+    localStorage.setItem('game-sfx-review:guide-seen', '1');
+  } catch(err) {}
   var main = document.querySelector('main');
   var key = 'game-sfx-review:' + main.dataset.title + '|' + main.dataset.round;
   function read(card){
@@ -328,6 +355,7 @@ def page(sounds, title, label, ogg, png):
 <body><main class="wrap" data-title="{e(title)}" data-round="{e(label or '')}">
 <h1>{e(title)}{f'<small>{e(label)}</small>' if label else ''}</h1>
 <p class="sub">{len(sounds)} sound{'s' * (len(sounds) != 1)}. Listen to each one, judge it, then copy your results back to the agent.</p>
+{GUIDE}
 <div class="grid">
 {cards}
 </div>

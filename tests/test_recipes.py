@@ -546,7 +546,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 0, r
     text = open(page, encoding="utf-8").read()
     assert "http" not in text.replace("http-equiv", ""), "page must not reference the network"
-    assert text.count('data-name="') == 2 and "bright &lt;pickup&gt;" in text
+    assert "How to comment" in text and text.count('data-name="') == 2 and "bright &lt;pickup&gt;" in text
     for stem in ("coin_01", "coin_02", "jump"):
         with open(os.path.join(tmp, "snd", stem + ".wav"), "rb") as f:
             assert review.base64.b64encode(f.read()).decode() in text, stem
