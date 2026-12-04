@@ -1,6 +1,6 @@
 {
   "name": "metal_drop",
-  "description": "Small metal object dropped on a hard floor: a metal-bar ring struck hard, then four bounces that get quieter, softer and closer together, each landing on a different spot of the object. Damped hard (8) so each bounce stands out and it stops in under a second.",
+  "description": "Small metal object dropped on a hard floor: a metal-bar ring struck hard, then four quieter bounces that get softer and closer together, each landing on a different spot of the object. Damped hard (8) so each bounce stands out and it stops in under a second.",
   "layers": [
     {
       "modes": "metal_bar",
