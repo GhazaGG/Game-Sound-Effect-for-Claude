@@ -600,3 +600,15 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v3", "-"], input=pasted.encode(), capture_output=True)
     assert r.returncode == 0 and b"from round v2" in r.stdout, r  # header names another round
 print("ok review --record")
+
+# saved verdicts are tied to each sound's audio: a re-rendered sound gets a new data-h, an unchanged one keeps it
+with tempfile.TemporaryDirectory() as tmp:
+    a, b = os.path.join(tmp, "a.wav"), os.path.join(tmp, "b.wav")
+    sfx.write_wav(a, blip)
+    sfx.write_wav(b, blip[:-10])
+    assert review.audio_hash([a]) == review.audio_hash([a]) != review.audio_hash([b])
+    page = os.path.join(tmp, "p.html")
+    subprocess.run([sys.executable, REVIEW, a, "-o", page], capture_output=True, check=True)
+    text = open(page, encoding="utf-8").read()
+    assert f'data-h="{review.audio_hash([a])}"' in text and "location.pathname" in text
+print("ok review state per sound")

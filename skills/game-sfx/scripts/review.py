@@ -15,6 +15,7 @@ as is unless the page would pass 20 MB, then OGG Vorbis (needs ffmpeg); --ogg / 
 import argparse
 import base64
 import glob
+import hashlib
 import html
 import json
 import os
@@ -143,6 +144,15 @@ def format_line(name, verdict="", score=None, best=False, notes=""):
     return f"{name}: {' '.join(parts)}" if parts else ""
 
 
+def audio_hash(files):
+    """Short hash of the audio bytes: saved verdicts on the page only come back for the exact same sound."""
+    h = hashlib.sha1()
+    for f in files:
+        with open(f, "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()[:12]
+
+
 def e(text):
     return html.escape(str(text), quote=True)
 
@@ -173,7 +183,7 @@ def sound_card(sound, ogg, png):
         cells.append(f'<div class="round{" now" if i == 0 else ""}">{head}{"".join(players)}{meta}</div>')
     desc = f'<p class="desc">{e(sound["desc"])}</p>' if sound.get("desc") else ""
     score = "".join(f'<option value="{n}">{n}</option>' for n in range(10, 0, -1))
-    return f"""<article class="card" data-name="{e(name)}">
+    return f"""<article class="card" data-name="{e(name)}" data-h="{audio_hash(sound['rounds'][0]['files'])}">
 <header><h2>{e(name)}</h2><span class="tag">{len(sound['rounds'][0]['files'])} file{'s' * (len(sound['rounds'][0]['files']) != 1)}</span></header>
 {desc}<div class="rounds">{''.join(cells)}</div>
 <div class="judge" role="group" aria-label="verdict for {e(name)}">
@@ -293,10 +303,11 @@ JS = r"""
     localStorage.setItem('game-sfx-review:guide-seen', '1');
   } catch(err) {}
   var main = document.querySelector('main');
-  var key = 'game-sfx-review:' + main.dataset.title + '|' + main.dataset.round;
+  // per page file and round; each sound's state only returns while its audio is unchanged (data-h)
+  var key = 'game-sfx-review:' + location.pathname + '|' + main.dataset.title + '|' + main.dataset.round;
   function read(card){
     var on = card.querySelector('.v[aria-pressed=true]');
-    return {v: on ? on.dataset.v : '', s: card.querySelector('select').value,
+    return {h: card.dataset.h, v: on ? on.dataset.v : '', s: card.querySelector('select').value,
             b: card.querySelector('.best').getAttribute('aria-pressed') === 'true',
             n: card.querySelector('textarea').value};
   }
@@ -323,7 +334,7 @@ JS = r"""
   var saved = null;
   try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch(err) {}
   if(saved) document.querySelectorAll('.card').forEach(function(c){
-    var st = saved[c.dataset.name]; if(!st) return;
+    var st = saved[c.dataset.name]; if(!st || st.h !== c.dataset.h) return;
     c.querySelectorAll('.v').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.v === st.v)); });
     c.querySelector('select').value = st.s || '';
     c.querySelector('.best').setAttribute('aria-pressed', String(!!st.b));
