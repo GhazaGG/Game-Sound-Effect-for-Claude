@@ -474,18 +474,37 @@ def avg_spectrum(x, size=REF_SIZE, frames=32):
     return [sum(col) for col in zip(*spectrogram(x[a:b], frames, size))]
 
 
-def third_octaves(power, sr, size=REF_SIZE):
-    """[(center Hz, dB)] per 1/3 octave from 100 Hz up to just under Nyquist; a band with no FFT bin is skipped."""
-    out, i, df = [], 0, sr / size
+def third_octaves(power, sr, min_hz=0.0, size=REF_SIZE):
+    """{center Hz: dB} per 1/3 octave from 63 Hz up to just under Nyquist: mean power per FFT bin in the band.
+    A band with no FFT bin is skipped, and so is one below `min_hz` (too few independent samples to trust)."""
+    out, i, df = {}, 0, sr / size
     while True:
-        c = 100 * 2 ** (i / 3)
+        c = 63 * 2 ** (i / 3)
         lo, hi = c / 2 ** (1 / 6), c * 2 ** (1 / 6)
         i += 1
         if hi > sr / 2 * 0.98:
             return out
         p = [v for k, v in enumerate(power) if lo <= k * df < hi]
-        if p:
-            out.append((c, 10 * math.log10(sum(p) + 1e-20)))
+        if p and c >= min_hz:
+            out[c] = 10 * math.log10(sum(p) / len(p) + 1e-20)
+
+
+def median(vals):
+    v = sorted(vals)
+    return (v[(len(v) - 1) // 2] + v[len(v) // 2]) / 2
+
+
+def band_gaps(power, sr, ref_power, ref_sr, seconds):
+    """[(center Hz, dB gap)] render minus ref over the bands both have. The level match is the median gap, not
+    total power: energy outside the shared bands (sub-bass, a different sample rate) can't tilt every band.
+    Bands whose bandwidth x `seconds` is under 4 are left out (noise seed variation)."""
+    min_hz = 4 / (0.232 * max(seconds, 1e-3))
+    a, b = third_octaves(power, sr, min_hz), third_octaves(ref_power, ref_sr, min_hz)
+    raw = [(c, a[c] - b[c]) for c in a if c in b]
+    if not raw:
+        return []
+    mid = median(d for _, d in raw)
+    return [(c, max(-20.0, min(20.0, d - mid))) for c, d in raw]
 
 
 def ref_load(path):
@@ -506,16 +525,15 @@ def _octs(a, b, floor):
 def ref_compare(x, sr, m, ref):
     """How the render differs from the reference. Returns (line, distance, power of the render).
 
-    distance = RMS over the shared 1/3-octave bands (from 100 Hz) of the dB gap in the average spectrum,
-    both sounds first scaled to equal total power, plus penalties (each capped at 4):
+    distance = RMS over the shared 1/3-octave bands (from 63 Hz) of the dB gap in the average spectrum,
+    after removing the median gap (the level match), plus penalties (each capped at 4):
     decay 2 per octave (factor 2) of length difference, attack 1 per octave, audible duration 1 per octave,
     hits 1 per hit of difference, pitch direction mismatch (both tracked) 2.  0 = same character; ~3 close, 6+ far.
-    The line lists the 2-4 biggest gaps, always as "the render is ... than the ref"."""
+    The line lists up to 4 of the biggest gaps, always as "the render is ... than the ref"."""
     rm = ref["m"]
     power = avg_spectrum(x)
-    ref_by = dict(third_octaves(ref["power"], ref["sr"]))
-    ta, tb = 10 * math.log10(sum(power) + 1e-20), 10 * math.log10(sum(ref["power"]) + 1e-20)
-    gaps = [(c, max(-20.0, min(20.0, (a - ta) - (ref_by[c] - tb)))) for c, a in third_octaves(power, sr) if c in ref_by]
+    d_a, d_b = (mm["duration"] * 1000 - mm["lead_ms"] - mm["tail_ms"] for mm in (m, rm))  # audible length, ms
+    gaps = band_gaps(power, sr, ref["power"], ref["sr"], min(d_a, d_b) / 1000)
     rms = math.sqrt(sum(d * d for _, d in gaps) / len(gaps)) if gaps else 0.0
 
     cands = []  # (score in dB-equivalents, text)
@@ -539,7 +557,6 @@ def ref_compare(x, sr, m, ref):
 
     ratio("decay_ms", "decay", 10, 2, 40, 1.4, "longer", "shorter")
     ratio("attack_ms", "attack", 2, 1, 8, 2, "slower", "faster")
-    d_a, d_b = (mm["duration"] * 1000 - mm["lead_ms"] - mm["tail_ms"] for mm in (m, rm))  # audible length
     o = _octs(d_a, d_b, 50)
     pen += min(4.0, abs(o))
     if abs(d_a - d_b) >= 80 and abs(o) >= math.log2(1.4):
