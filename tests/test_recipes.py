@@ -875,7 +875,7 @@ assert "brighter" in line, line
 line, dist = _vs(_base, _burst(0.05, sr=22050), 22050)
 assert dist < 2.5 and "close match" in line, (line, dist)  # same sound, ref at another sample rate
 line, dist = _vs(_burst(0.01, seed=3, n=0.06), _burst(0.01, seed=2, n=0.06))
-assert dist < 3 and "below 200" not in line, (line, dist)  # 60 ms of noise: seed variation, no phantom low end
+assert dist < 4 and "close match" in line, (line, dist)  # 60 ms of noise: seed variation, no phantom low end
 line, dist = _vs(_burst(0.05, hits=1), _burst(0.05, hits=3))
 assert "1 hit vs 3 (2 too few)" in line, line
 line, dist = _vs(_burst(0.05, hits=3), _burst(0.05, hits=1))
@@ -890,6 +890,8 @@ line, dist = _vs(_base, _burst(0.15))
 assert "shorter" in line, line
 line, dist = _vs(_base, [v for v in _burst(0.005, n=0.04)])  # a 40 ms click as the ref is accepted
 assert line.startswith("ref: "), line
+line, dist = _vs(_burst(0.004, lp=True, n=0.015), _burst(0.004, n=0.015))  # a lowpassed 15 ms click is darker, not "more"
+assert "darker" in line and "dB more" not in line, line
 
 with tempfile.TemporaryDirectory() as tmp:
     rp = os.path.join(tmp, "r22.wav")

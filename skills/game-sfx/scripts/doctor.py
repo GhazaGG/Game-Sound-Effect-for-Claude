@@ -474,9 +474,9 @@ def avg_spectrum(x, size=REF_SIZE, frames=32):
     return [sum(col) for col in zip(*spectrogram(x[a:b], frames, size))]
 
 
-def third_octaves(power, sr, min_hz=0.0, size=REF_SIZE):
+def third_octaves(power, sr, size=REF_SIZE):
     """{center Hz: dB} per 1/3 octave from 63 Hz up to just under Nyquist: mean power per FFT bin in the band.
-    A band with no FFT bin is skipped, and so is one below `min_hz` (too few independent samples to trust)."""
+    A band with no FFT bin is skipped."""
     out, i, df = {}, 0, sr / size
     while True:
         c = 63 * 2 ** (i / 3)
@@ -485,7 +485,7 @@ def third_octaves(power, sr, min_hz=0.0, size=REF_SIZE):
         if hi > sr / 2 * 0.98:
             return out
         p = [v for k, v in enumerate(power) if lo <= k * df < hi]
-        if p and c >= min_hz:
+        if p:
             out[c] = 10 * math.log10(sum(p) / len(p) + 1e-20)
 
 
@@ -497,14 +497,15 @@ def median(vals):
 def band_gaps(power, sr, ref_power, ref_sr, seconds):
     """[(center Hz, dB gap)] render minus ref over the bands both have. The level match is the median gap, not
     total power: energy outside the shared bands (sub-bass, a different sample rate) can't tilt every band.
-    Bands whose bandwidth x `seconds` is under 4 are left out (noise seed variation)."""
+    Bands whose bandwidth x `seconds` is under 4 are not reported (noise seed variation) but still
+    count for the median, so a short click's lowpass slope can't pull the level match."""
     min_hz = 4 / (0.232 * max(seconds, 1e-3))
-    a, b = third_octaves(power, sr, min_hz), third_octaves(ref_power, ref_sr, min_hz)
+    a, b = third_octaves(power, sr), third_octaves(ref_power, ref_sr)
     raw = [(c, a[c] - b[c]) for c in a if c in b]
     if not raw:
         return []
     mid = median(d for _, d in raw)
-    return [(c, max(-20.0, min(20.0, d - mid))) for c, d in raw]
+    return [(c, max(-20.0, min(20.0, d - mid))) for c, d in raw if c >= min_hz]
 
 
 def ref_load(path):
