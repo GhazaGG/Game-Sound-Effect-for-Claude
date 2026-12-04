@@ -127,6 +127,37 @@ except ValueError as e:
     assert "lead" in str(e), e
 print("ok lead layer")
 
+# expect.allow: WARNs that are the design (bright glint, slide whistle, swelling whoosh) pass as OK
+by_design = {
+    "harsh": [{"wave": "sine", "freq": 3200, "env": {"attack": 0.001, "release": 0.05}}],
+    "flat": [{"wave": "sine", "freq": [[0, 700], [0.5, 1400]], "vibrato": {"rate": 6, "depth": 0.3},
+              "env": {"attack": 0.03, "hold": 0.4, "release": 0.08, "curve": 1}}],
+    "lead": [{"wave": "noise", "env": {"attack": 0.35, "release": 0.1},
+              "filters": [{"type": "bandpass", "cutoff": [[0, 400], [0.4, 2000]], "q": 1.5}]}],
+}
+for wid, layers in by_design.items():
+    p = {"layers": layers, "master": {"lufs": -18, "highpass": 100}, "expect": {"allow": [wid]}}
+    sfx.validate(p)
+    px = sfx.render(p)
+    assert [lv for lv, _ in doctor.analyze(px, SR)[1]] == ["WARN"], (wid, doctor.analyze(px, SR)[1])
+    m, issues = doctor.analyze(px, SR, p["expect"])
+    assert issues == [("OK", f"(allowed: {wid})")], issues
+    assert doctor.report("x.wav", m, issues).endswith(f"OK (allowed: {wid})")
+assert "FAIL" in {lv for lv, _ in doctor.analyze(bad, 44100, {"allow": list(doctor.WARNS)})[1]}  # FAILs stay
+try:
+    sfx.validate({"layers": [{"wave": "sine"}], "expect": {"allow": ["hash"]}})
+    raise AssertionError("unknown allow id accepted")
+except ValueError as e:
+    assert "did you mean 'harsh'" in str(e), e
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "glint.wav")
+    sfx.write_wav(w, sfx.render({"layers": by_design["harsh"], "master": {"lufs": -18}}))
+    cli = [sys.executable, doctor.__file__, w, "--allow"]
+    out = subprocess.run(cli + ["harsh,flat"], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK (allowed: harsh)" in out.stdout, out.stdout + out.stderr
+    assert subprocess.run(cli + ["hrsh"], capture_output=True, text=True).returncode == 2
+print("ok expect.allow")
+
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
 tp_sig = [math.sin(math.pi / 2 * i + math.pi / 4) for i in range(2000)]
 assert max(abs(v) for v in tp_sig) < 0.71 and doctor.true_peak(tp_sig) > 0.95

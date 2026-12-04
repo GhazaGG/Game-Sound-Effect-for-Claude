@@ -37,7 +37,7 @@ SCHEMA = {
     "fm": {"ratio", "index"},
     "vibrato": {"rate", "depth"},
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
-               "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch"},
+               "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow"},
 }
 
 
@@ -71,6 +71,13 @@ def validate(patch):
     pitch = (patch.get("expect") or {}).get("pitch") if isinstance(patch.get("expect"), dict) else None
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
+    allow = patch["expect"].get("allow", []) if isinstance(patch.get("expect"), dict) else []
+    if not isinstance(allow, list):
+        errors.append(f"expect.allow must be a list of ids: {', '.join(doctor.WARNS)}")
+    for a in allow if isinstance(allow, list) else []:
+        if a not in doctor.WARNS:
+            hint = next(iter(difflib.get_close_matches(str(a), doctor.WARNS, 1)), None)
+            errors.append(f"expect.allow: unknown id {a!r}" + (f", did you mean {hint!r}?" if hint else f" (allowed: {', '.join(doctor.WARNS)})"))
     if "reverb" in patch.get("master", {}):
         check(patch["master"]["reverb"], "reverb", "master.reverb")
     for i, layer in enumerate(patch.get("layers") or []):
