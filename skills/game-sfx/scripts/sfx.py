@@ -578,7 +578,7 @@ def expand(patterns):
     """Paths and globs (incl. **) -> sorted unique file list; Windows shells do not expand globs."""
     out, seen = [], set()
     for pat in patterns:
-        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) else [pat]
+        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) and not os.path.exists(pat) else [pat]  # boss[1].json is a file name
         if not hits:
             sys.exit(f"no patch matches {pat!r}")
         for h in hits:

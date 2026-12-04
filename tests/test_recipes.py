@@ -348,6 +348,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 0 and r.stdout.count("ui_click.wav") == 1 and "summary" not in r.stdout, r
 print("ok glob dedupe")
 
+# a literal file name with [ ] is a file, not a glob
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), os.path.join(tmp, "boss[1].json"))
+    r = run_sfx(os.path.join(tmp, "boss[1].json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o", "ui_click.wav")), r
+print("ok literal brackets")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
