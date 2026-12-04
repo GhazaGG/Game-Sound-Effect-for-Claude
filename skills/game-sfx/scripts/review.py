@@ -135,15 +135,18 @@ def measure(path, png, cache=None):
     st = os.stat(path)
     key = os.path.normcase(os.path.abspath(path))
     hit = (cache or {}).get(key)
-    if hit and hit[:2] == [st.st_mtime_ns, st.st_size] and not png:
-        return hit[2], None
+    line = hit[2] if hit and hit[:2] == [st.st_mtime_ns, st.st_size] else None
+    if line and not png:
+        return line, None
     try:
         x, sr, _ = doctor.read_wav(path)
-        m, _ = doctor.analyze(x, sr)
+        m = {} if line else doctor.analyze(x, sr)[0]
     except (SystemExit, Exception) as ex:  # doctor exits on files it cannot decode (float WAV without ffmpeg...)
         print(f"WARN {path}: not measured ({ex})")
         return "not measured", None
-    if "lufs" not in m:
+    if line:
+        pass
+    elif "lufs" not in m:
         line = "silent"
     else:
         pitch = m.get("pitch")

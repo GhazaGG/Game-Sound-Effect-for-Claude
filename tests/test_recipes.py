@@ -730,3 +730,18 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         review.shutil.copy2 = real_copy
 print("ok review snapshot cleanup")
+
+# --png on a cached file draws the spectrogram without measuring it again
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "coin.wav")
+    sfx.write_wav(src, blip)
+    cache, calls = {}, []
+    review.measure(src, False, cache)
+    real = review.doctor.analyze
+    review.doctor.analyze = lambda *a, **k: calls.append(1) or real(*a, **k)
+    try:
+        line, img = review.measure(src, True, cache)
+    finally:
+        review.doctor.analyze = real
+    assert not calls and "LUFS" in line and img.startswith("data:image/png;base64,"), (calls, line)
+print("ok review png from cache")
