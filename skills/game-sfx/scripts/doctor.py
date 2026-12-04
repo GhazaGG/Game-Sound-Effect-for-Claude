@@ -513,8 +513,8 @@ def ref_load(path):
         sys.exit(f"reference file not found: {path}")
     x, sr, _ = read_wav(path)
     m, _ = analyze(x, sr)
-    if "peak_db" not in m or len(x) < REF_SIZE:
-        sys.exit(f"reference {path}: silent or too short to compare")
+    if "peak_db" not in m:
+        sys.exit(f"reference {path}: the file is silent")
     return {"path": path, "sr": sr, "m": m, "power": avg_spectrum(x)}
 
 
