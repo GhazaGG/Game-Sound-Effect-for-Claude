@@ -42,7 +42,9 @@ def expand(patterns, quiet=False, base=None):
         hits = sorted(glob.glob(pat, recursive=True)) if is_glob else [pat]
         hits = [h for h in hits if os.path.isfile(h) and h.lower().endswith(AUDIO)]
         if not hits and not quiet:
-            sys.exit(f"no WAV/OGG file matches {pat!r}")
+            hint = ("\n  [ ] in a glob is a character set: write a literal [ as [[] (e.g. \"take[[]2]/*.wav\")"
+                    if "[" in pat else "")
+            sys.exit(f"no WAV/OGG file matches {pat!r}{hint}")
         fixed = base
         if fixed is None:
             fixed = pat if is_glob else os.path.dirname(pat)
@@ -479,7 +481,7 @@ def round_sounds(root, desc):
     if not dirs:
         sys.exit(f"no rounds in {root} (make one with --snapshot {root})")
     info = load_rounds(root)
-    by_round = [(f"v{n}", group(expand([os.path.join(d, "**", "*")], quiet=True, base=d))) for n, d in reversed(dirs)]
+    by_round = [(f"v{n}", group(expand([os.path.join(glob.escape(d), "**", "*")], quiet=True, base=d))) for n, d in reversed(dirs)]
     sounds = []
     for name in by_round[0][1]:
         rounds = []

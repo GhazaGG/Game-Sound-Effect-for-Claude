@@ -648,3 +648,14 @@ with tempfile.TemporaryDirectory() as tmp:
                         "-o", os.path.join(tmp, "p.html")], capture_output=True, text=True)
     assert r.returncode == 1 and "step_01" in r.stderr and "Traceback" not in r.stderr, r
 print("ok review sub-folders")
+
+# brackets in a rounds folder are literal; in a user glob they get a hint
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "coin.wav")
+    sfx.write_wav(src, blip)
+    root = os.path.join(tmp, "take[2]", "rounds")
+    review.snapshot(review.expand([src]), root)
+    assert [s["name"] for s in review.round_sounds(root, {})[0]] == ["coin"]
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "take[2]", "rounds", "v1", "*.wav")], capture_output=True, text=True)
+    assert r.returncode == 1 and "[[]" in r.stderr, r
+print("ok review brackets")
