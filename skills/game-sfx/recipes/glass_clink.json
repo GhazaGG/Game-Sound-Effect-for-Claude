@@ -1,6 +1,6 @@
 {
   "name": "glass_clink",
-  "description": "Two wine glasses touching: glass modes on two slightly different glasses struck hard at the rim, so they beat as they ring, plus a tiny bright contact tick.",
+  "description": "Two wine glasses touching: glass modes on two near-identical glasses (A5 = 880 and 886 Hz, the second one quieter) struck hard at the rim, so they beat at 6 Hz as they ring, plus a tiny bright contact tick.",
   "layers": [
     {
       "modes": "glass",
@@ -9,9 +9,9 @@
     },
     {
       "modes": "glass",
-      "freq": 1010,
+      "freq": 886,
       "strike": {"hardness": 0.85, "position": 0.2},
-      "gain_db": -4
+      "gain_db": -12
     },
     {
       "wave": "noise",
