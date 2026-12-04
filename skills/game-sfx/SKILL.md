@@ -175,10 +175,11 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `gain_db` | Layer balance. The master is normalized afterwards, so only the differences between layers matter. |
 | `at` | Start times. A list fires the layer repeatedly (footsteps, gallops, rolls). |
 | `jitter` | Per-hit humanizing: ±seconds, ±semitones, ±dB. Layers firing at the same `at` time share the same draw, so stacked layers move together. |
+| `lead` | `true` on the melody layer(s). The doctor tracks pitch on those layers rendered alone, so a louder body or pad under the melody can't decide the direction. Set it whenever the patch stacks notes. |
 | `duration` | Fixed length in seconds, for loops. Leave it null for one-shots: the tail is trimmed at -60 dB. |
 | `master` | Final high-pass (Hz), loudness target (`lufs`), and peak ceiling (`peak_db`); the quieter of the two wins. `reverb`: `{"mix": 0.1, "decay": 0.4}` adds a small room. Loops wrap their reverb tail seamlessly. |
 | `vary` | Variant spread: ±semitones for the whole sound, and up to -dB. Only used with `--variants`. |
-| `expect` | What the doctor enforces as FAIL. `pitch`: `rising`, `falling` or `steady` (the net move, ±1 semitone). Ranges `[lo, hi]` for any metric: `duration`, `centroid`, `lufs`, `mmax`, `true_peak_db`, `attack_ms`, `decay_ms`, `hits`, `lead_ms`, `tail_ms`. Always set `pitch` when the sound has a direction, so a wrong sweep can't pass. |
+| `expect` | What the doctor enforces as FAIL. `pitch`: `rising`, `falling` or `steady` (the net move, ±1 semitone). Ranges `[lo, hi]` for any metric: `duration`, `centroid`, `lufs`, `mmax`, `true_peak_db`, `attack_ms`, `decay_ms`, `hits`, `lead_ms`, `tail_ms`. Always set `pitch` when the sound has a direction, so a wrong sweep can't pass. `allow`: WARNs that are the design, e.g. `["harsh"]` for a bright glint (ids below). |
 
 ## Rules that make SFX sound good
 
@@ -235,7 +236,8 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 - **max momentary**: the loudest 400 ms. For one-shots it is closer to how loud the sound hits than the whole-file LUFS.
 - **attack / decay**: rise time (10% to 90%) and fall to 40 dB down, for the loudest event. Impacts and clicks attack in 0-5 ms; a 30 ms attack on a hit sounds soft.
 - **hits**: how many separate events. A one-shot is 1. More than planned means a double trigger or a smeared transient; a gallop loop should show its footfalls.
-- **pitch**: the net movement in semitones from the start to the end, with the frequencies. `untracked` means noise, a chord or a very short sound, which is normal for clicks, noise hits and foley.
+- **pitch**: the net movement in semitones from the start to the end, with the frequencies. `untracked` means noise or a very short sound, which is normal for clicks, noise hits and foley. `polyphonic` means a chord or stacked notes with no single line to follow: `expect.pitch` is not checked (INFO, not FAIL), so mark the melody layer `"lead": true`. `(lead)` at the end means it was tracked on the lead layers alone.
+- **allow**: `expect.allow` (or `doctor.py --allow harsh,flat`) lets WARNs through that are the design; the last line then reads `OK (allowed: harsh)`. FAILs can't be allowed. Ids: `peak` (peak or true peak over -1), `seam` (loop click), `clicks` (starts/ends off zero), `dc`, `lead` (leading silence, e.g. a swell), `tail` (silent tail), `flat` (crest < 6 dB, e.g. a slide whistle), `air` (> 16 kHz), `harsh` (2-5 kHz, e.g. a glint), `untracked` (expected a pitch, found none). Allow only what you meant; say why in the patch `description`.
 - **loop seam** (loops only): how hard the wrap point jumps, compared with the file's own biggest steps. Above 2 the loop clicks on every repeat.
 - **crest**: peak-to-RMS ratio. Below 6 dB the sound is flat or droning (no transient). Above 20 dB it is mostly a spike with weak body.
 - **centroid**: the brightness centre of gravity. UI 1-4 kHz, pickups 1.5-5 kHz, impacts 150-1500 Hz, explosions below 800 Hz, gallops and footsteps 200-1500 Hz.
