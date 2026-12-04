@@ -75,6 +75,89 @@ m, issues = doctor.analyze(sweep(900, 200), SR, {"pitch": "rising"})
 assert any(lv == "FAIL" and "pitch" in msg for lv, msg in issues), issues
 print("ok pitch direction")
 
+# FM bell C6 -> G6 in a room: the ringing C6 under G6 repeats only at C5; read it as rising, not -12 st
+bell = {"layers": [{"wave": "sine", "freq": [[0, 1047], [0.08, 1047], [0.08, 1568]], "fm": {"ratio": 2, "index": [[0, 1.2], [0.3, 0.15]]},
+                    "env": {"attack": 0.002, "hold": 0.12, "release": 0.18}}],
+        "master": {"lufs": -20, "highpass": 300, "reverb": {"mix": 0.25, "decay": 0.8}}}
+m = doctor.analyze(sfx.render(bell), SR)[0]
+assert m["pitch"] == "rising" and 6 < m["pitch_st"] < 8, m
+snapped = [f for _, f in doctor.snap_octaves([(i, f) for i, f in enumerate([440, 440, 220, 440, 880, 440, 440])])]
+assert snapped == [440] * 7, snapped
+print("ok pitch octave errors")
+
+# three voices falling together: no direction to read, so say polyphonic and don't judge expect.pitch
+chord = {"layers": [{"wave": w, "freq": [[0, f], [0.12, f], [0.12, f * 0.75]], "env": {"attack": 0.002, "hold": 0.2, "release": 0.1},
+                     "gain_db": g, "filters": [{"type": "lowpass", "cutoff": 4000}]}
+                    for w, f, g in (("square", 233, 0), ("triangle", 277, -2), ("saw", 349, -4))],
+         "master": {"lufs": -20, "highpass": 150}}
+m, issues = doctor.analyze(sfx.render(chord), SR, {"pitch": "falling"})
+assert m["pitch"] == "polyphonic" and "pitch_st" not in m, m
+assert [lv for lv, _ in issues] == ["INFO", "OK"] and "lead" in issues[0][1], issues
+assert "pitch polyphonic" in doctor.report("chord.wav", m, issues)
+glide = {**chord, "layers": [{**ly, "freq": [[0, f], [0.3, f * 0.891]], "detune_cents": 8}
+                             for ly, f in zip(chord["layers"], (294, 294 * 4 / 3, 294 * 3 / 2))]}
+assert doctor.analyze(sfx.render(glide), SR)[0]["pitch"] == "polyphonic"  # read "rising +17.6 st" before
+print("ok pitch polyphonic")
+
+import json  # noqa: E402
+import subprocess  # noqa: E402
+
+# "lead": a louder steady body hides a quieter rising melody; pitch is tracked on the lead layer alone
+arp = [[0, 523], [0.07, 523], [0.07, 659], [0.14, 659], [0.14, 784], [0.21, 784], [0.21, 1047]]
+item = {"layers": [{"wave": "triangle", "freq": 262, "env": {"attack": 0.005, "hold": 0.25, "release": 0.2}},
+                   {"wave": "sine", "freq": arp, "fm": {"ratio": 2, "index": 0.8}, "lead": True,
+                    "env": {"attack": 0.002, "hold": 0.25, "release": 0.2}, "gain_db": -8}],
+        "master": {"lufs": -18, "highpass": 150}, "expect": {"pitch": "rising"}}
+sfx.validate(item)
+ix = sfx.render(item)
+assert doctor.analyze(ix, SR, item["expect"])[0]["pitch"] == "steady"  # the body wins in the mix
+m, issues = doctor.analyze(ix, SR, item["expect"], pitch_x=sfx.render(item, lead=True))
+assert m["pitch"] == "rising" and issues == [("OK", "no problems found")], issues
+assert doctor.report("item.wav", m, issues).splitlines()[3].endswith("Hz) (lead)")
+with tempfile.TemporaryDirectory() as tmp:
+    pj = os.path.join(tmp, "item.json")
+    with open(pj, "w") as f:
+        json.dump(item, f)
+    out = subprocess.run([sys.executable, sfx.__file__, pj, "-o", tmp], capture_output=True, text=True)
+    assert out.returncode == 0 and "(lead)" in out.stdout, out.stdout + out.stderr
+try:
+    sfx.validate({"layers": [{"wave": "sine", "lead": "yes"}]})
+    raise AssertionError("non-bool lead accepted")
+except ValueError as e:
+    assert "lead" in str(e), e
+print("ok lead layer")
+
+# expect.allow: WARNs that are the design (bright glint, slide whistle, swelling whoosh) pass as OK
+by_design = {
+    "harsh": [{"wave": "sine", "freq": 3200, "env": {"attack": 0.001, "release": 0.05}}],
+    "flat": [{"wave": "sine", "freq": [[0, 700], [0.5, 1400]], "vibrato": {"rate": 6, "depth": 0.3},
+              "env": {"attack": 0.03, "hold": 0.4, "release": 0.08, "curve": 1}}],
+    "lead": [{"wave": "noise", "env": {"attack": 0.35, "release": 0.1},
+              "filters": [{"type": "bandpass", "cutoff": [[0, 400], [0.4, 2000]], "q": 1.5}]}],
+}
+for wid, layers in by_design.items():
+    p = {"layers": layers, "master": {"lufs": -18, "highpass": 100}, "expect": {"allow": [wid]}}
+    sfx.validate(p)
+    px = sfx.render(p)
+    assert [lv for lv, _ in doctor.analyze(px, SR)[1]] == ["WARN"], (wid, doctor.analyze(px, SR)[1])
+    m, issues = doctor.analyze(px, SR, p["expect"])
+    assert issues == [("OK", f"(allowed: {wid})")], issues
+    assert doctor.report("x.wav", m, issues).endswith(f"OK (allowed: {wid})")
+assert "FAIL" in {lv for lv, _ in doctor.analyze(bad, 44100, {"allow": list(doctor.WARNS)})[1]}  # FAILs stay
+try:
+    sfx.validate({"layers": [{"wave": "sine"}], "expect": {"allow": ["hash"]}})
+    raise AssertionError("unknown allow id accepted")
+except ValueError as e:
+    assert "did you mean 'harsh'" in str(e), e
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "glint.wav")
+    sfx.write_wav(w, sfx.render({"layers": by_design["harsh"], "master": {"lufs": -18}}))
+    cli = [sys.executable, doctor.__file__, w, "--allow"]
+    out = subprocess.run(cli + ["harsh,flat"], capture_output=True, text=True)
+    assert out.returncode == 0 and "OK (allowed: harsh)" in out.stdout, out.stdout + out.stderr
+    assert subprocess.run(cli + ["hrsh"], capture_output=True, text=True).returncode == 2
+print("ok expect.allow")
+
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
 tp_sig = [math.sin(math.pi / 2 * i + math.pi / 4) for i in range(2000)]
 assert max(abs(v) for v in tp_sig) < 0.71 and doctor.true_peak(tp_sig) > 0.95

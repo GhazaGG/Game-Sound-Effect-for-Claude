@@ -29,7 +29,7 @@ FILTERS = ("lowpass", "highpass", "bandpass")
 SCHEMA = {
     "patch": {"name", "description", "duration", "layers", "master", "vary", "expect", "render", "key"},
     "layer": {"wave", "freq", "duty", "detune_cents", "env", "filters", "drive", "gain_db", "at", "jitter",
-              "fm", "partials", "vibrato", "file", "start", "length"},
+              "fm", "partials", "vibrato", "file", "start", "length", "lead"},
     "env": {"attack", "hold", "release", "curve"},
     "filter": {"type", "cutoff", "q"},
     "master": {"lufs", "peak_db", "highpass", "reverb", "limit_db"},
@@ -40,7 +40,7 @@ SCHEMA = {
     "fm": {"ratio", "index"},
     "vibrato": {"rate", "depth"},
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
-               "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch"},
+               "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow"},
 }
 
 
@@ -152,6 +152,13 @@ def validate(patch):
     pitch = (patch.get("expect") or {}).get("pitch") if isinstance(patch.get("expect"), dict) else None
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
+    allow = patch["expect"].get("allow", []) if isinstance(patch.get("expect"), dict) else []
+    if not isinstance(allow, list):
+        errors.append(f"expect.allow must be a list of ids: {', '.join(doctor.WARNS)}")
+    for a in allow if isinstance(allow, list) else []:
+        if a not in doctor.WARNS:
+            hint = next(iter(difflib.get_close_matches(str(a), doctor.WARNS, 1)), None)
+            errors.append(f"expect.allow: unknown id {a!r}" + (f", did you mean {hint!r}?" if hint else f" (allowed: {', '.join(doctor.WARNS)})"))
     if "reverb" in patch.get("master", {}):
         check(patch["master"]["reverb"], "reverb", "master.reverb")
     for i, layer in enumerate(patch.get("layers") or []):
@@ -174,6 +181,8 @@ def validate(patch):
             errors.append(f"{where}.freq: {e}")
         if layer.get("wave", "sine") not in WAVES + ("sample",):
             errors.append(f"{where}: wave must be one of {WAVES + ('sample',)}")
+        if not isinstance(layer.get("lead", False), bool):
+            errors.append(f"{where}: lead must be true or false")
         if layer.get("wave") == "sample" and not layer.get("file"):
             errors.append(f"{where}: a sample layer needs 'file' (a path, or a list of paths for variants)")
     if errors:
@@ -384,8 +393,9 @@ def synth(layer, kind, n, pitch, rng):
     return x
 
 
-def render(patch, seed=0, variant=False, index=0):
-    """`index` picks the variant's file when a sample layer lists several (round-robin)."""
+def render(patch, seed=0, variant=False, index=0, lead=False):
+    """`index` picks the variant's file when a sample layer lists several (round-robin).
+    lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
     rng = random.Random(seed)
     vary = patch.get("vary", {}) if variant else {}
     master = patch.get("master", {})
@@ -393,6 +403,8 @@ def render(patch, seed=0, variant=False, index=0):
 
     events = []
     for layer in patch["layers"]:
+        if lead and not layer.get("lead"):
+            continue
         if isinstance(layer.get("file"), list):
             layer = {**layer, "file": layer["file"][index % len(layer["file"])]}
         j = layer.get("jitter", {})
@@ -412,6 +424,8 @@ def render(patch, seed=0, variant=False, index=0):
         for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
             buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
 
+    if lead:
+        return buf
     return finish(buf, master, bool(fixed), -rng.uniform(0, vary.get("gain_db", 0)))
 
 
@@ -606,7 +620,8 @@ def run_patch(path, args, out):
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
             expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
-        metrics, issues = doctor.analyze(x, SR, expect, loop)
+        lead = render(patch, seed, variant, index, lead=True) if any(ly.get("lead") for ly in patch["layers"]) else None
+        metrics, issues = doctor.analyze(x, SR, expect, loop, pitch_x=lead)
         print(doctor.report(wav, metrics, issues))
         if args.png:
             doctor.write_png(x, SR, os.path.join(out, stem + ".png"))
@@ -615,7 +630,7 @@ def run_patch(path, args, out):
         res["failed"] |= any(level == "FAIL" for level, _ in issues)
         res["lufs"].append(metrics.get("lufs"))
         if res["pitch"] is None and metrics.get("pitch"):
-            res["pitch"] = f"{metrics['pitch']} {metrics['pitch_st']:+.1f} st"
+            res["pitch"] = metrics["pitch"] + (f" {metrics['pitch_st']:+.1f} st" if "pitch_st" in metrics else "")
     if args.godot:
         if args.ogg and any(w.endswith(".wav") for w in written):
             print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")

@@ -2,7 +2,7 @@
 """Check a sound without listening to it. Python 3.8+ stdlib only.
 
   python doctor.py sound.wav [more.wav ...] [--png] [--duration A:B] [--centroid A:B] [--lufs A:B]
-                   [--pitch rising|falling|steady] [--loop] [--set]
+                   [--pitch rising|falling|steady] [--loop] [--set] [--allow harsh,flat,...]
 
 Prints peak and true peak, loudness, spectrum balance, attack/decay, hit count, pitch direction
 and OK/WARN/FAIL findings. --loop checks the wrap point (automatic for WAVs with a smpl loop);
@@ -156,8 +156,9 @@ def envelope_stats(x, sr, hop_s=0.005):
     return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
 
 
-def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
-    """YIN pitch track -> [(time s, Hz), ...] over the frames where a pitch is clear. Noise gives few or none."""
+def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
+    """YIN pitch track -> [(time s, Hz), ...] over the frames where a pitch is clear. Noise gives few or none.
+    `bests`, if a list, collects every loud frame's best CMNDF (0 = perfectly periodic, ~1 = noise)."""
     d = max(1, int(sr // 11025))
     if d > 1:  # anti-alias, then decimate to ~11 kHz: fast enough in pure Python, fine up to fmax
         w = 2 * math.pi * min(fmax * 1.3, 0.45 * sr / d) / sr
@@ -172,7 +173,7 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
     if not starts:
         return []
     loud = max(sum(v * v for v in x[st:st + W]) for st in starts)
-    starts = [st for st in starts if sum(v * v for v in x[st:st + W]) > loud * 1e-3]  # within 30 dB of the loudest
+    starts = [st for st in starts if sum(v * v for v in x[st:st + W]) > loud * 1e-2]  # within 20 dB of the loudest
     starts = starts[::max(1, len(starts) // max_frames)]
     track = []
     for st in starts:
@@ -182,26 +183,51 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
         for tau in range(1, W):
             run += diff[tau]
             cmn.append(diff[tau] * tau / run if run else 1.0)
-        tau = next((t for t in range(tmin, W - 1) if cmn[t] < 0.15), None)
-        if tau is None:
-            tau = min(range(tmin, W - 1), key=cmn.__getitem__)
-            if cmn[tau] > 0.3:
-                continue  # no clear period: noise or a chord
+        best = min(cmn[tmin:W - 1])
+        if bests is not None:
+            bests.append(best)
+        if best > 0.3:
+            continue  # no clear period: noise or a chord
+        # A note over a ringing tail (C6 then G6) repeats exactly only at their common sub-multiple (C5),
+        # so take the shortest period nearly as good as the best. One whose double fits clearly better
+        # is a 2nd harmonic (FM bells), not the note: that one must pass YIN's plain threshold.
+        tau = next((t for t in range(tmin, W - 1) if cmn[t] < 0.15 or (
+            cmn[t] < best + 0.3 and min(cmn[2 * t - 1:2 * t + 2] or [1.0]) > cmn[t] - 0.1)), cmn.index(best, tmin))
         while tau + 1 < W - 1 and cmn[tau + 1] < cmn[tau]:
             tau += 1
         a0, b0, c0 = cmn[tau - 1], cmn[tau], cmn[tau + 1]
         den = a0 - 2 * b0 + c0
         exact = tau + (0.5 * (a0 - c0) / den if den else 0.0)
         track.append(((st + W / 2) / s, s / exact))
-    return track
+    return snap_octaves(track)
 
 
-def pitch_shape(track):
-    """Net pitch movement in semitones (median of the last quarter vs the first), or None if untracked."""
+def snap_octaves(track, k=2):
+    """Move frames an octave (or two) off the median of their neighbours back in line with them."""
+    import statistics
+    out = []
+    for i, (t, f) in enumerate(track):
+        near = [g for _, g in track[max(0, i - k):i + k + 1]]
+        mid = statistics.median(near)
+        oct_ = round(math.log2(mid / f))
+        if oct_ and abs(12 * math.log2(mid / f) - 12 * oct_) < 1.5:
+            f *= 2 ** oct_
+        out.append((t, f))
+    return out
+
+
+def pitch_shape(track, bests=()):
+    """Net pitch movement in semitones (median of the last quarter vs the first), or None if untracked.
+    {"pitch_poly": True} for a chord or stacked notes: the loud frames are only half periodic (`bests`
+    from pitch_track), or the track keeps hopping between unrelated pitches."""
     import statistics
     if len(track) < 3:
         return None
     st = [12 * math.log2(f / 440) for _, f in track]
+    spikes = sum((b - a) * (b - c) > 0 and min(abs(b - a), abs(b - c)) > 1.5 for a, b, c in zip(st, st[1:], st[2:]))
+    strays = sum(abs(v - statistics.median(st[max(0, i - 2):i + 3])) > 3 for i, v in enumerate(st))
+    if (bests and statistics.median(bests) > 0.2) or spikes >= 0.15 * (len(st) - 2) or strays >= 0.1 * len(st):
+        return {"pitch_poly": True}
     k = max(1, len(st) // 4)
     a, b = statistics.median(st[:k]), statistics.median(st[-k:])
     return {"pitch_st": b - a, "pitch_from": 440 * 2 ** (a / 12), "pitch_to": 440 * 2 ** (b / 12)}
@@ -269,11 +295,15 @@ def spectrogram(x, cols, size=512):
 
 
 PITCH_SHAPES = ("rising", "falling", "steady")
+# ids for expect.allow / --allow: WARNs that are the design, not a mistake (FAILs can't be allowed)
+WARNS = ("peak", "seam", "clicks", "dc", "lead", "tail", "flat", "air", "harsh", "untracked")
 
 
-def analyze(x, sr, expect=None, loop=False):
+def analyze(x, sr, expect=None, loop=False, pitch_x=None):
     """Metrics + (level, message) findings. `expect` holds [lo, hi] ranges for numeric metrics,
-    plus "pitch": rising | falling | steady. `loop` checks the wrap point instead of the end fades."""
+    plus "pitch": rising | falling | steady, and "allow": WARN ids (WARNS) to let through.
+    `loop` checks the wrap point instead of the end fades.
+    `pitch_x`: track pitch on this signal instead (the patch's "lead" layers rendered alone)."""
     m, issues = {}, []
     n = len(x)
     peak = max((abs(v) for v in x), default=0.0)
@@ -289,7 +319,9 @@ def analyze(x, sr, expect=None, loop=False):
     m["lufs"] = loudness(x, sr, y)
     m["mmax"] = momentary_max(y, sr)
     m.update(envelope_stats(x, sr))
-    m.update(pitch_shape(pitch_track(x, sr)) or {})
+    bests = []
+    m.update(pitch_shape(pitch_track(x if pitch_x is None else pitch_x, sr, bests=bests), bests) or {})
+    m["pitch_lead"] = pitch_x is not None
     if loop:
         m["seam"] = loop_seam(x)
     m["lead_ms"] = 1000 * next(i for i, v in enumerate(x) if abs(v) > peak * 0.01) / sr
@@ -311,42 +343,54 @@ def analyze(x, sr, expect=None, loop=False):
     m["centroid"] = sum(p * f for p, f in zip(power, hz)) / total
     m["low"], m["harsh"], m["air"] = band(0, 80), band(2000, 5000), band(16000, sr)
 
+    expect = expect or {}
+    allowed = {}
+
+    def warn(key, msg):
+        if key in expect.get("allow", ()):
+            allowed[key] = True
+        else:
+            issues.append(("WARN", msg))
+
     if clipped:
         issues.append(("FAIL", f"{clipped} clipped run(s): lower gain"))
     if m["peak_db"] > -0.9:
-        issues.append(("WARN", "peak above -1 dBFS ceiling"))
+        warn("peak", "peak above -1 dBFS ceiling")
     elif m["true_peak_db"] > -0.9:
-        issues.append(("WARN", f"true peak {m['true_peak_db']:.1f} dBTP: inter-sample overs, will clip after OGG/MP3 encoding"))
+        warn("peak", f"true peak {m['true_peak_db']:.1f} dBTP: inter-sample overs, will clip after OGG/MP3 encoding")
     if loop:
         if m["seam"] > 2:
-            issues.append(("WARN", f"loop seam jumps {m['seam']:.1f}x the largest normal step: audible click on every repeat"))
+            warn("seam", f"loop seam jumps {m['seam']:.1f}x the largest normal step: audible click on every repeat")
     elif abs(x[0]) > 0.02 or abs(x[-1]) > 0.02:
-        issues.append(("WARN", "starts/ends off zero: click risk, add attack/release fade"))
+        warn("clicks", "starts/ends off zero: click risk, add attack/release fade")
     if abs(m["dc"]) > 0.01:
-        issues.append(("WARN", "DC offset: high-pass at 20-40 Hz"))
-    expect = expect or {}
+        warn("dc", "DC offset: high-pass at 20-40 Hz")
     if m["lead_ms"] > 10 and "lead_ms" not in expect and not loop:
-        issues.append(("WARN", f"{m['lead_ms']:.0f} ms leading silence: trim, it reads as input lag"))
+        warn("lead", f"{m['lead_ms']:.0f} ms leading silence: trim, it reads as input lag")
     if m["tail_ms"] > 100 and "tail_ms" not in expect and not loop:
-        issues.append(("WARN", f"{m['tail_ms']:.0f} ms silent tail: trim"))
+        warn("tail", f"{m['tail_ms']:.0f} ms silent tail: trim")
     if m["crest_db"] < 6:
-        issues.append(("WARN", "crest < 6 dB: flat/droning, needs an envelope with a transient"))
+        warn("flat", "crest < 6 dB: flat/droning, needs an envelope with a transient")
     if m["air"] > 0.05:
-        issues.append(("WARN", f"{m['air']:.0%} energy above 16 kHz: aliasing or hiss, low-pass 8-12 kHz"))
+        warn("air", f"{m['air']:.0%} energy above 16 kHz: aliasing or hiss, low-pass 8-12 kHz")
     if m["harsh"] > 0.5:
-        issues.append(("WARN", f"{m['harsh']:.0%} energy in 2-5 kHz: harsh, ear-fatiguing"))
-    m["pitch"] = shape(m.get("pitch_st"))
+        warn("harsh", f"{m['harsh']:.0%} energy in 2-5 kHz: harsh, ear-fatiguing")
+    m["pitch"] = "polyphonic" if m.pop("pitch_poly", False) else shape(m.get("pitch_st"))
     for key, want in expect.items():
         if key == "pitch":
-            if m["pitch"] is None:
-                issues.append(("WARN", f"expected pitch {want}, but no clear pitch to track (noise or too short)"))
+            if m["pitch"] == "polyphonic":
+                issues.append(("INFO", 'pitch polyphonic: expect.pitch not checked; mark the melody layer "lead"'))
+            elif m["pitch"] is None:
+                warn("untracked", f"expected pitch {want}, but no clear pitch to track (noise or too short)")
             elif m["pitch"] != want:
                 issues.append(("FAIL", f"pitch is {m['pitch']} ({m['pitch_st']:+.1f} st), expected {want}"))
         elif key in m:
             lo, hi = want
             if not lo <= m[key] <= hi:
                 issues.append(("FAIL", f"{key} {m[key]:.3g} outside expected {lo}..{hi}"))
-    return m, issues or [("OK", "no problems found")]
+    if not any(lv in ("WARN", "FAIL") for lv, _ in issues):
+        issues.append(("OK", f"(allowed: {', '.join(allowed)})" if allowed else "no problems found"))
+    return m, issues
 
 
 def shape(st):
@@ -359,8 +403,9 @@ def shape(st):
 def report(path, m, issues):
     if "peak_db" not in m:
         return f"{path}\n  " + "\n  ".join(f"{lv} {msg}" for lv, msg in issues)
-    pitch = (f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
-             if m.get("pitch") else "pitch untracked (noise or too short)")
+    pitch = ("pitch polyphonic (a chord or stacked notes)" if m.get("pitch") == "polyphonic" else
+             f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
+             if m.get("pitch") else "pitch untracked (noise or too short)") + (" (lead)" if m.get("pitch_lead") else "")
     lines = [
         f"{os.path.basename(path)}  {m['duration']:.3f}s",
         f"  peak {m['peak_db']:.1f} dBFS (true {m['true_peak_db']:.1f}) | {m['lufs']:.1f} LUFS (max momentary {m['mmax']:.1f})"
@@ -437,10 +482,15 @@ def main():
     ap.add_argument("--pitch", choices=PITCH_SHAPES, help="FAIL unless the pitch moves this way")
     ap.add_argument("--loop", action="store_true", help="check the wrap point (automatic for WAVs with a smpl loop)")
     ap.add_argument("--set", action="store_true", help="also compare loudness across the files (variants, one family)")
+    ap.add_argument("--allow", metavar="ID,ID", help=f"let these WARNs through: {', '.join(WARNS)}")
     args = ap.parse_args()
     expect = {k: [float(v) for v in getattr(args, k).split(":")] for k in ("duration", "centroid", "lufs") if getattr(args, k)}
     if args.pitch:
         expect["pitch"] = args.pitch
+    if args.allow:
+        expect["allow"] = args.allow.split(",")
+        if set(expect["allow"]) - set(WARNS):
+            ap.error(f"--allow: unknown id(s) {', '.join(sorted(set(expect['allow']) - set(WARNS)))}, use {', '.join(WARNS)}")
 
     failed, results = False, []
     for path in args.files:
