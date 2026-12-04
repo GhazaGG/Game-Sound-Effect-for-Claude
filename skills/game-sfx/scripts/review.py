@@ -101,8 +101,14 @@ def audio_uri(path, ogg):
     return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
-def measure(path, png):
-    """Doctor one-liner (LUFS, pitch, length) and an optional spectrogram data URI."""
+def measure(path, png, cache=None):
+    """Doctor one-liner (LUFS, pitch, length) and an optional spectrogram data URI.
+    `cache` {path: [mtime_ns, size, line]} skips files measured before (kept rounds never change)."""
+    st = os.stat(path)
+    key = os.path.normcase(os.path.abspath(path))
+    hit = (cache or {}).get(key)
+    if hit and hit[:2] == [st.st_mtime_ns, st.st_size] and not png:
+        return hit[2], None
     x, sr, _ = doctor.read_wav(path)
     m, _ = doctor.analyze(x, sr)
     if "lufs" not in m:
@@ -122,6 +128,8 @@ def measure(path, png):
                 img = "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
         finally:
             os.remove(tmp)
+    if cache is not None:
+        cache[key] = [st.st_mtime_ns, st.st_size, line]
     return line, img
 
 
@@ -157,14 +165,14 @@ def e(text):
     return html.escape(str(text), quote=True)
 
 
-def sound_card(sound, ogg, png):
+def sound_card(sound, ogg, png, cache=None):
     """One card: players per variant and round, the doctor line, and the verdict controls."""
     name = sound["name"]
     cells = []
     for i, rnd in enumerate(sound["rounds"]):
         players = []
         for path in rnd["files"]:
-            line, img = measure(path, png)
+            line, img = measure(path, png and i == 0, cache)  # spectrograms for the current round only
             stem = os.path.splitext(os.path.basename(path))[0]
             label = "" if len(rnd["files"]) == 1 else stem[len(name):].lstrip("_") or stem
             players.append(
@@ -366,8 +374,8 @@ JS = r"""
 """
 
 
-def page(sounds, title, label, ogg, png):
-    cards = "\n".join(sound_card(s, ogg, png) for s in sounds)
+def page(sounds, title, label, ogg, png, cache=None):
+    cards = "\n".join(sound_card(s, ogg, png, cache) for s in sounds)
     ab = " ab" if any(len(s["rounds"]) > 1 for s in sounds) else ""  # rounds side by side need wider cards
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -385,11 +393,23 @@ def page(sounds, title, label, ogg, png):
 """
 
 
-def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False):
-    """Write the page; returns its size in bytes."""
+def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False, root=None):
+    """Write the page; returns its size in bytes. With `root` (a rounds folder), doctor lines are cached
+    in root/measure.json, so a rebuild only measures new or changed files."""
     files = [f for s in sounds for r in s["rounds"] for f in r["files"]]
     ogg = choose_ogg(files, force_ogg, force_wav)
-    text = page(sounds, title, label, ogg, png)
+    cache_path = root and os.path.join(root, "measure.json")
+    cache = {}
+    if cache_path and os.path.exists(cache_path):
+        try:
+            with open(cache_path, encoding="utf-8") as f:
+                cache = json.load(f)
+        except ValueError:
+            cache = {}
+    text = page(sounds, title, label, ogg, png, cache if root else None)
+    if cache_path:
+        with open(cache_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(cache, f, ensure_ascii=False)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -536,7 +556,7 @@ def main():
     else:
         sounds, label = [{"name": n, "desc": desc.get(n, ""), "rounds": [{"label": None, "files": fs}]}
                          for n, fs in group(expand(args.files)).items()], None
-    build(sounds, args.title, label, args.out or os.path.join(root or "", "review.html"), args.ogg, args.wav, args.png)
+    build(sounds, args.title, label, args.out or os.path.join(root or "", "review.html"), args.ogg, args.wav, args.png, root)
 
 
 if __name__ == "__main__":

@@ -612,3 +612,21 @@ with tempfile.TemporaryDirectory() as tmp:
     text = open(page, encoding="utf-8").read()
     assert f'data-h="{review.audio_hash([a])}"' in text and "location.pathname" in text
 print("ok review state per sound")
+
+# rebuilding from rounds measures each file once: doctor lines are cached in <dir>/measure.json by path, mtime and size
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "coin.wav")
+    sfx.write_wav(src, blip)
+    root = os.path.join(tmp, "rounds")
+    review.snapshot(review.expand([src]), root)
+    calls = []
+    real = review.doctor.analyze
+    review.doctor.analyze = lambda *a, **k: calls.append(1) or real(*a, **k)
+    try:
+        for _ in range(2):
+            sounds, label = review.round_sounds(root, {})
+            review.build(sounds, "t", label, os.path.join(tmp, "p.html"), root=root)
+    finally:
+        review.doctor.analyze = real
+    assert len(calls) == 1 and os.path.exists(os.path.join(root, "measure.json")), calls
+print("ok review measure cache")
