@@ -208,17 +208,14 @@ def octave(r, tol):
     return o != 0 and abs(12 * (math.log2(r) - o)) < tol
 
 
-def snap_octaves(track, k=2):
-    """Move frames an octave (or two) off the median of their neighbours back in line with them."""
-    import statistics
-    out = []
-    for i, (t, f) in enumerate(track):
-        near = [g for _, g in track[max(0, i - k):i + k + 1]]
-        mid = statistics.median(near)
-        oct_ = round(math.log2(mid / f))
-        if oct_ and abs(12 * math.log2(mid / f) - 12 * oct_) < 1.5:
-            f *= 2 ** oct_
-        out.append((t, f))
+def snap_octaves(track):
+    """Move a lone frame an octave (or two) off both neighbours, which agree with each other, back in line.
+    The first and last frames are never moved: one side can't tell a slip from a real octave leap."""
+    out = list(track)
+    for i in range(1, len(track) - 1):
+        a, f, b = track[i - 1][1], track[i][1], track[i + 1][1]
+        if abs(12 * math.log2(a / b)) < 2 and octave(a / f, 1.5):
+            out[i] = (track[i][0], f * 2 ** round(math.log2(a / f)))
     return out
 
 

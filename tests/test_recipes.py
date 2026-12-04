@@ -83,6 +83,11 @@ m = doctor.analyze(sfx.render(bell), SR)[0]
 assert m["pitch"] == "rising" and 6 < m["pitch_st"] < 8, m
 snapped = [f for _, f in doctor.snap_octaves([(i, f) for i, f in enumerate([440, 440, 220, 440, 880, 440, 440])])]
 assert snapped == [440] * 7, snapped
+snapped = [f for _, f in doctor.snap_octaves([(i, f) for i, f in enumerate([440] * 12 + [880])])]
+assert snapped[-1] == 880, snapped  # a real leap on the last frame stays
+ding = {"layers": [{"wave": "square", "freq": [[0, 440], [0.04, 440], [0.04, 880]],  # "ding-DING", 80 ms
+                    "env": {"attack": 0.002, "hold": 0.056, "release": 0.024}}], "master": {"lufs": -18}}
+assert doctor.analyze(sfx.render(ding), SR, {"pitch": "rising"})[0]["pitch"] == "rising"
 print("ok pitch octave errors")
 
 # three voices falling together: no direction to read, so say polyphonic and don't judge expect.pitch
@@ -98,9 +103,7 @@ glide = {**chord, "layers": [{**ly, "freq": [[0, f], [0.3, f * 0.891]], "detune_
                              for ly, f in zip(chord["layers"], (294, 294 * 4 / 3, 294 * 3 / 2))]}
 assert doctor.analyze(sfx.render(glide), SR)[0]["pitch"] == "polyphonic"  # read "rising +17.6 st" before
 # ...but a clean note step is one voice: a wrong-direction step must still FAIL
-leap = {"layers": [{"wave": "square", "freq": [[0, 440], [0.04, 440], [0.04, 880]],
-                    "env": {"attack": 0.002, "hold": 0.056, "release": 0.024}}], "master": {"lufs": -18}}
-m, issues = doctor.analyze(sfx.render(leap), SR, {"pitch": "falling"})
+m, issues = doctor.analyze(sfx.render(ding), SR, {"pitch": "falling"})
 assert m["pitch"] != "polyphonic" and any(lv == "FAIL" for lv, _ in issues), (m["pitch"], issues)
 print("ok pitch polyphonic")
 
