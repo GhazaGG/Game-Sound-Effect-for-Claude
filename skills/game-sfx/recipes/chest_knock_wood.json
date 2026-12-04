@@ -1,0 +1,28 @@
+{
+  "name": "chest_knock_wood",
+  "description": "Knuckle knock on a hollow wooden chest: wood-plate modes struck with a soft knuckle, a low air-cavity boom inside the box, a dry skin tick. Short, no room.",
+  "layers": [
+    {
+      "modes": "wood_plate",
+      "freq": 300,
+      "strike": {"hardness": 0.6, "position": 0.3},
+      "lead": true
+    },
+    {
+      "modes": [[1, 0, 0.12], [1.9, -10, 0.06]],
+      "freq": 130,
+      "strike": {"hardness": 0.2},
+      "gain_db": -6
+    },
+    {
+      "wave": "noise",
+      "env": {"attack": 0.0005, "hold": 0.001, "release": 0.008, "curve": 3},
+      "filters": [{"type": "bandpass", "cutoff": 2500, "q": 0.8}],
+      "gain_db": -20
+    }
+  ],
+  "master": {"lufs": -16, "peak_db": -1, "highpass": 60},
+  "vary": {"pitch": 1.5, "gain_db": 2},
+  "render": {"variants": 4},
+  "expect": {"duration": [0.1, 0.4], "centroid": [180, 1200], "hits": [1, 1]}
+}
