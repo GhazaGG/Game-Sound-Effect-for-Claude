@@ -204,7 +204,9 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
                              if cmn[t] < best + 0.3 and cmn[t] <= cmn[t - 1] and cmn[t] < cmn[t + 1])
                  if g > f * 1.06 and not octave(g / f, 0.5)), default=f)
         r = track[-1][1] / f if track else 1
-        if r > 2.5 and abs(12 * math.log2(r / round(r))) < 0.5 and not octave(r, 0.5):
+        p = int(s / track[-1][1]) if track else 0  # the last note's period, in samples
+        if r > 2.5 and abs(12 * math.log2(r / round(r))) < 0.5 and not octave(r, 0.5) \
+                and min(cmn[max(tmin, p - 1):p + 2] or [9]) < 0.8:  # ...and that period still fits this frame
             f = track[-1][1]  # 3, 5, 6... times below the last note: its tail mixed with another, still that note
         track.append(((st + W / 2) / s, f))
     return snap_octaves(track)
@@ -424,7 +426,7 @@ def report(path, m, issues):
         f"{os.path.basename(path)}  {m['duration']:.3f}s",
         f"  peak {m['peak_db']:.1f} dBFS (true {m['true_peak_db']:.1f}) | {m['lufs']:.1f} LUFS (max momentary {m['mmax']:.1f})"
         f" | crest {m['crest_db']:.1f} dB | centroid {m['centroid']:.0f} Hz",
-        f"  energy <80Hz {m['low']:.0%} | 2-5kHz {m['harsh']:.0%} | >16kHz {m['air']:.1%} | lead {m['lead_ms']:.0f} ms",
+        f"  energy <80Hz {m['low']:.0%} | 2-5kHz {m['harsh']:.0%} | >16kHz {m['air']:.1%} | silence {m['lead_ms']:.0f} ms",
         f"  attack {m['attack_ms']:.0f} ms | decay {m['decay_ms']:.0f} ms | hits {m['hits']} | {pitch}"
         + (f" | loop seam {m['seam']:.1f}" if "seam" in m else ""),
     ]
@@ -502,7 +504,7 @@ def main():
     if args.pitch:
         expect["pitch"] = args.pitch
     if args.allow:
-        expect["allow"] = [a.strip() for a in args.allow.split(",")]
+        expect["allow"] = [a.strip() for a in args.allow.split(",") if a.strip()]
         if set(expect["allow"]) - set(WARNS):
             ap.error(f"--allow: unknown id(s) {', '.join(sorted(set(expect['allow']) - set(WARNS)))}, use {', '.join(WARNS)}")
 

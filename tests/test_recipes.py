@@ -118,6 +118,9 @@ for w in ("square", "sine"):  # an octave leap down, and a plain two-note step, 
     for a, b, want in ((880, 440, "falling"), (523, 659, "rising")):
         step = {"layers": [{"wave": w, "freq": [[0, a], [0.06, a], [0.06, b]], "env": {"attack": 0.002, "hold": 0.084, "release": 0.036}}]}
         assert doctor.analyze(sfx.render(step), SR)[0]["pitch"] == want, (w, a, b)
+# a clean drop of an octave + fifth (3:1) is a new note, not the old note's tail: read steady before the gate
+drop = {"layers": [{"wave": "square", "freq": [[0, 1047], [0.1, 1047], [0.1, 349]], "env": {"attack": 0.002, "hold": 0.2, "release": 0.05}}]}
+assert doctor.analyze(sfx.render(drop), SR, {"pitch": "falling"})[0]["pitch"] == "falling"
 print("ok pitch polyphonic")
 
 import json  # noqa: E402
