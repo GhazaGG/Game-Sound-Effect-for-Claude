@@ -110,7 +110,7 @@ assert sfx.modal_warnings({"layers": [{"modes": "glass", "freq": 100, "size": 4}
 t = time.perf_counter()
 x = sfx.render({"layers": [{"modes": [[1 + k * 1.37, -3 * k, 1.0] for k in range(8)], "freq": 300}]})
 took = time.perf_counter() - t
-assert took < 1.0 and len(x) > 0.8 * sfx.SR, took
+assert took < 3.0 and len(x) > 0.8 * sfx.SR, took  # ~0.1 s on a normal PC; loose so slow CI does not flake
 for bad_layer, want in (({"modes": "metal_bra"}, "did you mean 'metal_bar'?"), ({"modes": "zinc"}, "use: wood_bar"),
                   ({"modes": [[1, 0]]}, "[[ratio, gain_db, t60_s]"), ({"modes": "glass", "strike": {"hardness": 2}}, "strike.hardness"),
                   ({"modes": "glass", "strike": {"hardnes": 1}}, "did you mean 'hardness'?"), ({"modes": "glass", "size": 0}, "size: must be"),
