@@ -560,7 +560,7 @@ def ref_compare(x, sr, m, ref):
     o = _octs(d_a, d_b, 50)
     pen += min(4.0, abs(o))
     if abs(d_a - d_b) >= 80 and abs(o) >= math.log2(1.4):
-        cands.append((3 * abs(o), f"{abs(d_a - d_b) / 1000:.2f} s {'longer' if d_a > d_b else 'shorter'}"))
+        cands.append((3 * abs(o), f"{abs(d_a - d_b) / 1000:.2f} s {'longer' if d_a > d_b else 'shorter'} overall"))
     if m["hits"] != rm["hits"]:
         n = m["hits"]
         pen += min(4.0, abs(n - rm["hits"]))
