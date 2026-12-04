@@ -40,6 +40,7 @@ Same request, "a coin pickup sound". The doctor report and spectrogram are what 
 - **Doctor.** Measures peak and true peak, LUFS, crest, brightness and harsh/aliasing energy, then draws a **spectrogram PNG**. Claude reads that picture to check its own work. It also checks **intent**: which way the pitch moves (a jump must rise, a hit must fall), attack and decay, how many hits it holds, whether a loop clicks at its seam, and whether a set of variants is evenly loud. It reads WAV (including float), OGG and MP3.
 - **Preview.** Lays sounds out the way the game plays them (gallop, walk, sequence), old vs new, so **your ears** make the final call.
 - **Typo-proof patches.** An unknown key fails with "did you mean 'filters'?" instead of silently producing a wrong sound.
+- **Whole packs in one command.** `sfx.py "sfx/patches/**/*.json" -o assets/sfx --mirror-dirs` renders every sound with its own variant count and prints one summary line per sound. Notes can be written as `"C6"`, and a patch `"key"` warns about notes outside the scale, so a pack stays in one key.
 
 The synth is **pure Python stdlib**: no pip install, no API key, works offline. For realistic foley (hooves, footsteps, water) the **sample pipeline** finds CC0 recordings on Freesound, cuts out the cleanest hits and makes them game-ready (needs a free Freesound key + ffmpeg). Output is game-ready WAV for Godot, Unity, Unreal, Phaser and anything else.
 
@@ -156,6 +157,8 @@ request → synth or samples?
 - [x] Intent checks: pitch direction, true peak, loop seams, set loudness; loop points in the WAV
 - [ ] More recipes approved by ear (explosion, laser, magic, footsteps per surface)
 - [x] OGG export, Godot `AudioStreamRandomizer` files, Unity and Howler playback snippets, console/mobile loudness targets
+- [x] Production workflow: batch render, note names and keys, `lead` layers for pitch checks on stacked sounds, `expect.allow` for intentional WARNs
+- [ ] Built-in review page to collect ear verdicts and compare rounds A/B
 - [ ] Optional AI backends for realistic sounds (ElevenLabs SFX v3, Stable Audio 3)
 - [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable, side by side with a naive beep
 
