@@ -380,6 +380,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o", "weapons", "guns", "hit.wav")), r
 print("ok mirror base")
 
+# --only: unrelated broken patches are ignored, spaces are stripped, names that matched nothing are reported
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "coin_retro.json"), tmp)
+    with open(os.path.join(tmp, "bad.json"), "w") as f:
+        f.write("{not json")
+    glob_arg = os.path.join(tmp, "*.json")
+    r = run_sfx(glob_arg, "-o", os.path.join(tmp, "o"), "--only", "coin_retro")
+    assert r.returncode == 0 and r.stderr == "", r
+    r = run_sfx(glob_arg, "-o", os.path.join(tmp, "o"), "--only", "coin_retro, nope")
+    assert r.returncode == 1 and "no patch named 'nope'" in r.stderr and "coin_retro.wav" in r.stdout, r
+print("ok --only")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)

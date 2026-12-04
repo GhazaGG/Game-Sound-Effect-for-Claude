@@ -619,8 +619,27 @@ def expand(patterns):
     return out
 
 
+def only_match(path, only):
+    """The --only entry this patch answers to (file stem, else its "name"), or None. Reads only the name, so an
+    unrelated broken patch is not a problem."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if stem in only:
+        return stem
+    try:
+        with open(path, encoding="utf-8") as f:
+            name = json.load(f).get("name")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return name if name in only else None
+
+
 def run_patch(path, args, out):
     """Load, render and report one patch. Returns {name, variants, lufs, pitch, counts, failed} or None if it did not load."""
+    if args.only:
+        hit = only_match(path, args.only)
+        if not hit:
+            return {"skip": True}
+        args.only_hit.add(hit)
     try:
         patch = load_patch(path)
         if args.target:
@@ -629,8 +648,6 @@ def run_patch(path, args, out):
         print(f"{path}: {e}", file=sys.stderr)
         return None
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
-    if args.only and name not in args.only and os.path.splitext(os.path.basename(path))[0] not in args.only:
-        return {"skip": True}
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
     key_warn = key_warnings(patch)
     for w in key_warn:
@@ -713,7 +730,7 @@ def main():
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
     ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
     ap.add_argument("--mirror-dirs", action="store_true", help="keep each patch's sub-folder (relative to the inputs' common folder) under -o")
-    ap.add_argument("--only", type=lambda s: s.split(","), help="render only these patch names (comma list)")
+    ap.add_argument("--only", type=lambda s: [n.strip() for n in s.split(",") if n.strip()], help="render only these patch names (comma list)")
     args = ap.parse_args()
 
     bases = expand(args.patch)
@@ -731,6 +748,7 @@ def main():
             outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base or lit_base)))
     args.batch = len(paths) > 1
     args.written_by = {}
+    args.only_hit = set()
     if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders
         problems = []
         for out in dict.fromkeys(outs.values()):
@@ -753,8 +771,9 @@ def main():
         elif not r.get("skip"):
             results.append(r)
             bad |= r["failed"]
-    if not results and not bad:
-        sys.exit("--only matched no patch")
+    for miss in sorted(set(args.only or ()) - args.only_hit):
+        print(f"--only: no patch named {miss!r}", file=sys.stderr)
+        bad = True
     if len(results) + bad > 1 and results:
         print(summary(results))
     sys.exit(1 if bad else 0)
