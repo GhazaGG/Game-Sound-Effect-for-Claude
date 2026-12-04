@@ -575,10 +575,16 @@ def retarget(patch, target):
 
 
 def expand(patterns):
-    """Paths and globs (incl. **) -> sorted unique file list; Windows shells do not expand globs."""
-    out, seen = [], set()
+    """Paths and globs (incl. **) -> {file: mirror base or None}; Windows shells do not expand globs.
+    A glob's base is its non-wildcard folder (p/**/coin*.json -> p), so --mirror-dirs does not depend on what matched."""
+    out, seen = {}, set()
     for pat in patterns:
-        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) and not os.path.exists(pat) else [pat]  # boss[1].json is a file name
+        is_glob = glob.has_magic(pat) and not os.path.exists(pat)  # boss[1].json is a file name
+        hits = sorted(glob.glob(pat, recursive=True)) if is_glob else [pat]
+        base = pat
+        while is_glob and glob.has_magic(base):
+            base = os.path.dirname(base)
+        base = os.path.abspath(base) if is_glob else None
         if any(map(os.path.isdir, hits)) and not any(map(os.path.isfile, hits)):
             sys.exit(f"{pat!r} is a folder, pass a glob like {pat.rstrip('/' + os.sep)}/**/*.json")
         if not hits:
@@ -589,7 +595,7 @@ def expand(patterns):
             key = os.path.normcase(os.path.abspath(h))  # overlapping globs must not render a patch twice
             if key not in seen:
                 seen.add(key)
-                out.append(h)
+                out[h] = base
     return out
 
 
@@ -690,18 +696,19 @@ def main():
     ap.add_argument("--only", type=lambda s: s.split(","), help="render only these patch names (comma list)")
     args = ap.parse_args()
 
-    paths = expand(args.patch)
-    base = None
-    if args.mirror_dirs:
+    bases = expand(args.patch)
+    paths = list(bases)
+    if args.mirror_dirs:  # plain file paths share their common folder; globs use their own fixed prefix
+        lits = [os.path.dirname(os.path.abspath(p)) for p, b in bases.items() if b is None]
         try:
-            base = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths])
+            lit_base = os.path.commonpath(lits) if lits else None
         except ValueError:
             sys.exit("--mirror-dirs: the patches are on different drives, so there is no common folder to mirror")
     outs = {}
-    for path in paths:
+    for path, base in bases.items():
         outs[path] = args.out
         if args.mirror_dirs:
-            outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
+            outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base or lit_base)))
     args.batch = len(paths) > 1
     args.written_by = {}
     if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders

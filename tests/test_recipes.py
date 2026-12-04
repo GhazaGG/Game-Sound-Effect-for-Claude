@@ -364,6 +364,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "no patch matches" in run_sfx(os.path.join(tmp, "z*.json")).stderr
 print("ok folder args")
 
+# --mirror-dirs base is the glob's fixed prefix, whatever happens to match
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "p", "weapons", "guns"))
+    shutil.copy(os.path.join(RDIR, "hit.json"), os.path.join(tmp, "p", "weapons", "guns"))
+    r = run_sfx(os.path.join(tmp, "p", "**", "hit*.json"), "-o", os.path.join(tmp, "o"), "--mirror-dirs")
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o", "weapons", "guns", "hit.wav")), r
+print("ok mirror base")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
