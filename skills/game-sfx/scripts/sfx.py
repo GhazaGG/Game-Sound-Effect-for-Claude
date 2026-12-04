@@ -704,7 +704,9 @@ def run_patch(path, args, out):
     ref = None
     if (patch.get("expect") or {}).get("ref"):
         try:  # the ref is read locally, relative to the patch file
-            ref = doctor.ref_load(os.path.join(os.path.dirname(os.path.abspath(path)), patch["expect"]["ref"]))
+            rpath = os.path.normcase(os.path.join(os.path.dirname(os.path.abspath(path)), patch["expect"]["ref"]))
+            cache = args.__dict__.setdefault("ref_cache", {})  # one decode + analysis per batch for a shared ref
+            ref = cache.get(rpath) or cache.setdefault(rpath, doctor.ref_load(rpath))
         except SystemExit as e:
             print(f"{path}: expect.ref: {e}", file=sys.stderr)
             return None
