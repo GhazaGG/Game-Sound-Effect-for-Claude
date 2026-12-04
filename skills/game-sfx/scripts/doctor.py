@@ -172,7 +172,7 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
     if not starts:
         return []
     loud = max(sum(v * v for v in x[st:st + W]) for st in starts)
-    starts = [st for st in starts if sum(v * v for v in x[st:st + W]) > loud * 1e-3]  # within 30 dB of the loudest
+    starts = [st for st in starts if sum(v * v for v in x[st:st + W]) > loud * 1e-2]  # within 20 dB of the loudest
     starts = starts[::max(1, len(starts) // max_frames)]
     track = []
     for st in starts:
@@ -182,18 +182,35 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60):
         for tau in range(1, W):
             run += diff[tau]
             cmn.append(diff[tau] * tau / run if run else 1.0)
-        tau = next((t for t in range(tmin, W - 1) if cmn[t] < 0.15), None)
-        if tau is None:
-            tau = min(range(tmin, W - 1), key=cmn.__getitem__)
-            if cmn[tau] > 0.3:
-                continue  # no clear period: noise or a chord
+        best = min(cmn[tmin:W - 1])
+        if best > 0.3:
+            continue  # no clear period: noise or a chord
+        # A note over a ringing tail (C6 then G6) repeats exactly only at their common sub-multiple (C5),
+        # so take the shortest period nearly as good as the best. One whose double fits clearly better
+        # is a 2nd harmonic (FM bells), not the note: that one must pass YIN's plain threshold.
+        tau = next((t for t in range(tmin, W - 1) if cmn[t] < 0.15 or (
+            cmn[t] < best + 0.3 and min(cmn[2 * t - 1:2 * t + 2] or [1.0]) > cmn[t] - 0.1)), cmn.index(best, tmin))
         while tau + 1 < W - 1 and cmn[tau + 1] < cmn[tau]:
             tau += 1
         a0, b0, c0 = cmn[tau - 1], cmn[tau], cmn[tau + 1]
         den = a0 - 2 * b0 + c0
         exact = tau + (0.5 * (a0 - c0) / den if den else 0.0)
         track.append(((st + W / 2) / s, s / exact))
-    return track
+    return snap_octaves(track)
+
+
+def snap_octaves(track, k=2):
+    """Move frames an octave (or two) off the median of their neighbours back in line with them."""
+    import statistics
+    out = []
+    for i, (t, f) in enumerate(track):
+        near = [g for _, g in track[max(0, i - k):i + k + 1]]
+        mid = statistics.median(near)
+        oct_ = round(math.log2(mid / f))
+        if oct_ and abs(12 * math.log2(mid / f) - 12 * oct_) < 1.5:
+            f *= 2 ** oct_
+        out.append((t, f))
+    return out
 
 
 def pitch_shape(track):

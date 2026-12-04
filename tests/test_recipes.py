@@ -75,6 +75,16 @@ m, issues = doctor.analyze(sweep(900, 200), SR, {"pitch": "rising"})
 assert any(lv == "FAIL" and "pitch" in msg for lv, msg in issues), issues
 print("ok pitch direction")
 
+# FM bell C6 -> G6 in a room: the ringing C6 under G6 repeats only at C5; read it as rising, not -12 st
+bell = {"layers": [{"wave": "sine", "freq": [[0, 1047], [0.08, 1047], [0.08, 1568]], "fm": {"ratio": 2, "index": [[0, 1.2], [0.3, 0.15]]},
+                    "env": {"attack": 0.002, "hold": 0.12, "release": 0.18}}],
+        "master": {"lufs": -20, "highpass": 300, "reverb": {"mix": 0.25, "decay": 0.8}}}
+m = doctor.analyze(sfx.render(bell), SR)[0]
+assert m["pitch"] == "rising" and 6 < m["pitch_st"] < 8, m
+snapped = [f for _, f in doctor.snap_octaves([(i, f) for i, f in enumerate([440, 440, 220, 440, 880, 440, 440])])]
+assert snapped == [440] * 7, snapped
+print("ok pitch octave errors")
+
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
 tp_sig = [math.sin(math.pi / 2 * i + math.pi / 4) for i in range(2000)]
 assert max(abs(v) for v in tp_sig) < 0.71 and doctor.true_peak(tp_sig) > 0.95
