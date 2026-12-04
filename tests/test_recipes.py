@@ -83,6 +83,8 @@ assert x == sfx.render(p) and sfx.render(p, 1, True) != sfx.render(p, 2, True) a
 assert doctor.analyze(x, sfx.SR)[0]["hits"] == 2 and any(sfx.render(p, lead=True))
 assert [b[0] for b in sfx.mode_bank({**own, "size": 2}, 1)] == [220.0, 220.0 * 2.7]
 assert sfx.mode_bank({**own, "damping": 2}, 1)[0][2] == 0.2
+for capped in ({"modes": "metal_bar", "freq": 200, "damping": 0.25}, {"modes": [[1, 0, 15]], "freq": 200}):  # cap after damping
+    assert max(b[2] for b in sfx.mode_bank(capped, 1)) == sfx.MAX_T60, capped
 assert sfx.key_warnings({"key": "C major", "layers": [{"modes": "glass", "freq": 440 * 2 ** (1 / 12), "size": 2 ** (1 / 12)}]}) == []
 t = time.perf_counter()
 x = sfx.render({"layers": [{"modes": [[1 + k * 1.37, -3 * k, 1.0] for k in range(8)], "freq": 300}]})

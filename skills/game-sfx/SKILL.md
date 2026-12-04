@@ -113,8 +113,8 @@ You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch play
 
 | `modes` | Sounds like | Rings (T60 of a 600 Hz fundamental) |
 |---|---|---|
-| `metal_bar` | Bar, rod, pipe, tool, cutlery | 3 s (capped; use `damping` 2-4 for game hits) |
-| `metal_plate` | Pot lid, pan, sheet, tray | 3 s (capped) |
+| `metal_bar` | Bar, rod, pipe, tool, cutlery | 5.2 s, capped at 3 s (`damping` 2 still gives 2.6 s; use 2-4 for game hits) |
+| `metal_plate` | Pot lid, pan, sheet, tray | 5.2 s, capped at 3 s |
 | `glass` | Wine glass, bottle, window tap | 1.5 s |
 | `ceramic` | Mug, plate, tile, pot | 0.5 s |
 | `wood_bar` | Stick, plank, marimba-ish bar | 0.1 s |
@@ -239,10 +239,10 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `drive` | tanh saturation. 0.5-2 adds warmth and loudness to low thumps. |
 | `fm` | `{"ratio": 3, "index": [[0, 2.5], [0.4, 0.3]]}` (sine only). Integer ratio = glassy/bell; 1.4 or 3.5 = metallic/gong. A falling index gives a "bling" that mellows. |
 | `partials` | `[[ratio, gain_db, release_scale], ...]` stacks copies of the layer at frequency ratios. Wood/xylophone `[[1,0,1],[2.76,-8,0.5],[5.4,-16,0.3]]`. Bell `[[1,0,1],[2.4,-4,0.8],[5.95,-10,0.5]]`. Rich tone `[[1,0,1],[2,-10,0.6],[3,-18,0.4]]`. |
-| `modes` | A material (`wood_bar`, `wood_plate`, `metal_bar`, `metal_plate`, `glass`, `ceramic`, `plastic`) or your own `[[ratio, gain_db, t60_s], ...]` (t60 = seconds to fall 60 dB). Replaces `wave`; `freq` is the fundamental, one value (Hz or a note). Modes at or above 19.8 kHz are dropped. Default `env` only guards the ends: hold for 75% of the longest T60, then fade to zero; an `env` key you set replaces just that key. |
+| `modes` | A material (`wood_bar`, `wood_plate`, `metal_bar`, `metal_plate`, `glass`, `ceramic`, `plastic`) or your own `[[ratio, gain_db, t60_s], ...]` (t60 = seconds to fall 60 dB). Replaces `wave`; `freq` is the fundamental, one value (Hz or a note). Modes at or above 19.8 kHz are dropped. Every T60 (yours too) is capped at 3 s after `damping`. Default `env` only guards the ends: hold for 75% of the longest T60, then fade to zero; an `env` key you set replaces just that key. |
 | `strike` | `{"hardness": 0-1, "position": 0-1}`. Hardness sets the strike pulse from 5 ms (felt mallet, knuckle: dark) to 0.2 ms (metal on metal: bright, a little contact noise); default 0.5. Position weights mode *k* by \|sin(π·k·position)\| (exact for a bar, rough for plates and cups): 0.5 = middle, fewer even modes; near 0 = edge, brighter. Default: all modes equal. |
 | `size` | Scales the object: 2 = twice as big = one octave down (and rings longer). Default 1. |
-| `damping` | Divides every T60: 2 = stops twice as fast (a hand on it, a soft floor), 0.5 = rings twice as long. Default 1. |
+| `damping` | Divides every T60: 2 = stops twice as fast (a hand on it, a soft floor), 0.5 = rings twice as long, still capped at 3 s. Default 1. |
 | `vibrato` | `{"rate": 16, "depth": semitones or breakpoints}`. 5-7 Hz = singing. 12-20 Hz with a decaying depth = spring "boing". |
 | `gain_db` | Layer balance. The master is normalized afterwards, so only the differences between layers matter. |
 | `at` | Start times. A list fires the layer repeatedly (footsteps, gallops, rolls). |

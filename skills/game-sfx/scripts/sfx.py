@@ -78,7 +78,7 @@ MATERIALS = {
     "plastic": ((1, 2.756, 5.404, 8.933), 3),
 }
 MODE_GAIN_DB = -4  # per mode step down (mode k starts k * -4 dB); my choice, STK's ModalBar presets also fall 6-14 dB
-MAX_T60 = 3.0  # s; d / f gives a low metal mode 10 s+, longer than any game hit wants (radiation and mounts damp it too)
+MAX_T60 = 3.0  # s, after damping, for every mode: d / f gives a low metal mode 10 s+, longer than any game hit wants
 MAX_MODES = 32
 
 
@@ -89,7 +89,7 @@ def mode_bank(layer, pitch):
     spec = layer["modes"]
     if isinstance(spec, str):
         ratios, d = MATERIALS[spec]
-        spec = [[r, MODE_GAIN_DB * k, min(6.91 * d / (f0 * r), MAX_T60)] for k, r in enumerate(ratios)]
+        spec = [[r, MODE_GAIN_DB * k, 6.91 * d / (f0 * r)] for k, r in enumerate(ratios)]
     pos = layer.get("strike", {}).get("position")
     bank = []
     for k, (ratio, gdb, t60) in enumerate(spec[:MAX_MODES], 1):
@@ -100,7 +100,7 @@ def mode_bank(layer, pitch):
         # Exact only for that beam; for plates and shells it is a rough "middle = low modes, edge = high modes" control.
         # Floor 0.1 (-20 dB): real objects never have perfect nodes.
         w = max(abs(math.sin(math.pi * k * pos)), 0.1) if pos is not None else 1.0
-        bank.append((f, 10 ** (gdb / 20) * w, t60 / damping))
+        bank.append((f, 10 ** (gdb / 20) * w, min(t60 / damping, MAX_T60)))
     return bank
 
 
