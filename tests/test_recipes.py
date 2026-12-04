@@ -714,7 +714,17 @@ with tempfile.TemporaryDirectory() as tmp:
         json.dump({"v007": {"changes": "louder"}}, f)
     r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
     assert r.returncode == 1 and "v007.changes" in r.stderr and "Traceback" not in r.stderr, r
+    os.remove(os.path.join(root, "rounds.json"))
+    subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, check=True)
+    assert list(json.load(open(os.path.join(root, "measure.json"), encoding="utf-8"))) == ["v007/coin.wav"]  # relative, no user paths
 print("ok review nits")
+# Coin and coin are one file on Windows/macOS disks: a clash, not a silent overwrite
+try:
+    review.group(["a/Coin.wav", "b/coin.wav"])
+    assert False, "case clash not caught"
+except SystemExit:
+    pass
+print("ok review case clash")
 
 # a snapshot that fails while copying leaves no half round behind
 with tempfile.TemporaryDirectory() as tmp:

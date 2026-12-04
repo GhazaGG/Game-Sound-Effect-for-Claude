@@ -442,13 +442,18 @@ def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False
     if cache_path and os.path.exists(cache_path):
         try:
             with open(cache_path, encoding="utf-8") as f:
-                cache = json.load(f)
+                saved = json.load(f)
         except ValueError:
-            cache = {}
+            saved = {}
+        # keys are stored relative to the rounds folder: no user paths in the file, and it survives a move
+        cache = {os.path.normcase(os.path.abspath(os.path.join(root, k))): v
+                 for k, v in (saved.items() if isinstance(saved, dict) else ())}
     text = page(sounds, title, label, ogg, png, cache if root else None)
     if cache_path:
+        keep = {os.path.normcase(os.path.abspath(f)) for f in files}  # drop entries for deleted rounds
+        rel = {os.path.relpath(k, os.path.abspath(root)).replace(os.sep, "/"): v for k, v in cache.items() if k in keep}
         with open(cache_path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(cache, f, ensure_ascii=False)
+            json.dump(rel, f, ensure_ascii=False)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
