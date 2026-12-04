@@ -11,8 +11,7 @@ Read this before making or changing any sound for this project. Every new sound 
 ## Palette
 - **Sources:** <e.g. sine + FM bells, wood partials, spring vibrato; no square buzz>
 - **Materials in the world:** <e.g. hooves on dirt road, wooden crates, leather bags, coins>
-- **Music key / tempo:** <e.g. C major pentatonic, 120 BPM>. Leave as "unknown" if there is no music yet.
-- **Music key:** set `"key": "<this key>"` in every patch (e.g. `"C major pentatonic"`, `"Am"`). `sfx.py` then WARNs about any held note more than 30 cents off the scale, so the whole pack stays in tune with the music. Write notes as names (`"E6"`, `"F#5"`) instead of Hz.
+- **Music key / tempo:** <e.g. C major pentatonic, 120 BPM>. Set `"key": "<this key>"` in every patch (`"C major pentatonic"`, `"Am"`): `sfx.py` then WARNs about any held note more than 30 cents off the scale, so the whole pack stays in tune with the music. Write notes as names (`"E6"`, `"F#5"`) instead of Hz. If there is no music yet, write "unknown" here and leave `key` out of the patches (`"unknown"` is not a valid key).
 - **Space:** <e.g. small room reverb mix 0.1, decay 0.3-0.5; outdoor = drier>
 
 ## Loudness ladder (master.lufs)

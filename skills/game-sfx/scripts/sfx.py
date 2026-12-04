@@ -60,8 +60,21 @@ def note_hz(v):
         if not m:
             raise ValueError(f"bad note name {v!r} (use e.g. \"C6\", \"F#5\", \"Bb4\"; A4 = 440 Hz)")
         midi = 12 * (int(m[3]) + 1) + SEMI[m[1].upper()] + {"#": 1, "b": -1, "": 0}[m[2]]
-        return 440.0 * 2 ** ((midi - 69) / 12)
+        try:
+            return 440.0 * 2 ** ((midi - 69) / 12)
+        except OverflowError:
+            raise ValueError(f"note {v!r} is out of range") from None
     return v
+
+
+def curve_error(spec, what):
+    """None if `spec` is a number or [[t, value], ...] of numbers, else a message."""
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
+    if num(spec):
+        return None
+    if isinstance(spec, list) and spec and all(isinstance(p, list) and len(p) == 2 and num(p[0]) and num(p[1]) for p in spec):
+        return None
+    return f"{what} must be a number or [[t, value], ...] breakpoints, got {spec!r}"
 
 
 def freq_hz(spec):
@@ -73,13 +86,15 @@ def freq_hz(spec):
 
 SCALES = {"major": (0, 2, 4, 5, 7, 9, 11), "minor": (0, 2, 3, 5, 7, 8, 10), "major pentatonic": (0, 2, 4, 7, 9),
           "minor pentatonic": (0, 3, 5, 7, 10), "chromatic": tuple(range(12))}
-NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+SHARPS = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+FLATS = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 
 
 def parse_key(text):
     """"C major pentatonic", "C pentatonic" (= major pentatonic), "Am" (= A minor), "F#m pentatonic", "D" (= D major)
     -> (tonic 0-11, scale intervals). Scales: major, minor, major pentatonic, minor pentatonic, chromatic."""
-    m = isinstance(text, str) and re.match(r"([A-Ga-g])([#b]?)(m?)(?:\s+(.+))?$", text.strip())
+    text = " ".join(text.split()) if isinstance(text, str) else text  # "C  major   pentatonic" is fine
+    m = isinstance(text, str) and re.match(r"([A-Ga-g])([#b]?)(m?)(?:\s+(.+))?$", text)
     if not m:
         raise ValueError(f"bad key {text!r} (e.g. \"C major pentatonic\", \"Am\"; scales: {', '.join(SCALES)})")
     word = (m[4] or "").lower().strip()
@@ -91,31 +106,56 @@ def parse_key(text):
     return (SEMI[m[1].upper()] + {"#": 1, "b": -1, "": 0}[m[2]]) % 12, SCALES[word]
 
 
+def held_notes(layer):
+    """{Hz: seconds that frequency is held} for a synth layer: a scalar for the whole layer, a breakpoint value
+    across a flat segment, before the first point, and from the last point to the layer's end. Sweeps and
+    zero-length steps hold nothing."""
+    env = layer.get("env", {})
+    length = max(env.get("attack", 0.002), 0.0005) + max(env.get("hold", 0.0), 0.0) + max(env.get("release", 0.1), 0.005)
+    spec = layer.get("freq", 440)
+    if not isinstance(spec, (list, tuple)):
+        return {spec: length}
+    held = {}
+
+    def add(v, t0, t1):
+        if min(t1, length) > t0:
+            held[v] = held.get(v, 0.0) + min(t1, length) - t0
+
+    add(spec[0][1], 0.0, spec[0][0])
+    for (t0, v0), (t1, v1) in zip(spec, spec[1:]):
+        if v0 == v1:
+            add(v0, t0, t1)
+    add(spec[-1][1], spec[-1][0], length)
+    return held
+
+
 def key_warnings(patch):
-    """Held notes (a scalar freq, or a breakpoint value that is held or stepped to) more than 30 cents off the patch's key."""
+    """Held notes (see held_notes; at least 20 ms) more than 30 cents off the patch's key."""
     if "key" not in patch:
         return []
     tonic, ivs = parse_key(patch["key"])
-    out = []
+    key = " ".join(patch["key"].split())
+    names = FLATS if re.match(r"[A-Ga-g]b|[Ff](?!#)", key) else SHARPS
+    out, seen = [], {}
+    vp = (patch.get("vary") or {}).get("pitch", 0)
+    if isinstance(vp, (int, float)) and vp > 0.3:  # variants shift the whole sound by up to +-vary.pitch semitones
+        out.append(f"{patch.get('name', '?')}: vary.pitch {vp:g} st moves variants up to {vp * 100:.0f}c off the scale "
+                   "(keep it at 0.3 or less in a keyed pack)")
     for i, layer in enumerate(patch["layers"]):
-        spec = layer.get("freq", 440)
         if layer.get("wave") in ("sample", "noise"):
             continue
-        if isinstance(spec, (list, tuple)):
-            held = {pt[1] for k, pt in enumerate(spec)
-                    if (k and (spec[k - 1][1] == pt[1] or spec[k - 1][0] == pt[0]))
-                    or (k + 1 < len(spec) and (spec[k + 1][1] == pt[1] or spec[k + 1][0] == pt[0]))}
-        else:
-            held = {spec}
-        for hz in sorted(held):
-            if not isinstance(hz, (int, float)) or hz <= 0:
+        for hz, secs in sorted(held_notes(layer).items()):
+            if not isinstance(hz, (int, float)) or hz <= 0 or secs < 0.02:  # shorter than 20 ms is a glide, not a note
                 continue
             x = 69 + 12 * math.log2(hz / 440)
             n = min((n for n in range(round(x) - 6, round(x) + 7) if (n - tonic) % 12 in ivs), key=lambda n: abs(n - x))
             cents = (x - n) * 100
             if abs(cents) > 30:
-                out.append(f"{patch.get('name', '?')}: layer {i} note {hz:g} Hz ({NAMES[n % 12]}{n // 12 - 1} {cents:+.0f}c?) "
-                           f"outside {patch['key']}")
+                seen.setdefault((hz, n, cents), []).append(i)
+    for (hz, n, cents), layers in seen.items():  # one WARN per distinct note, even when several layers hold it
+        where = f"layer {layers[0]}" if len(layers) == 1 else f"layers {', '.join(map(str, layers))}"
+        out.append(f"{patch.get('name', '?')}: {where} note {hz:g} Hz is {abs(cents):.0f}c {'above' if cents > 0 else 'below'} "
+                   f"{names[n % 12]}{n // 12 - 1} (nearest note in {key})")
     return out
 
 
@@ -175,10 +215,13 @@ def validate(patch):
                 errors.append(f"{where}.filters[{j}]: type must be one of {FILTERS}")
             if isinstance(flt, dict) and flt.get("q", 1) <= 0:
                 errors.append(f"{where}.filters[{j}]: q must be > 0")
+            if isinstance(flt, dict) and (msg := curve_error(flt.get("cutoff"), "cutoff")):
+                errors.append(f"{where}.filters[{j}]: {msg} (Hz only, no note names)")
         try:
-            freq_hz(layer.get("freq", 440))
-        except ValueError as e:
-            errors.append(f"{where}.freq: {e}")
+            if msg := curve_error(freq_hz(layer.get("freq", 440)), "freq"):
+                errors.append(f"{where}: {msg}")
+        except ValueError as ex:
+            errors.append(f"{where}.freq: {ex}")
         if layer.get("wave", "sine") not in WAVES + ("sample",):
             errors.append(f"{where}: wave must be one of {WAVES + ('sample',)}")
         if not isinstance(layer.get("lead", False), bool):
@@ -573,18 +616,51 @@ def retarget(patch, target):
 
 
 def expand(patterns):
-    """Paths and globs (incl. **) -> sorted unique file list; Windows shells do not expand globs."""
-    out = []
+    """Paths and globs (incl. **) -> {file: mirror base or None}; Windows shells do not expand globs.
+    A glob's base is its non-wildcard folder (p/**/coin*.json -> p), so --mirror-dirs does not depend on what matched."""
+    out, seen = {}, set()
     for pat in patterns:
-        hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) else [pat]
+        is_glob = glob.has_magic(pat) and not os.path.exists(pat)  # boss[1].json is a file name
+        hits = sorted(glob.glob(pat, recursive=True)) if is_glob else [pat]
+        base = pat
+        while is_glob and glob.has_magic(base):
+            base = os.path.dirname(base)
+        base = os.path.abspath(base) if is_glob else None
+        if any(map(os.path.isdir, hits)) and not any(map(os.path.isfile, hits)):
+            sys.exit(f"{pat!r} is a folder, pass a glob like {pat.rstrip('/' + os.sep)}/**/*.json")
         if not hits:
             sys.exit(f"no patch matches {pat!r}")
-        out += [h for h in hits if not os.path.isdir(h) and h not in out]
+        for h in hits:
+            if os.path.isdir(h):
+                continue
+            key = os.path.normcase(os.path.abspath(h))  # overlapping globs must not render a patch twice
+            if key not in seen:
+                seen.add(key)
+                out[h] = base
     return out
+
+
+def only_match(path, only):
+    """The --only entry this patch answers to (file stem, else its "name"), or None. Reads only the name, so an
+    unrelated broken patch is not a problem."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if stem in only:
+        return stem
+    try:
+        with open(path, encoding="utf-8") as f:
+            name = json.load(f).get("name")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return name if name in only else None
 
 
 def run_patch(path, args, out):
     """Load, render and report one patch. Returns {name, variants, lufs, pitch, counts, failed} or None if it did not load."""
+    if args.only:
+        hit = only_match(path, args.only)
+        if not hit:
+            return {"skip": True}
+        args.only_hit.add(hit)
     try:
         patch = load_patch(path)
         if args.target:
@@ -593,19 +669,30 @@ def run_patch(path, args, out):
         print(f"{path}: {e}", file=sys.stderr)
         return None
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
-    if args.only and name not in args.only and os.path.splitext(os.path.basename(path))[0] not in args.only:
-        return {"skip": True}
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
     key_warn = key_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
-    if args.godot:
-        if not nvar:
+    godot = args.godot
+    if godot and not nvar:
+        if not args.batch:
             sys.exit("--godot needs --variants N (or render.variants in the patch)")
+        key_warn.append(f"{name}: --godot skipped, a one-shot patch has no variant set (use render.variants or --variants)")
+        print("WARN " + key_warn[-1])
+        godot = False
+    if godot:
         godot_root(out)  # fail before rendering
     os.makedirs(out, exist_ok=True)
 
     jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(nvar)] or [(name, args.seed, False, 0)]
+    for stem, *_ in jobs:  # two patches writing the same file would silently overwrite each other
+        key = os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))
+        if key in args.written_by:
+            print(f"{path}: would overwrite {key}, already written by {args.written_by[key]} (rename one patch or use --mirror-dirs)",
+                  file=sys.stderr)
+            return None
+    for stem, *_ in jobs:
+        args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))] = path
     res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None,
            "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
     res["counts"]["WARN"] += len(key_warn)
@@ -631,7 +718,7 @@ def run_patch(path, args, out):
         res["lufs"].append(metrics.get("lufs"))
         if res["pitch"] is None and metrics.get("pitch"):
             res["pitch"] = metrics["pitch"] + (f" {metrics['pitch_st']:+.1f} st" if "pitch_st" in metrics else "")
-    if args.godot:
+    if godot:
         if args.ogg and any(w.endswith(".wav") for w in written):
             print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
         write_godot(out, name, written)
@@ -645,11 +732,12 @@ def summary(results):
     for r in results:
         lv = [v for v in r["lufs"] if v is not None]
         c = r["counts"]
+        mean = f"{sum(lv) / len(lv):.1f}" if lv else "-"
         for k in tot:
             tot[k] += c.get(k, 0)
-        lines.append(f"  {r['name']:<{w}}  x{r['variants']:<3} {sum(lv) / len(lv) if lv else 0:6.1f} LUFS  "
+        lines.append(f"  {r['name']:<{w}}  x{r['variants']:<3} {mean:>6} LUFS  "
                      f"{r['pitch'] or 'pitch -':<18} {c['OK']} OK {c['WARN']} WARN {c['FAIL']} FAIL")
-    lines.append(f"total: {len(results)} sounds, {tot['OK']} OK {tot['WARN']} WARN {tot['FAIL']} FAIL")
+    lines.append(f"total: {len(results)} sound{'s' * (len(results) != 1)}, {tot['OK']} OK {tot['WARN']} WARN {tot['FAIL']} FAIL")
     return "\n".join(lines)
 
 
@@ -658,31 +746,57 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patch", nargs="+", help="patch files or globs (** works): sfx/patches/**/*.json")
     ap.add_argument("-o", "--out", default=".")
-    ap.add_argument("--variants", type=int, help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
+    ap.add_argument("--variants", type=lambda s: int(s) if int(s) >= 0 else ap.error("--variants must be 0 or more"), help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
     ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
     ap.add_argument("--mirror-dirs", action="store_true", help="keep each patch's sub-folder (relative to the inputs' common folder) under -o")
-    ap.add_argument("--only", type=lambda s: s.split(","), help="render only these patch names (comma list)")
+    ap.add_argument("--only", type=lambda s: [n.strip() for n in s.split(",") if n.strip()], help="render only these patch names (comma list)")
     args = ap.parse_args()
 
-    paths = expand(args.patch)
-    base = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths])
+    bases = expand(args.patch)
+    paths = list(bases)
+    if args.mirror_dirs:  # plain file paths share their common folder; globs use their own fixed prefix
+        lits = [os.path.dirname(os.path.abspath(p)) for p, b in bases.items() if b is None]
+        try:
+            lit_base = os.path.commonpath(lits) if lits else None
+        except ValueError:
+            sys.exit("--mirror-dirs: the patches are on different drives, so there is no common folder to mirror")
+    outs = {}
+    for path, base in bases.items():
+        outs[path] = args.out
+        if args.mirror_dirs:
+            outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base or lit_base)))
+    args.batch = len(paths) > 1
+    args.written_by = {}
+    args.only_hit = set()
+    if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders
+        problems = []
+        for out in dict.fromkeys(outs.values()):
+            try:
+                godot_root(out)
+            except SystemExit as ex:
+                problems.append(str(ex))
+        if problems:
+            sys.exit("\n".join(problems))
     results, bad = [], False
     for path in paths:
-        out = args.out
-        if args.mirror_dirs:
-            out = os.path.normpath(os.path.join(out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
-        r = run_patch(path, args, out)
+        out = outs[path]
+        try:
+            r = run_patch(path, args, out)
+        except Exception as ex:  # a render-time error (missing sample, ...) must not end the batch
+            print(f"{path}: {ex}", file=sys.stderr)
+            r = None
         if r is None:
             bad = True
         elif not r.get("skip"):
             results.append(r)
             bad |= r["failed"]
-    if not results and not bad:
-        sys.exit("--only matched no patch")
+    for miss in sorted(set(args.only or ()) - args.only_hit):
+        print(f"--only: no patch named {miss!r}", file=sys.stderr)
+        bad = True
     if len(results) + bad > 1 and results:
         print(summary(results))
     sys.exit(1 if bad else 0)

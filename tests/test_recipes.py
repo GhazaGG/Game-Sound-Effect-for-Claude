@@ -361,17 +361,137 @@ for bad_key in ("H major", "C dorian", 5):
 
 
 def kw(key, *freqs, wave="sine"):
-    return sfx.key_warnings({"name": "t", "key": key, "layers": [{"wave": wave, "freq": f} for f in freqs]})
+    return sfx.key_warnings({"name": "t", "key": key, "layers": [{"wave": wave, "freq": f, "env": {"hold": 0.5}} for f in freqs]})
 
 
 assert kw("C major pentatonic", 523.25, "C6", 1318.5, 880) == []  # C5, C6, E6, A5 are all in the scale
 w = kw("C major pentatonic", 1245)  # D#6 (1244.5 Hz) is 99 cents under E6, the nearest scale note
-assert len(w) == 1 and "layer 0 note 1245 Hz (E6 -99c?)" in w[0] and "outside C major pentatonic" in w[0], w
+assert len(w) == 1 and "layer 0 note 1245 Hz is 99c below E6 (nearest note in C major pentatonic)" in w[0], w
 assert kw("C major pentatonic", 1300) == []  # 25 cents from E6: within tolerance
 assert kw("C chromatic", 1245) == []
 assert kw("C major pentatonic", 1245, wave="noise") == []
-# sweep endpoints do not count; a held value and a step target do
-assert kw("C major pentatonic", [[0, 1245], [0.1, 523.25]]) == []
-assert len(kw("C major pentatonic", [[0, 1245], [0.1, 1245], [0.1, 523.25]])) == 1
-assert len(kw("C major pentatonic", [[0, 523.25], [0.1, 523.25], [0.1, 1245]])) == 1
+# held time decides: sweep endpoints and zero-length steps do not count; flat segments, the last point (held to the layer's
+# end), a late first point and single-point lists do
+HI, IN = 1245, 523.25  # HI (D#6) is off C major pentatonic
+assert kw("C major pentatonic", [[0, HI], [0.1, IN]]) == []  # sweep up to IN, then held IN (in key)
+assert kw("C major pentatonic", [[0, 200], [0.05, HI]])[0].count("1245") == 1  # last point is held to the end
+assert kw("C major pentatonic", [[0, 200], [0.1, HI], [0.1, "C6"]]) == []  # HI lasts zero seconds before the step
+assert len(kw("C major pentatonic", [[0, HI], [0.1, HI], [0.1, IN]])) == 1
+assert len(kw("C major pentatonic", [[0.1, HI], [0.2, IN]])) == 1  # first point at t>0 is held from the start
+assert len(kw("C major pentatonic", [[0, HI]])) == 1  # single point
+vw = sfx.key_warnings({"name": "t", "key": "C", "vary": {"pitch": 1}, "layers": [{"freq": "C5"}, {"freq": "E5"}]})
+assert len(vw) == 1 and "vary.pitch 1 st" in vw[0], vw
+assert sfx.key_warnings({"name": "t", "key": "C", "vary": {"pitch": 0.3}, "layers": [{"freq": "C5"}]}) == []
+assert "is 51c above Bb5 (nearest note in Bb major)" in kw("Bb  major", 960)[0]  # flats, spaces collapsed
+two = sfx.key_warnings({"name": "t", "key": "C", "layers": [{"freq": 1245, "env": {"hold": 1}}, {"freq": 1245, "env": {"hold": 1}}]})
+assert len(two) == 1 and "layers 0, 1" in two[0], two
 print("ok key")
+
+# bad values are validation errors; a render-time error does not end the batch
+for bad_layer, want in (({"freq": "C999999"}, "out of range"), ({"freq": ["C6", "E6"]}, "layers[0]: freq"),
+                        ({"filters": [{"type": "lowpass", "cutoff": "C7"}]}, "cutoff")):
+    try:
+        sfx.validate({"layers": [bad_layer]})
+        raise AssertionError(f"accepted {bad_layer}")
+    except ValueError as e:
+        assert want in str(e), e
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), os.path.join(tmp, "a_ok.json"))
+    with open(os.path.join(tmp, "b_missing.json"), "w") as f:
+        json.dump({"layers": [{"wave": "sample", "file": "nope.wav"}]}, f)
+    r = run_sfx(os.path.join(tmp, "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "b_missing.json" in r.stderr and "Traceback" not in r.stderr, r
+    shutil.copy(os.path.join(RDIR, "coin_retro.json"), os.path.join(tmp, "c_ok.json"))
+    r = run_sfx(os.path.join(tmp, "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "total: 2 sounds" in r.stdout, r
+print("ok render errors")
+
+# --godot in a batch: one-shot patches are skipped with a WARN; a folder outside any Godot project fails before rendering
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "src")
+    os.makedirs(src)
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), src)
+    with open(os.path.join(RDIR, "coin_retro.json"), encoding="utf-8") as f:
+        pj = json.load(f)
+    pj["render"] = {"variants": 2}
+    with open(os.path.join(src, "coin_retro.json"), "w") as f:
+        json.dump(pj, f)
+    r = run_sfx(os.path.join(src, "*.json"), "-o", os.path.join(tmp, "g", "audio"), "--godot")
+    assert r.returncode == 1 and "project.godot" in r.stderr and not os.path.exists(os.path.join(tmp, "g")), r
+    os.makedirs(os.path.join(tmp, "g"))
+    open(os.path.join(tmp, "g", "project.godot"), "w").close()
+    r = run_sfx(os.path.join(src, "*.json"), "-o", os.path.join(tmp, "g", "audio"), "--godot")
+    assert r.returncode == 0 and "ui_click: --godot skipped" in r.stdout, r
+    assert sorted(f for f in os.listdir(os.path.join(tmp, "g", "audio")) if f.endswith(".tres")) == ["coin_retro.tres"]
+print("ok --godot batch")
+
+# two patches with the same output file: the second is an error, not a silent overwrite
+with tempfile.TemporaryDirectory() as tmp:
+    for d in ("a", "b"):
+        os.makedirs(os.path.join(tmp, d))
+        shutil.copy(os.path.join(RDIR, "ui_click.json"), os.path.join(tmp, d))
+    r = run_sfx(os.path.join(tmp, "*", "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "would overwrite" in r.stderr and "total: 1 sound" in r.stdout, r
+    assert run_sfx(os.path.join(tmp, "*", "*.json"), "-o", os.path.join(tmp, "o2"), "--mirror-dirs").returncode == 0
+print("ok output collisions")
+
+# overlapping globs render each patch once
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
+    r = run_sfx(os.path.join(tmp, "*.json"), os.path.join(tmp, "ui_*.json"), os.path.join(tmp, ".", "ui_click.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 0 and r.stdout.count("ui_click.wav") == 1 and "summary" not in r.stdout, r
+print("ok glob dedupe")
+
+# a literal file name with [ ] is a file, not a glob
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), os.path.join(tmp, "boss[1].json"))
+    r = run_sfx(os.path.join(tmp, "boss[1].json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o", "ui_click.wav")), r
+print("ok literal brackets")
+
+# a folder (or a glob matching only folders) is a clear message, not a crash
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "sub"))
+    for arg in (os.path.join(tmp, "sub"), os.path.join(tmp, "s*")):
+        r = run_sfx(arg, "-o", os.path.join(tmp, "o"), "--mirror-dirs")
+        assert r.returncode == 1 and "is a folder" in r.stderr and "Traceback" not in r.stderr, r
+    assert "no patch matches" in run_sfx(os.path.join(tmp, "z*.json")).stderr
+print("ok folder args")
+
+# --mirror-dirs base is the glob's fixed prefix, whatever happens to match
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "p", "weapons", "guns"))
+    shutil.copy(os.path.join(RDIR, "hit.json"), os.path.join(tmp, "p", "weapons", "guns"))
+    r = run_sfx(os.path.join(tmp, "p", "**", "hit*.json"), "-o", os.path.join(tmp, "o"), "--mirror-dirs")
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o", "weapons", "guns", "hit.wav")), r
+print("ok mirror base")
+
+# --only: unrelated broken patches are ignored, spaces are stripped, names that matched nothing are reported
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "coin_retro.json"), tmp)
+    with open(os.path.join(tmp, "bad.json"), "w") as f:
+        f.write("{not json")
+    glob_arg = os.path.join(tmp, "*.json")
+    r = run_sfx(glob_arg, "-o", os.path.join(tmp, "o"), "--only", "coin_retro")
+    assert r.returncode == 0 and r.stderr == "", r
+    r = run_sfx(glob_arg, "-o", os.path.join(tmp, "o"), "--only", "coin_retro, nope")
+    assert r.returncode == 1 and "no patch named 'nope'" in r.stderr and "coin_retro.wav" in r.stdout, r
+print("ok --only")
+
+# summary wording, unmeasured LUFS, negative --variants
+one = {"name": "a", "variants": 1, "lufs": [None], "pitch": None, "counts": {"OK": 0, "WARN": 0, "FAIL": 0}}
+assert "total: 1 sound," in sfx.summary([one]) and "0.0 LUFS" not in sfx.summary([one])
+r = run_sfx(os.path.join(RDIR, "ui_click.json"), "--variants", "-1")
+assert r.returncode == 2 and "--variants must be 0 or more" in r.stderr, r
+print("ok summary nits")
+
+# patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
+    other = os.path.abspath(os.path.join(RDIR, "coin_retro.json"))
+    if os.path.splitdrive(other)[0].lower() != os.path.splitdrive(tmp)[0].lower():
+        pair = (os.path.join(tmp, "ui_click.json"), other, "-o", os.path.join(tmp, "o"))
+        assert run_sfx(*pair).returncode == 0
+        r = run_sfx(*pair, "--mirror-dirs")
+        assert r.returncode == 1 and "different drives" in r.stderr and "Traceback" not in r.stderr, r
+        print("ok two drives")
