@@ -202,6 +202,12 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
     return snap_octaves(track)
 
 
+def octave(r, tol):
+    """True if the ratio r is a whole number of octaves (not 0), give or take `tol` semitones."""
+    o = round(math.log2(r))
+    return o != 0 and abs(12 * (math.log2(r) - o)) < tol
+
+
 def snap_octaves(track, k=2):
     """Move frames an octave (or two) off the median of their neighbours back in line with them."""
     import statistics
@@ -218,15 +224,16 @@ def snap_octaves(track, k=2):
 
 def pitch_shape(track, bests=()):
     """Net pitch movement in semitones (median of the last quarter vs the first), or None if untracked.
-    {"pitch_poly": True} for a chord or stacked notes: the loud frames are only half periodic (`bests`
-    from pitch_track), or the track keeps hopping between unrelated pitches."""
+    {"pitch_poly": True} for a chord or stacked notes (8+ frames): the loud frames are only half periodic
+    (`bests` from pitch_track), or single frames keep jumping off their neighbours to unrelated pitches."""
     import statistics
     if len(track) < 3:
         return None
     st = [12 * math.log2(f / 440) for _, f in track]
-    spikes = sum((b - a) * (b - c) > 0 and min(abs(b - a), abs(b - c)) > 1.5 for a, b, c in zip(st, st[1:], st[2:]))
-    strays = sum(abs(v - statistics.median(st[max(0, i - 2):i + 3])) > 3 for i, v in enumerate(st))
-    if (bests and statistics.median(bests) > 0.2) or spikes >= 0.15 * (len(st) - 2) or strays >= 0.1 * len(st):
+    # a frame off both neighbours the same way; an octave off is a tracking slip, not a second note
+    spikes = sum((b - a) * (b - c) > 0 and min(abs(b - a), abs(b - c)) > 1.5 and not octave(2 ** ((b - a) / 12), 1.5)
+                 for a, b, c in zip(st, st[1:], st[2:]))
+    if len(st) >= 8 and ((bests and statistics.median(bests) > 0.2) or spikes >= 0.15 * (len(st) - 2)):
         return {"pitch_poly": True}
     k = max(1, len(st) // 4)
     a, b = statistics.median(st[:k]), statistics.median(st[-k:])
