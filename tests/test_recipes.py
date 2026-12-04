@@ -247,3 +247,20 @@ with tempfile.TemporaryDirectory() as tmp:
     run_sfx(os.path.join(tmp, "c.json"), "-o", os.path.join(tmp, "b"), "--variants", "1")
     assert os.listdir(os.path.join(tmp, "b")) == ["ui_click_01.wav"]
 print("ok render.variants")
+
+# note names: A4 = 440, C6 ~ 1046.5, mixed breakpoints, bad names are validation errors
+assert sfx.note_hz("A4") == 440 and abs(sfx.note_hz("C6") - 1046.5) < 0.1 and sfx.note_hz("Bb4") == sfx.note_hz("A#4")
+assert sfx.note_hz(300) == 300 and abs(sfx.note_hz("C4") - 261.63) < 0.01
+with tempfile.TemporaryDirectory() as tmp:
+    with open(os.path.join(tmp, "n.json"), "w") as f:
+        json.dump({"layers": [{"wave": "sine", "freq": [[0, "A4"], [0.1, 880], [0.2, "A5"]], "env": {"hold": 0.1}},
+                              {"freq": "C6"}]}, f)
+    lp = sfx.load_patch(os.path.join(tmp, "n.json"))
+    assert lp["layers"][0]["freq"] == [[0, 440.0], [0.1, 880], [0.2, 880.0]], lp["layers"][0]["freq"]
+    assert abs(lp["layers"][1]["freq"] - 1046.5) < 0.1
+try:
+    sfx.validate({"layers": [{"freq": [[0, "H4"], [1, 440]]}, {"freq": "C"}]})
+    raise AssertionError("bad note accepted")
+except ValueError as e:
+    assert "layers[0].freq" in str(e) and "'H4'" in str(e) and "layers[1].freq" in str(e), e
+print("ok note names")

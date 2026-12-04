@@ -12,6 +12,7 @@ import json
 import math
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -46,6 +47,28 @@ SCHEMA = {
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
            "gain": "gain_db", "volume": "gain_db", "waveform": "wave", "type": "wave", "detune": "detune_cents",
            "files": "file", "loudness": "lufs", "peak": "peak_db", "hp": "highpass", "q_factor": "q", "freq": "cutoff"}
+
+
+NOTE_RE = re.compile(r"([A-Ga-g])([#b]?)(-?\d+)$")
+SEMI = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def note_hz(v):
+    """A number stays Hz; a scientific pitch name ("C6", "F#5", "Bb4", A4 = 440, equal temperament) becomes Hz."""
+    if isinstance(v, str):
+        m = NOTE_RE.match(v.strip())
+        if not m:
+            raise ValueError(f"bad note name {v!r} (use e.g. \"C6\", \"F#5\", \"Bb4\"; A4 = 440 Hz)")
+        midi = 12 * (int(m[3]) + 1) + SEMI[m[1].upper()] + {"#": 1, "b": -1, "": 0}[m[2]]
+        return 440.0 * 2 ** ((midi - 69) / 12)
+    return v
+
+
+def freq_hz(spec):
+    """A layer's `freq` (number, note name, or [[t, value], ...]) with note names turned into Hz."""
+    if isinstance(spec, (list, tuple)):
+        return [[pt[0], note_hz(pt[1])] if isinstance(pt, (list, tuple)) and len(pt) == 2 else pt for pt in spec]
+    return note_hz(spec)
 
 
 def validate(patch):
@@ -92,6 +115,10 @@ def validate(patch):
                 errors.append(f"{where}.filters[{j}]: type must be one of {FILTERS}")
             if isinstance(flt, dict) and flt.get("q", 1) <= 0:
                 errors.append(f"{where}.filters[{j}]: q must be > 0")
+        try:
+            freq_hz(layer.get("freq", 440))
+        except ValueError as e:
+            errors.append(f"{where}.freq: {e}")
         if layer.get("wave", "sine") not in WAVES + ("sample",):
             errors.append(f"{where}: wave must be one of {WAVES + ('sample',)}")
         if layer.get("wave") == "sample" and not layer.get("file"):
@@ -457,6 +484,8 @@ def load_patch(path):
     validate(patch)
     here = os.path.dirname(os.path.abspath(path))
     for layer in patch["layers"]:
+        if "freq" in layer:
+            layer["freq"] = freq_hz(layer["freq"])
         if "file" in layer:
             files = layer["file"] if isinstance(layer["file"], list) else [layer["file"]]
             layer["file"] = [os.path.join(here, f) for f in files]
