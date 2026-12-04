@@ -683,6 +683,8 @@ def main():
             expect["ref_distance"] = args.ref_distance
     elif args.ref_distance is not None:
         ap.error("--ref-distance needs --ref")
+    if args.ref_distance is not None and args.ref_distance <= 0:
+        ap.error("--ref-distance must be above 0")
     failed, results = False, []
     for path in args.files:
         x, sr, ch = read_wav(path)
