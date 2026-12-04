@@ -670,7 +670,12 @@ def main():
     args = ap.parse_args()
 
     paths = expand(args.patch)
-    base = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths])
+    base = None
+    if args.mirror_dirs:
+        try:
+            base = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths])
+        except ValueError:
+            sys.exit("--mirror-dirs: the patches are on different drives, so there is no common folder to mirror")
     results, bad = [], False
     for path in paths:
         out = args.out

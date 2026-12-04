@@ -311,3 +311,14 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run_sfx(os.path.join(tmp, "*.json"), "-o", os.path.join(tmp, "o"))
     assert r.returncode == 1 and "total: 2 sounds" in r.stdout, r
 print("ok render errors")
+
+# patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
+    other = os.path.abspath(os.path.join(RDIR, "coin_retro.json"))
+    if os.path.splitdrive(other)[0].lower() != os.path.splitdrive(tmp)[0].lower():
+        pair = (os.path.join(tmp, "ui_click.json"), other, "-o", os.path.join(tmp, "o"))
+        assert run_sfx(*pair).returncode == 0
+        r = run_sfx(*pair, "--mirror-dirs")
+        assert r.returncode == 1 and "different drives" in r.stderr and "Traceback" not in r.stderr, r
+        print("ok two drives")
