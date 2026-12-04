@@ -111,11 +111,15 @@ def have_ffmpeg():
 
 def audio_uri(path, ogg):
     """data: URI for one file; WAV becomes OGG Vorbis (q5) when `ogg`."""
+    data = None
     if ogg and path.lower().endswith(".wav"):
-        data = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-c:a", "libvorbis", "-q:a", "5", "-f", "ogg", "-"],
-                              capture_output=True, check=True).stdout
-        mime = "audio/ogg"
-    else:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-c:a", "libvorbis", "-q:a", "5", "-f", "ogg", "-"],
+                           capture_output=True)
+        if r.returncode == 0 and r.stdout:
+            data, mime = r.stdout, "audio/ogg"
+        else:
+            print(f"WARN {path}: OGG encoding failed, embedded as WAV ({r.stderr.decode(errors='replace').strip()})")
+    if data is None:
         with open(path, "rb") as f:
             data = f.read()
         mime = "audio/ogg" if path.lower().endswith(".ogg") else "audio/wav"
@@ -130,8 +134,12 @@ def measure(path, png, cache=None):
     hit = (cache or {}).get(key)
     if hit and hit[:2] == [st.st_mtime_ns, st.st_size] and not png:
         return hit[2], None
-    x, sr, _ = doctor.read_wav(path)
-    m, _ = doctor.analyze(x, sr)
+    try:
+        x, sr, _ = doctor.read_wav(path)
+        m, _ = doctor.analyze(x, sr)
+    except (SystemExit, Exception) as ex:  # doctor exits on files it cannot decode (float WAV without ffmpeg...)
+        print(f"WARN {path}: not measured ({ex})")
+        return "not measured", None
     if "lufs" not in m:
         line = "silent"
     else:
@@ -449,8 +457,25 @@ def round_dirs(root):
     return sorted(found)
 
 
+def check_files(items):
+    """Exit before anything is copied or written when a file is not WAV/OGG at all (renamed, truncated, missing)."""
+    bad = []
+    for path, _ in items:
+        try:
+            with open(path, "rb") as f:
+                head = f.read(4)
+        except OSError as ex:
+            bad.append(f"{path}: {ex.strerror}")
+            continue
+        if head not in (b"RIFF", b"RIFX", b"OggS"):
+            bad.append(f"{path}: not a WAV or OGG file")
+    if bad:
+        sys.exit("cannot use these files, nothing was copied:\n  " + "\n  ".join(bad))
+
+
 def snapshot(items, root):
     """Copy [(file, rel)] from expand() into root/vN/rel (N = one past the highest round so far). Returns 'vN'."""
+    check_files(items)
     keep = {f for fs in group(items).values() for f in fs}
     n = max([k for k, _ in round_dirs(root)], default=0) + 1
     dest = os.path.join(root, f"v{n}")
@@ -572,13 +597,15 @@ def main():
         ap.error("give WAV/OGG files or globs (optionally with --snapshot DIR), or --rounds DIR alone")
     desc = descriptions(args.patches)
     root = args.snapshot or args.rounds
+    items = expand(args.files) if args.files else []
     if args.snapshot:
-        snapshot(expand(args.files), root)
+        snapshot(items, root)
     if root:
         sounds, label = round_sounds(root, desc)
     else:
+        check_files(items)
         sounds, label = [{"name": n, "desc": desc.get(n) or desc.get(n.rpartition("/")[2], ""), "rounds": [{"label": None, "files": fs}]}
-                         for n, fs in group(expand(args.files)).items()], None
+                         for n, fs in group(items).items()], None
     build(sounds, args.title, label, args.out or os.path.join(root or "", "review.html"), args.ogg, args.wav, args.png, root)
 
 

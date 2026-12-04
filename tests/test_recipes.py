@@ -659,3 +659,18 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "take[2]", "rounds", "v1", "*.wav")], capture_output=True, text=True)
     assert r.returncode == 1 and "[[]" in r.stderr, r
 print("ok review brackets")
+
+# a file the doctor cannot decode is "not measured" instead of ending the build; a non-audio file stops before any copy
+with tempfile.TemporaryDirectory() as tmp:
+    good, odd, junk = (os.path.join(tmp, n) for n in ("coin.wav", "odd.wav", "junk.wav"))
+    sfx.write_wav(good, blip)
+    with open(odd, "wb") as f:
+        f.write(b"RIFF" + bytes(40))
+    root = os.path.join(tmp, "rounds")
+    r = subprocess.run([sys.executable, REVIEW, good, odd, "--snapshot", root], capture_output=True, text=True)
+    assert r.returncode == 0 and "not measured" in open(os.path.join(root, "review.html"), encoding="utf-8").read(), r
+    with open(junk, "w") as f:
+        f.write("not audio")
+    r = subprocess.run([sys.executable, REVIEW, good, junk, "--snapshot", root], capture_output=True, text=True)
+    assert r.returncode == 1 and "junk.wav: not a WAV" in r.stderr and review.round_dirs(root)[-1][0] == 1, r
+print("ok review bad files")
