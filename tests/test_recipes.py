@@ -106,6 +106,7 @@ assert max(b[2] for b in sfx.mode_bank({"modes": "metal_bar", "freq": 300, "damp
 for capped in ({"modes": "metal_bar", "freq": 200, "damping": 0.25}, {"modes": [[1, 0, 15]], "freq": 200}):  # cap after damping
     assert max(b[2] for b in sfx.mode_bank(capped, 1)) == sfx.MAX_T60, capped
 assert sfx.key_warnings({"key": "C major", "layers": [{"modes": "glass", "freq": 440 * 2 ** (1 / 12), "size": 2 ** (1 / 12)}]}) == []
+assert sfx.modal_warnings({"layers": [{"modes": "glass", "freq": 100, "size": 4}]}) and not sfx.modal_warnings({"layers": [own]})
 t = time.perf_counter()
 x = sfx.render({"layers": [{"modes": [[1 + k * 1.37, -3 * k, 1.0] for k in range(8)], "freq": 300}]})
 took = time.perf_counter() - t

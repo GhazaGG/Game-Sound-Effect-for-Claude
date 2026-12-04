@@ -259,6 +259,17 @@ def key_warnings(patch):
     return out
 
 
+def modal_warnings(patch):
+    """Modes layers whose fundamental (freq / size) is below 30 Hz: sub-audio rings read as dozens of hits and waste headroom."""
+    out = []
+    for i, layer in enumerate(patch["layers"]):
+        f = layer.get("freq", 440)
+        if "modes" in layer and isinstance(f, (int, float)) and f / layer.get("size", 1) < 30:
+            out.append(f"{patch.get('name', '?')}: layer {i} modes fundamental {f / layer.get('size', 1):.1f} Hz (freq / size) "
+                       "is below 30 Hz: sub-audio, the doctor reads it as many hits; raise freq or lower size")
+    return out
+
+
 def validate(patch):
     """Raise ValueError listing every unknown key or bad value, with a 'did you mean' hint."""
     import difflib
@@ -829,7 +840,7 @@ def run_patch(path, args, out):
         return None
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
-    key_warn = key_warnings(patch)
+    key_warn = key_warnings(patch) + modal_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
     godot = args.godot
