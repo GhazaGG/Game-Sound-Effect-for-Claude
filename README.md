@@ -90,7 +90,7 @@ python skills/game-sfx/scripts/sfx.py skills/game-sfx/recipes/laser_retro.json -
 ```
 coin_cartoon.wav  0.594s
   peak -6.4 dBFS (true -6.1) | -16.0 LUFS (max momentary -14.2) | crest 12.1 dB | centroid 3452 Hz
-  energy <80Hz 0% | 2-5kHz 41% | >16kHz 0.0% | lead 0 ms
+  energy <80Hz 0% | 2-5kHz 41% | >16kHz 0.0% | silence 0 ms
   attack 5 ms | decay 400 ms | hits 1 | pitch rising +7.1 st (994->1495 Hz)
   OK no problems found
 ```
