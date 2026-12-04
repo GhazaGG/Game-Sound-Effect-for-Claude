@@ -27,7 +27,7 @@ FILTERS = ("lowpass", "highpass", "bandpass")
 
 # Every key the engine reads. Anything else is a typo that would otherwise be silently ignored.
 SCHEMA = {
-    "patch": {"name", "description", "duration", "layers", "master", "vary", "expect", "render"},
+    "patch": {"name", "description", "duration", "layers", "master", "vary", "expect", "render", "key"},
     "layer": {"wave", "freq", "duty", "detune_cents", "env", "filters", "drive", "gain_db", "at", "jitter",
               "fm", "partials", "vibrato", "file", "start", "length"},
     "env": {"attack", "hold", "release", "curve"},
@@ -71,6 +71,54 @@ def freq_hz(spec):
     return note_hz(spec)
 
 
+SCALES = {"major": (0, 2, 4, 5, 7, 9, 11), "minor": (0, 2, 3, 5, 7, 8, 10), "major pentatonic": (0, 2, 4, 7, 9),
+          "minor pentatonic": (0, 3, 5, 7, 10), "chromatic": tuple(range(12))}
+NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+
+def parse_key(text):
+    """"C major pentatonic", "C pentatonic" (= major pentatonic), "Am" (= A minor), "F#m pentatonic", "D" (= D major)
+    -> (tonic 0-11, scale intervals). Scales: major, minor, major pentatonic, minor pentatonic, chromatic."""
+    m = isinstance(text, str) and re.match(r"([A-Ga-g])([#b]?)(m?)(?:\s+(.+))?$", text.strip())
+    if not m:
+        raise ValueError(f"bad key {text!r} (e.g. \"C major pentatonic\", \"Am\"; scales: {', '.join(SCALES)})")
+    word = (m[4] or "").lower().strip()
+    word = {"": "major", "pentatonic": "major pentatonic"}.get(word, word)
+    if m[3]:  # "Am": minor, "Am pentatonic": minor pentatonic
+        word = {"major": "minor", "major pentatonic": "minor pentatonic"}.get(word, word)
+    if word not in SCALES:
+        raise ValueError(f"unknown scale {word!r} in key {text!r} (use: {', '.join(SCALES)})")
+    return (SEMI[m[1].upper()] + {"#": 1, "b": -1, "": 0}[m[2]]) % 12, SCALES[word]
+
+
+def key_warnings(patch):
+    """Held notes (a scalar freq, or a breakpoint value that is held or stepped to) more than 30 cents off the patch's key."""
+    if "key" not in patch:
+        return []
+    tonic, ivs = parse_key(patch["key"])
+    out = []
+    for i, layer in enumerate(patch["layers"]):
+        spec = layer.get("freq", 440)
+        if layer.get("wave") in ("sample", "noise"):
+            continue
+        if isinstance(spec, (list, tuple)):
+            held = {pt[1] for k, pt in enumerate(spec)
+                    if (k and (spec[k - 1][1] == pt[1] or spec[k - 1][0] == pt[0]))
+                    or (k + 1 < len(spec) and (spec[k + 1][1] == pt[1] or spec[k + 1][0] == pt[0]))}
+        else:
+            held = {spec}
+        for hz in sorted(held):
+            if not isinstance(hz, (int, float)) or hz <= 0:
+                continue
+            x = 69 + 12 * math.log2(hz / 440)
+            n = min((n for n in range(round(x) - 6, round(x) + 7) if (n - tonic) % 12 in ivs), key=lambda n: abs(n - x))
+            cents = (x - n) * 100
+            if abs(cents) > 30:
+                out.append(f"{patch.get('name', '?')}: layer {i} note {hz:g} Hz ({NAMES[n % 12]}{n // 12 - 1} {cents:+.0f}c?) "
+                           f"outside {patch['key']}")
+    return out
+
+
 def validate(patch):
     """Raise ValueError listing every unknown key or bad value, with a 'did you mean' hint."""
     import difflib
@@ -96,6 +144,11 @@ def validate(patch):
     n = (patch.get("render") or {}).get("variants", 0) if isinstance(patch.get("render"), dict) else 0
     if isinstance(n, bool) or not isinstance(n, int) or n < 0:
         errors.append(f"render.variants must be an integer >= 0, got {n!r}")
+    if "key" in patch:
+        try:
+            parse_key(patch["key"])
+        except ValueError as e:
+            errors.append(f"key: {e}")
     pitch = (patch.get("expect") or {}).get("pitch") if isinstance(patch.get("expect"), dict) else None
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
@@ -529,6 +582,9 @@ def run_patch(path, args, out):
     if args.only and name not in args.only and os.path.splitext(os.path.basename(path))[0] not in args.only:
         return {"skip": True}
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
+    key_warn = key_warnings(patch)
+    for w in key_warn:
+        print("WARN " + w)
     if args.godot:
         if not nvar:
             sys.exit("--godot needs --variants N (or render.variants in the patch)")
@@ -538,6 +594,7 @@ def run_patch(path, args, out):
     jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(nvar)] or [(name, args.seed, False, 0)]
     res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None,
            "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
+    res["counts"]["WARN"] += len(key_warn)
     written = []
     for stem, seed, variant, index in jobs:
         x = render(patch, seed, variant, index)

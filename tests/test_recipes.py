@@ -264,3 +264,31 @@ try:
 except ValueError as e:
     assert "layers[0].freq" in str(e) and "'H4'" in str(e) and "layers[1].freq" in str(e), e
 print("ok note names")
+
+# key: grammar, and WARN only for held notes more than 30 cents off the scale
+assert sfx.parse_key("C pentatonic") == sfx.parse_key("C major pentatonic") == (0, (0, 2, 4, 7, 9))
+assert sfx.parse_key("Am") == sfx.parse_key("A minor") == (9, sfx.SCALES["minor"])
+assert sfx.parse_key("F#m pentatonic") == (6, sfx.SCALES["minor pentatonic"]) and sfx.parse_key("Bb")[0] == 10
+for bad_key in ("H major", "C dorian", 5):
+    try:
+        sfx.validate({"layers": [{"wave": "sine"}], "key": bad_key})
+        raise AssertionError("bad key accepted")
+    except ValueError as e:
+        assert "key:" in str(e), e
+
+
+def kw(key, *freqs, wave="sine"):
+    return sfx.key_warnings({"name": "t", "key": key, "layers": [{"wave": wave, "freq": f} for f in freqs]})
+
+
+assert kw("C major pentatonic", 523.25, "C6", 1318.5, 880) == []  # C5, C6, E6, A5 are all in the scale
+w = kw("C major pentatonic", 1245)  # D#6 (1244.5 Hz) is 99 cents under E6, the nearest scale note
+assert len(w) == 1 and "layer 0 note 1245 Hz (E6 -99c?)" in w[0] and "outside C major pentatonic" in w[0], w
+assert kw("C major pentatonic", 1300) == []  # 25 cents from E6: within tolerance
+assert kw("C chromatic", 1245) == []
+assert kw("C major pentatonic", 1245, wave="noise") == []
+# sweep endpoints do not count; a held value and a step target do
+assert kw("C major pentatonic", [[0, 1245], [0.1, 523.25]]) == []
+assert len(kw("C major pentatonic", [[0, 1245], [0.1, 1245], [0.1, 523.25]])) == 1
+assert len(kw("C major pentatonic", [[0, 523.25], [0.1, 523.25], [0.1, 1245]])) == 1
+print("ok key")
