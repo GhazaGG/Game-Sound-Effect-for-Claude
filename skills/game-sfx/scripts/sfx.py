@@ -576,12 +576,18 @@ def retarget(patch, target):
 
 def expand(patterns):
     """Paths and globs (incl. **) -> sorted unique file list; Windows shells do not expand globs."""
-    out = []
+    out, seen = [], set()
     for pat in patterns:
         hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) else [pat]
         if not hits:
             sys.exit(f"no patch matches {pat!r}")
-        out += [h for h in hits if not os.path.isdir(h) and h not in out]
+        for h in hits:
+            if os.path.isdir(h):
+                continue
+            key = os.path.normcase(os.path.abspath(h))  # overlapping globs must not render a patch twice
+            if key not in seen:
+                seen.add(key)
+                out.append(h)
     return out
 
 

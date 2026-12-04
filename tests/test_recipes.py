@@ -341,6 +341,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run_sfx(os.path.join(tmp, "*", "*.json"), "-o", os.path.join(tmp, "o2"), "--mirror-dirs").returncode == 0
 print("ok output collisions")
 
+# overlapping globs render each patch once
+with tempfile.TemporaryDirectory() as tmp:
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
+    r = run_sfx(os.path.join(tmp, "*.json"), os.path.join(tmp, "ui_*.json"), os.path.join(tmp, ".", "ui_click.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 0 and r.stdout.count("ui_click.wav") == 1 and "summary" not in r.stdout, r
+print("ok glob dedupe")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
