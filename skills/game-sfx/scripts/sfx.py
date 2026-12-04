@@ -372,10 +372,13 @@ def modes_errors(layer, where):
             out.append(f"{where}: every mode is at or above {0.45 * SR:.0f} Hz (lowest {lowest:.0f} Hz), the layer would be "
                        "silent; lower freq or raise size")
     strike = layer.get("strike", {})
-    for k in ("hardness", "position"):
-        v = strike.get(k, 0.5) if isinstance(strike, dict) else 0.5
-        if not (num(v) and 0 <= v <= 1):
-            out.append(f"{where}.strike.{k}: must be a number from 0 to 1, got {v!r}")
+    v = strike.get("hardness", 0.5) if isinstance(strike, dict) else 0.5
+    if not (num(v) and 0 <= v <= 1):
+        out.append(f"{where}.strike.hardness: must be a number from 0 to 1, got {v!r}")
+    v = strike.get("position", 0.5) if isinstance(strike, dict) else 0.5
+    if not (num(v) and 0 < v < 1):  # the very ends are a node of every mode: all would sit on the 0.1 floor
+        out.append(f"{where}.strike.position: must be a number between 0 and 1 (not 0 or 1, the ends are a node "
+                   f"of every mode), got {v!r}")
     return out
 
 

@@ -115,7 +115,8 @@ for bad_layer, want in (({"modes": "metal_bra"}, "did you mean 'metal_bar'?"), (
                   ({"modes": "glass", "strike": {"hardnes": 1}}, "did you mean 'hardness'?"), ({"modes": "glass", "size": 0}, "size: must be"),
                   ({"modes": "glass", "partials": [[1, 0, 1]]}, "remove 'partials'"), ({"wave": "sine", "damping": 2}, "only works on a layer with 'modes'"),
                   ({"modes": "glass", "freq": [[0, 400], [0.1, 800]]}, "no sweep"), ({"modes": [[1 + k, 0, 0.1] for k in range(33)]}, "at most 32"),
-                  ({"modes": "glass", "freq": 21000}, "every mode is at or above")):
+                  ({"modes": "glass", "freq": 21000}, "every mode is at or above"),
+                  ({"modes": "glass", "strike": {"position": 0}}, "strike.position")):
     try:
         sfx.validate({"layers": [bad_layer]})
         raise AssertionError(f"accepted {bad_layer}")
