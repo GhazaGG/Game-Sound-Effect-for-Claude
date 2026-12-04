@@ -54,17 +54,18 @@ ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequenc
 # Decay model (Klatzky, Pai & Krotkov 2000, "Perception of material from contact sounds", Presence 9(4);
 # after Wildes & Richards 1980): a mode at f Hz falls by 1/e in d/f seconds, d = 1/(pi * tan(phi)), tan(phi) = the
 # material's internal friction (loss factor). So T60 = 6.91 * d / f: higher modes die sooner, which is what makes a
-# struck object sound like one material. Listeners in that paper called sounds glass from log10(d) = 2.10 (d ~ 126)
-# and steel from 2.65 (d ~ 450); rubber and wood sat near 0.46-0.50 (d ~ 3).
-# Ratios: John Bower's measured list in the Csound manual, "Appendix: Modal Frequency Ratios"
+# struck object sound like one material. In that paper's Experiment 4, half the listeners called a sound glass at
+# log10(d) = 2.10 (d ~ 126) and steel at 2.65 (d ~ 450); rubber and wood sat near 0.46-0.50 (d ~ 3). Their stimuli were
+# clamped-clamped bars struck at 0.61 of the length with d from 3 to 300, so the steel value is extrapolated past them.
+# Ratios: the list John Bower compiled for the Csound manual, "Appendix: Modal Frequency Ratios"
 # (https://csound.com/manual/misc/modalfreq/), unless noted.
 MATERIALS = {
-    # Csound/Bower "uniform wooden bar" (lower than ideal-beam ratios: thick wood shears). d = 10 is my choice: between the
-    # perceptual wood boundary (~3) and wood's loss factor ~0.01 (d ~ 32), short enough for a knock, long enough to ring.
+    # Csound/Bower "uniform wooden bar" (lower than ideal-beam ratios: thick wood shears). d = 10 is my choice, above the paper's
+    # wood value (~3.2) and below wood's loss factor ~0.01 (d ~ 32): short enough for a knock, long enough to ring.
     "wood_bar": ((1, 2.572, 4.644, 6.984, 9.723, 12), 10),
     # Csound/Bower "red cedar wood plate": a thin board, e.g. a box side or a door panel. d as wood_bar (choice).
     "wood_plate": ((1, 1.47, 2.09, 2.56), 10),
-    # Csound/Bower "uniform aluminum bar" (matches the free-free beam 1, 2.756, 5.404, 8.933). d = 450: Klatzky et al. steel.
+    # Csound/Bower "uniform aluminum bar" (matches the free-free beam 1, 2.756, 5.404, 8.933). d = 450: Klatzky et al. steel (extrapolated, see above).
     "metal_bar": ((1, 2.756, 5.423, 8.988, 13.448, 18.68), 450),
     # Csound/Bower "pot lid": a measured metal dish, used as the plate (no free-plate table found that I could verify). d as metal_bar.
     "metal_plate": ((1, 3.2, 6.23, 6.27, 9.92, 14.15), 450),
@@ -73,8 +74,8 @@ MATERIALS = {
     # No measured ceramic table found: a mug or bowl is a cup shell too, so the wine-glass ratios (approximation).
     # d = 40 is my choice: between wood and glass (fired clay rings, but duller than glass).
     "ceramic": ((1, 2.32, 4.25, 6.63, 9.38), 40),
-    # No plastic ratio table found: free-free beam ratios (a generic stiff object). d = 3 is my choice: plastics such as ABS
-    # damp "rubber-like" (loss factor ~0.1 -> d ~ 3) and listeners hear d ~ 3 as rubber/wood, i.e. a dead "tock".
+    # No plastic ratio table found: free-free beam ratios (a generic stiff object). d = 3 is my choice, deader than the
+    # material: glassy plastics have loss factors ~0.01-0.05 (d ~ 6-30), but listeners hear d ~ 3 as rubber/wood, a dead "tock".
     "plastic": ((1, 2.756, 5.404, 8.933), 3),
 }
 MODE_GAIN_DB = -4  # per mode step down (mode k starts k * -4 dB); my choice, STK's ModalBar presets also fall 6-14 dB
@@ -108,7 +109,7 @@ def exciter(strike, rng):
     """Strike force pulse, area 1, 5 ms wide (soft mallet, hardness 0) down to 0.2 ms (hard, hardness 1), log-spaced.
     A wide pulse cannot excite modes above ~1/width, so softer = darker. Hard hits add a little contact noise.
     Gaussian, not a raised cosine: a 5 ms raised cosine has a spectral null at 400 Hz that silenced a 400 Hz mode.
-    sigma = width / 6, so the pulse is -5 dB at 1/width Hz, -19 dB at 2/width, -43 dB at 3/width."""
+    sigma = width / 6, so the pulse is -5 dB at 1/width Hz, -19 dB at 2/width, about -41 dB at 3/width (the Gaussian is cut at +-3 sigma)."""
     h = strike.get("hardness", 0.5)
     w = max(3, round(SR * 0.005 * 0.04 ** h))
     sig = w / 6
@@ -117,7 +118,7 @@ def exciter(strike, rng):
     ex = [v / area for v in ex]
     nl = int(0.001 * SR)
     ex += [0.0] * max(0, nl - w)
-    amp = 0.25 * h * h * 2 / w  # up to a quarter of the pulse peak, only really there above hardness ~0.5
+    amp = 0.25 * h * h * 2 / w  # up to ~0.21 of the pulse peak (hardness 1), ~0.05 at 0.5
     for i in range(nl):
         ex[i] += amp * rng.uniform(-1, 1) * (1 - i / nl) ** 2
     return ex
