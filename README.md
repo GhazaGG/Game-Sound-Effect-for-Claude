@@ -110,6 +110,9 @@ Listen to them in [`examples/`](examples/).
 | `coin_retro` | retro | Two-note square pickup |
 | `jump_retro` | retro | Detuned square sweeping up |
 | `hoof_dirt_foley` | grounded | **Recorded** CC0 hoof impact + dirt texture, 4 paired variants (approved by ear in a Unity prototype) |
+| `chest_knock_wood` | grounded | Knuckle knock on a hollow wooden chest (**modal** wood plate + box cavity) |
+| `metal_drop` | grounded | Small metal object dropped: a **modal** ring and bounces that get smaller and closer |
+| `glass_clink` | grounded | Two wine glasses touching: **modal** glass, the two rings beat |
 | `laser_retro` | retro | Square zap diving 1500 → 300 Hz with a tick |
 | `powerup_retro` | retro | Fast rising square arpeggio, two octaves up |
 | `explosion_retro` | retro | Noise crack, closing rumble, driven sub drop |
