@@ -285,7 +285,7 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 | Hit, synth placeholder (`hit`) | Noise snap (HP 2 kHz, 15 ms) + driven sine 160→55 Hz (150 ms) + band-pass noise 1200→400 Hz crunch. For a grounded game, replace it with recorded impacts. |
 | Hoof / footstep, grounded ✓ (`hoof_dirt_foley`) | **The foley pattern**: shared CC0 hoof impact (HP 150, LP 3.5 kHz, -3 dB) + dirt texture cut, reverb 0.05, -19 LUFS, 4 paired variants. Approved by ear. |
 | Knock on wood (`chest_knock_wood`, awaiting ear check) | `wood_plate` modes at 300 Hz, hardness 0.6, + a box-cavity mode pair at 130 Hz (T60 0.12 s) + a 9 ms noise tick, -16 LUFS |
-| Metal drop (`metal_drop`, awaiting ear check) | `metal_bar` at 880 Hz, damping 2, struck at 0 / 0.2 / 0.34 / 0.43 / 0.49 s: each bounce -5 dB, softer and at another `position`, + noise ticks, reverb 0.1 |
+| Metal drop (`metal_drop`, awaiting ear check) | `metal_bar` at 880 Hz, damping 8 (a longer ring buries the bounces), struck at 0 / 0.2 / 0.34 / 0.44 / 0.52 s: bounces at -3 / -5 / -7 / -7 dB, each softer and at another `position`, + a noise tick (-16 dB) on every strike, reverb 0.1. The doctor reads 4-7 hits for the 5 strikes |
 | Glass clink (`glass_clink`, awaiting ear check) | Two `glass` layers at A5 and 1010 Hz (they beat), hardness 0.9 near the rim, + a 4 ms tick above 5 kHz, -18 LUFS |
 | Hit, cartoon ✓ | "Bonk": driven sine 300→70 Hz + woodblock partials at 520 Hz + soft cloth slap, reverb 0.1 |
 | UI click ✓ | Noise tick (HP 3 kHz, 6 ms) + triangle 2000→1700 Hz (25 ms), master HP 300 Hz, -20 LUFS |

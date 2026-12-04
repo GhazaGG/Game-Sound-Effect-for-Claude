@@ -1,51 +1,51 @@
 {
   "name": "metal_drop",
-  "description": "Small metal object dropped on a hard floor: a metal-bar ring struck hard, then bounces that get quieter, softer and closer together, each landing on a different spot of the object. Damped so it stops in about a second.",
+  "description": "Small metal object dropped on a hard floor: a metal-bar ring struck hard, then four bounces that get quieter, softer and closer together, each landing on a different spot of the object. Damped hard (8) so each bounce stands out and it stops in under a second.",
   "layers": [
     {
       "modes": "metal_bar",
       "freq": 880,
-      "damping": 2,
+      "damping": 8,
       "strike": {"hardness": 0.85, "position": 0.2}
     },
     {
       "modes": "metal_bar",
       "freq": 880,
-      "damping": 2,
+      "damping": 8,
       "strike": {"hardness": 0.75, "position": 0.35},
       "at": [0.2],
-      "jitter": {"time": 0.015},
-      "gain_db": -6
+      "jitter": {"time": 0.008},
+      "gain_db": -7
     },
     {
       "modes": "metal_bar",
       "freq": 880,
-      "damping": 2,
+      "damping": 8,
       "strike": {"hardness": 0.65, "position": 0.1},
       "at": [0.34],
-      "jitter": {"time": 0.01},
-      "gain_db": -11
+      "jitter": {"time": 0.008},
+      "gain_db": -5
     },
     {
       "modes": "metal_bar",
       "freq": 880,
-      "damping": 2,
+      "damping": 8,
       "strike": {"hardness": 0.55, "position": 0.45},
-      "at": [0.43, 0.49],
-      "jitter": {"time": 0.006, "gain_db": 2},
-      "gain_db": -16
+      "at": [0.44, 0.52],
+      "jitter": {"time": 0.008, "gain_db": 1},
+      "gain_db": -7
     },
     {
       "wave": "noise",
-      "at": [0, 0.2, 0.34],
+      "at": [0, 0.2, 0.34, 0.44, 0.52],
       "env": {"attack": 0.0005, "hold": 0.001, "release": 0.01, "curve": 3},
       "filters": [{"type": "bandpass", "cutoff": 3500, "q": 0.7}],
-      "jitter": {"time": 0.01, "gain_db": 3},
-      "gain_db": -18
+      "jitter": {"time": 0.008, "gain_db": 2},
+      "gain_db": -16
     }
   ],
   "master": {"lufs": -16, "peak_db": -1, "highpass": 120, "reverb": {"mix": 0.1, "decay": 0.4}},
   "vary": {"pitch": 2, "gain_db": 2},
   "render": {"variants": 4},
-  "expect": {"duration": [0.8, 2.5], "centroid": [800, 3500]}
+  "expect": {"duration": [0.7, 1.5], "centroid": [800, 3500], "hits": [4, 7]}
 }
