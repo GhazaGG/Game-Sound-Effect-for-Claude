@@ -47,5 +47,5 @@
   "master": {"lufs": -16, "peak_db": -1, "highpass": 120, "reverb": {"mix": 0.1, "decay": 0.4}},
   "vary": {"pitch": 2, "gain_db": 2},
   "render": {"variants": 4},
-  "expect": {"duration": [0.7, 1.5], "centroid": [800, 3500], "hits": [4, 7]}
+  "expect": {"duration": [0.7, 1.5], "centroid": [800, 3500], "hits": [4, 5]}
 }
