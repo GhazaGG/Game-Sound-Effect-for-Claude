@@ -195,7 +195,7 @@ def validate(patch):
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
     ex = patch["expect"] if isinstance(patch.get("expect"), dict) else {}
-    if "ref" in ex and not isinstance(ex["ref"], str):
+    if "ref" in ex and (not isinstance(ex["ref"], str) or not ex["ref"].strip()):
         errors.append("expect.ref must be a file path (relative to the patch file)")
     if "ref_distance" in ex and (isinstance(ex["ref_distance"], bool) or not isinstance(ex["ref_distance"], (int, float))
                                  or ex["ref_distance"] <= 0 or "ref" not in ex):
