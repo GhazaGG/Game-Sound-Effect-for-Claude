@@ -5,6 +5,7 @@
                    [--ogg | --wav] [--png]
   python review.py "out/*.wav" --snapshot sfx/review   # keep this render as sfx/review/vN, page shows every round
   python review.py --rounds sfx/review                 # rebuild the page from the kept rounds
+  python review.py --record sfx/review v2 results.txt  # the user's pasted "Copy results" -> rounds.json ("-" = stdin)
 
 
 Variants (name_01..N) are grouped under one sound. Audio is embedded as data: URIs, so the
@@ -436,6 +437,49 @@ def round_sounds(root, desc):
     return sounds, by_round[0][0]
 
 
+LINE = re.compile(r"(?:(keep|redo)\b)?\s*(?:(\d{1,2})\s*/\s*10)?\s*(★)?\s*(?:\((.*)\))?", re.I | re.S)
+
+
+def parse_line(line):
+    """'coin: keep 8/10 ★ (bright, love it)' -> ('coin', {line, verdict, score, best, notes}); None for headers and blanks.
+    A line in another shape is kept verbatim in "line" with no fields."""
+    line = line.strip()
+    if not line or line.startswith("#") or ":" not in line:
+        return None
+    name, _, rest = line.partition(":")
+    rest = rest.strip()
+    out = {"line": rest}
+    m = LINE.fullmatch(rest)
+    if m and rest:
+        verdict, score, best, notes = m.groups()
+        out.update(verdict=(verdict or "").lower(), score=int(score) if score else None, best=bool(best), notes=notes or "")
+    return name.strip(), out
+
+
+def record(root, label, text):
+    """Store the user's verdicts for round `label` in root/rounds.json. Returns {name: verdict}."""
+    head = re.search(r"^#.*·\s*(v\d+)\s*$", text, re.M)
+    if head and head.group(1) != label:
+        print(f"WARN these results are from round {head.group(1)}, recording them as {label}")
+    if not os.path.isdir(os.path.join(root, label)):
+        print(f"WARN {os.path.join(root, label)} does not exist")
+    got = dict(filter(None, map(parse_line, text.splitlines())))
+    for name, v in got.items():
+        if "verdict" not in v:
+            print(f"WARN {name}: could not read {v['line']!r}, kept it verbatim")
+    info = load_rounds(root)
+    info.setdefault(label, {}).setdefault("verdicts", {}).update(got)
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, "rounds.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(info, f, indent=2, ensure_ascii=False)
+    keep = [n for n, v in got.items() if v.get("verdict") == "keep"]
+    redo = [n for n, v in got.items() if v.get("verdict") == "redo"]
+    best = [n for n, v in got.items() if v.get("best")]
+    print(f"{label}: {len(got)} verdicts -> {os.path.join(root, 'rounds.json')}")
+    print(f"  keep {len(keep)}: {', '.join(keep)}\n  redo {len(redo)}: {', '.join(redo)}" + (f"\n  best: {', '.join(best)}" if best else ""))
+    return got
+
+
 def main():
     sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -449,7 +493,21 @@ def main():
     ap.add_argument("--png", action="store_true", help="add a small spectrogram per file")
     ap.add_argument("--snapshot", metavar="DIR", help="copy the files into DIR/vN (next free N), then show every round")
     ap.add_argument("--rounds", metavar="DIR", help="build the page from the rounds kept in DIR (no files needed)")
+    ap.add_argument("--record", nargs=3, metavar=("DIR", "vN", "FILE"), help="store pasted results (FILE, - = stdin) in DIR/rounds.json")
     args = ap.parse_args()
+    if args.record:
+        if args.files or args.snapshot or args.rounds:
+            ap.error("--record takes only DIR vN FILE")
+        root, label, src = args.record
+        if not re.fullmatch(r"v\d+", label):
+            ap.error(f"--record: round must look like v2, not {label!r}")
+        if src == "-":
+            text = sys.stdin.buffer.read().decode("utf-8-sig", "replace")
+        else:
+            with open(src, encoding="utf-8-sig") as f:
+                text = f.read()
+        record(root, label, text)
+        return
     if args.snapshot and args.rounds:
         ap.error("--snapshot already shows every round in its folder; use one of them")
     if bool(args.files) == bool(args.rounds):

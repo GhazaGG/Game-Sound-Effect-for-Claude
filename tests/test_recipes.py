@@ -579,3 +579,24 @@ with tempfile.TemporaryDirectory() as tmp:
     text = open(os.path.join(root, "review.html"), encoding="utf-8").read()
     assert r.returncode == 0 and "too thin: the end" in text and "added a triangle an octave below" in text, r
 print("ok review rounds")
+
+# --record: pasted "Copy results" text -> rounds.json, fields round-trip through format_line, lines kept verbatim
+cases = [("coin", "keep", 8, True, "bright: love it (the end, mostly)"), ("jump", "redo", 4, False, "too thin at the end"),
+         ("ui_click", "", 10, False, ""), ("hit", "", None, True, "like v1 (but more weight)"), ("laser", "redo", None, False, "")]
+pasted = "# SFX review · v2\n\n" + "\n".join(review.format_line(*c) for c in cases) + "\nexplosion: louder please\n"
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "v2"))
+    src = os.path.join(tmp, "results.txt")
+    with open(src, "w", encoding="utf-8") as f:
+        f.write(pasted)
+    r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v2", src], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0 and "WARN explosion" in r.stdout and "WARN these results" not in r.stdout, r
+    got = json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v2"]["verdicts"]
+    for name, verdict, score, best, notes in cases:
+        v = got[name]
+        assert (v["verdict"], v["score"], v["best"], v["notes"]) == (verdict, score, best, notes), (name, v)
+        assert review.format_line(name, v["verdict"], v["score"], v["best"], v["notes"]) == f"{name}: {v['line']}"
+    assert got["explosion"] == {"line": "louder please"}
+    r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v3", "-"], input=pasted.encode(), capture_output=True)
+    assert r.returncode == 0 and b"from round v2" in r.stdout, r  # header names another round
+print("ok review --record")
