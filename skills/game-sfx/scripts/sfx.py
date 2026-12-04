@@ -29,7 +29,7 @@ FILTERS = ("lowpass", "highpass", "bandpass")
 SCHEMA = {
     "patch": {"name", "description", "duration", "layers", "master", "vary", "expect", "render", "key"},
     "layer": {"wave", "freq", "duty", "detune_cents", "env", "filters", "drive", "gain_db", "at", "jitter",
-              "fm", "partials", "vibrato", "file", "start", "length", "lead"},
+              "fm", "partials", "vibrato", "file", "start", "length", "lead", "modes", "strike", "size", "damping"},
     "env": {"attack", "hold", "release", "curve"},
     "filter": {"type", "cutoff", "q"},
     "master": {"lufs", "peak_db", "highpass", "reverb", "limit_db"},
@@ -39,6 +39,7 @@ SCHEMA = {
     "render": {"variants"},
     "fm": {"ratio", "index"},
     "vibrato": {"rate", "depth"},
+    "strike": {"hardness", "position"},
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
                "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow"},
 }
@@ -79,6 +80,69 @@ MATERIALS = {
 MODE_GAIN_DB = -4  # per mode step down (mode k starts k * -4 dB); my choice, STK's ModalBar presets also fall 6-14 dB
 MAX_T60 = 3.0  # s; d / f gives a low metal mode 10 s+, longer than any game hit wants (radiation and mounts damp it too)
 MAX_MODES = 32
+
+
+def mode_bank(layer, pitch):
+    """[(Hz, linear gain, T60 s), ...] for a modal layer, after size, damping, strike position and the 0.45 * SR limit."""
+    f0 = freq_hz(layer.get("freq", 440)) * pitch / layer.get("size", 1)
+    damping = layer.get("damping", 1)
+    spec = layer["modes"]
+    if isinstance(spec, str):
+        ratios, d = MATERIALS[spec]
+        spec = [[r, MODE_GAIN_DB * k, min(6.91 * d / (f0 * r), MAX_T60)] for k, r in enumerate(ratios)]
+    pos = layer.get("strike", {}).get("position")
+    bank = []
+    for k, (ratio, gdb, t60) in enumerate(spec[:MAX_MODES], 1):
+        f = f0 * ratio
+        if f >= 0.45 * SR:
+            continue
+        # Strike position: a simply supported beam's mode k has shape sin(pi k x), so a hit at x excites it by |sin(pi k pos)|.
+        # Exact only for that beam; for plates and shells it is a rough "middle = low modes, edge = high modes" control.
+        # Floor 0.1 (-20 dB): real objects never have perfect nodes.
+        w = max(abs(math.sin(math.pi * k * pos)), 0.1) if pos is not None else 1.0
+        bank.append((f, 10 ** (gdb / 20) * w, t60 / damping))
+    return bank
+
+
+def exciter(strike, rng):
+    """Strike force pulse, area 1, 5 ms wide (soft mallet, hardness 0) down to 0.2 ms (hard, hardness 1), log-spaced.
+    A wide pulse cannot excite modes above ~1/width, so softer = darker. Hard hits add a little contact noise.
+    Gaussian, not a raised cosine: a 5 ms raised cosine has a spectral null at 400 Hz that silenced a 400 Hz mode.
+    sigma = width / 6, so the pulse is -5 dB at 1/width Hz, -19 dB at 2/width, -43 dB at 3/width."""
+    h = strike.get("hardness", 0.5)
+    w = max(3, round(SR * 0.005 * 0.04 ** h))
+    sig = w / 6
+    ex = [math.exp(-0.5 * ((i + 0.5 - w / 2) / sig) ** 2) for i in range(w)]
+    area = sum(ex)
+    ex = [v / area for v in ex]
+    nl = int(0.001 * SR)
+    ex += [0.0] * max(0, nl - w)
+    amp = 0.25 * h * h * 2 / w  # up to a quarter of the pulse peak, only really there above hardness ~0.5
+    for i in range(nl):
+        ex[i] += amp * rng.uniform(-1, 1) * (1 - i / nl) ** 2
+    return ex
+
+
+def modal(bank, n, strike, rng):
+    """Two-pole resonator per mode, y[i] = 2r cos(w) y[i-1] - r^2 y[i-2] + g x[i], r = exp(-6.91 / (T60 * SR)),
+    driven by the strike; the sum is normalized to peak 1 so `gain_db` means the same as on other layers."""
+    ex = exciter(strike, rng)
+    ne = min(len(ex), n)
+    out = [0.0] * n
+    for f, gain, t60 in bank:
+        w = 2 * math.pi * f / SR
+        r = math.exp(-6.91 / (t60 * SR))
+        c1, c2, g = 2 * r * math.cos(w), r * r, gain * math.sin(w)  # sin(w): a unit impulse rings at amplitude `gain`
+        m = min(n, ne + int(t60 * SR * 4 / 3))  # stop at -80 dB: saves most of the work on short modes
+        y1 = y2 = 0.0
+        for i in range(ne):
+            y1, y2 = c1 * y1 - c2 * y2 + g * ex[i], y1
+            out[i] += y1
+        for i in range(ne, m):
+            y1, y2 = c1 * y1 - c2 * y2, y1
+            out[i] += y1
+    peak = max(map(abs, out), default=0) or 1.0
+    return [v / peak for v in out]
 
 
 NOTE_RE = re.compile(r"([A-Ga-g])([#b]?)(-?\d+)$")
@@ -145,6 +209,9 @@ def held_notes(layer):
     env = layer.get("env", {})
     length = max(env.get("attack", 0.002), 0.0005) + max(env.get("hold", 0.0), 0.0) + max(env.get("release", 0.1), 0.005)
     spec = layer.get("freq", 440)
+    if "modes" in layer:  # sounds at freq / size; how long depends on the material, so count it as held
+        size = layer.get("size", 1)
+        return {spec / size: 1.0} if isinstance(spec, (int, float)) and isinstance(size, (int, float)) and size > 0 else {}
     if not isinstance(spec, (list, tuple)):
         return {spec: length}
     held = {}
@@ -240,7 +307,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         for j, flt in enumerate(layer.get("filters", [])):
@@ -412,6 +479,10 @@ def render_layer(layer, rng, pitch, gain_db):
             x.append(src[k] + (src[k + 1] - src[k]) * (p - k))
         dur = len(x) / SR
         env = {"attack": 0.001, "hold": max(0.0, dur - 0.011), "release": 0.01, "curve": 1, **layer.get("env", {})}
+    elif "modes" in layer:  # the T60s shape the decay; the env only guards the ends: hold 75%, fade the last 25% to 0
+        bank = mode_bank(layer, pitch)
+        ring = max((t for _, _, t in bank), default=0.05)
+        env = {"attack": 0.0005, "hold": 0.75 * ring, "release": 0.25 * ring, "curve": 1, **layer.get("env", {})}
     else:
         env = layer.get("env", {})
     a = max(env.get("attack", 0.002), 0.0005)  # floor = no start click
@@ -423,6 +494,8 @@ def render_layer(layer, rng, pitch, gain_db):
         n = min(n, len(x))
         x = x[:n]
         r = max(0.005, n / SR - a - h)
+    elif "modes" in layer:
+        x = modal(bank, n, layer.get("strike", {}), rng)
     else:
         x = synth(layer, kind, n, pitch, rng)
 
