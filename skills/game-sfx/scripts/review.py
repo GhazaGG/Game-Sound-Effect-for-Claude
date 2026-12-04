@@ -60,10 +60,11 @@ def expand(patterns, quiet=False, base=None):
 def group(items):
     """[(file, rel)] (or plain paths) -> {sound name: [files]}. name_01..N become one sound, a WAV beats an
     OGG of the same name, and a sound in a sub-folder is named folder/name. Two files with one name is an error."""
-    stems, clash = {}, {}
+    stems, clash, folded = {}, {}, {}
     for it in items:
         path, rel = (it, os.path.basename(it)) if isinstance(it, str) else it
         stem = os.path.splitext(rel)[0]
+        stem = folded.setdefault(stem.lower(), stem)  # Coin and coin are one file on Windows/macOS disks
         old = stems.get(stem)
         if old and old.lower().endswith(".wav") == path.lower().endswith(".wav"):
             clash.setdefault(stem, [old]).append(path)
