@@ -5,8 +5,7 @@
     {
       "modes": "glass",
       "freq": "A5",
-      "strike": {"hardness": 0.9, "position": 0.15},
-      "lead": true
+      "strike": {"hardness": 0.9, "position": 0.15}
     },
     {
       "modes": "glass",

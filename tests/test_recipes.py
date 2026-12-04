@@ -64,6 +64,11 @@ for mat in sfx.MATERIALS:
     assert abs(x[0]) < 1e-3 and abs(x[-1]) < 1e-3 and m["hits"] == 1, (mat, m["hits"])
     decay[mat] = m["decay_ms"]
 assert min(decay["glass"], decay["metal_bar"]) > decay["wood_bar"] > decay["plastic"], decay
+for path in recipes:  # the pitch tracker misreads inharmonic modes (a wood plate "rises" an octave): never judge them on it
+    patch = sfx.load_patch(path)
+    if any("modes" in ly for ly in patch["layers"]):
+        assert "pitch" not in patch.get("expect", {}), f"{path}: expect.pitch on a modal patch"
+        assert not any(ly.get("lead") and "modes" in ly for ly in patch["layers"]), f"{path}: lead on a modes layer"
 cent = [doctor.analyze(sfx.render({"layers": [{"modes": "metal_bar", "freq": 400, "strike": {"hardness": h}}]}), sfx.SR)[0]["centroid"]
         for h in (0, 0.5, 1)]
 assert cent[0] < cent[1] < cent[2], cent

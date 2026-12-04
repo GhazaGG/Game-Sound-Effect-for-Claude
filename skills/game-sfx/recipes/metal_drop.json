@@ -6,8 +6,7 @@
       "modes": "metal_bar",
       "freq": 880,
       "damping": 2,
-      "strike": {"hardness": 0.85, "position": 0.2},
-      "lead": true
+      "strike": {"hardness": 0.85, "position": 0.2}
     },
     {
       "modes": "metal_bar",

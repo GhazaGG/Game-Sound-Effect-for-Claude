@@ -5,8 +5,7 @@
     {
       "modes": "wood_plate",
       "freq": 300,
-      "strike": {"hardness": 0.6, "position": 0.3},
-      "lead": true
+      "strike": {"hardness": 0.6, "position": 0.3}
     },
     {
       "modes": [[1, 0, 0.12], [1.9, -10, 0.06]],

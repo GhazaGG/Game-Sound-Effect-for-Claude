@@ -121,6 +121,8 @@ You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch play
 | `wood_plate` | Box side, door, crate, table top | 0.1 s |
 | `plastic` | Crate, toy, case: a dead "tock" | 0.03 s |
 
+**Don't trust the doctor's pitch on `modes` layers**, and don't set `expect.pitch` or `lead` on them. Modes are inharmonic: the tracker locks onto whatever pair of modes looks like harmonics, and that changes as the high modes die. `wood_plate` (1, 1.47, 2.09) looks like harmonics 2, 3, 4 of half the fundamental, so a plain knock reads "rising +12 st"; two glasses read "falling". Judge modal sounds by decay, centroid and hits.
+
 Ring time scales with 1 / frequency: a lower `freq` or a bigger `size` rings longer, as real objects do. Ratios and damping come from measured tables and a material-perception study; ceramic and plastic are approximations (sources in `sfx.py`, `MATERIALS`).
 
 ### The foley pattern (proven by ear)
