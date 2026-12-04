@@ -312,6 +312,25 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 1 and "total: 2 sounds" in r.stdout, r
 print("ok render errors")
 
+# --godot in a batch: one-shot patches are skipped with a WARN; a folder outside any Godot project fails before rendering
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "src")
+    os.makedirs(src)
+    shutil.copy(os.path.join(RDIR, "ui_click.json"), src)
+    with open(os.path.join(RDIR, "coin_retro.json"), encoding="utf-8") as f:
+        pj = json.load(f)
+    pj["render"] = {"variants": 2}
+    with open(os.path.join(src, "coin_retro.json"), "w") as f:
+        json.dump(pj, f)
+    r = run_sfx(os.path.join(src, "*.json"), "-o", os.path.join(tmp, "g", "audio"), "--godot")
+    assert r.returncode == 1 and "project.godot" in r.stderr and not os.path.exists(os.path.join(tmp, "g")), r
+    os.makedirs(os.path.join(tmp, "g"))
+    open(os.path.join(tmp, "g", "project.godot"), "w").close()
+    r = run_sfx(os.path.join(src, "*.json"), "-o", os.path.join(tmp, "g", "audio"), "--godot")
+    assert r.returncode == 0 and "ui_click: --godot skipped" in r.stdout, r
+    assert sorted(f for f in os.listdir(os.path.join(tmp, "g", "audio")) if f.endswith(".tres")) == ["coin_retro.tres"]
+print("ok --godot batch")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)

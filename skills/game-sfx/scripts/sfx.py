@@ -601,9 +601,14 @@ def run_patch(path, args, out):
     key_warn = key_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
-    if args.godot:
-        if not nvar:
+    godot = args.godot
+    if godot and not nvar:
+        if not args.batch:
             sys.exit("--godot needs --variants N (or render.variants in the patch)")
+        key_warn.append(f"{name}: --godot skipped, a one-shot patch has no variant set (use render.variants or --variants)")
+        print("WARN " + key_warn[-1])
+        godot = False
+    if godot:
         godot_root(out)  # fail before rendering
     os.makedirs(out, exist_ok=True)
 
@@ -632,7 +637,7 @@ def run_patch(path, args, out):
         res["lufs"].append(metrics.get("lufs"))
         if res["pitch"] is None and metrics.get("pitch"):
             res["pitch"] = f"{metrics['pitch']} {metrics['pitch_st']:+.1f} st"
-    if args.godot:
+    if godot:
         if args.ogg and any(w.endswith(".wav") for w in written):
             print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
         write_godot(out, name, written)
@@ -676,11 +681,24 @@ def main():
             base = os.path.commonpath([os.path.dirname(os.path.abspath(p)) for p in paths])
         except ValueError:
             sys.exit("--mirror-dirs: the patches are on different drives, so there is no common folder to mirror")
+    outs = {}
+    for path in paths:
+        outs[path] = args.out
+        if args.mirror_dirs:
+            outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
+    args.batch = len(paths) > 1
+    if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders
+        problems = []
+        for out in dict.fromkeys(outs.values()):
+            try:
+                godot_root(out)
+            except SystemExit as ex:
+                problems.append(str(ex))
+        if problems:
+            sys.exit("\n".join(problems))
     results, bad = [], False
     for path in paths:
-        out = args.out
-        if args.mirror_dirs:
-            out = os.path.normpath(os.path.join(out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
+        out = outs[path]
         try:
             r = run_patch(path, args, out)
         except Exception as ex:  # a render-time error (missing sample, ...) must not end the batch
