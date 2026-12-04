@@ -283,7 +283,7 @@ def kw(key, *freqs, wave="sine"):
 
 assert kw("C major pentatonic", 523.25, "C6", 1318.5, 880) == []  # C5, C6, E6, A5 are all in the scale
 w = kw("C major pentatonic", 1245)  # D#6 (1244.5 Hz) is 99 cents under E6, the nearest scale note
-assert len(w) == 1 and "layer 0 note 1245 Hz (E6 -99c?)" in w[0] and "outside C major pentatonic" in w[0], w
+assert len(w) == 1 and "layer 0 note 1245 Hz is 99c below E6 (nearest note in C major pentatonic)" in w[0], w
 assert kw("C major pentatonic", 1300) == []  # 25 cents from E6: within tolerance
 assert kw("C chromatic", 1245) == []
 assert kw("C major pentatonic", 1245, wave="noise") == []
@@ -299,6 +299,9 @@ assert len(kw("C major pentatonic", [[0, HI]])) == 1  # single point
 vw = sfx.key_warnings({"name": "t", "key": "C", "vary": {"pitch": 1}, "layers": [{"freq": "C5"}, {"freq": "E5"}]})
 assert len(vw) == 1 and "vary.pitch 1 st" in vw[0], vw
 assert sfx.key_warnings({"name": "t", "key": "C", "vary": {"pitch": 0.3}, "layers": [{"freq": "C5"}]}) == []
+assert "is 51c above Bb5 (nearest note in Bb major)" in kw("Bb  major", 960)[0]  # flats, spaces collapsed
+two = sfx.key_warnings({"name": "t", "key": "C", "layers": [{"freq": 1245, "env": {"hold": 1}}, {"freq": 1245, "env": {"hold": 1}}]})
+assert len(two) == 1 and "layers 0, 1" in two[0], two
 print("ok key")
 
 # bad values are validation errors; a render-time error does not end the batch
@@ -391,6 +394,13 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run_sfx(glob_arg, "-o", os.path.join(tmp, "o"), "--only", "coin_retro, nope")
     assert r.returncode == 1 and "no patch named 'nope'" in r.stderr and "coin_retro.wav" in r.stdout, r
 print("ok --only")
+
+# summary wording, unmeasured LUFS, negative --variants
+one = {"name": "a", "variants": 1, "lufs": [None], "pitch": None, "counts": {"OK": 0, "WARN": 0, "FAIL": 0}}
+assert "total: 1 sound," in sfx.summary([one]) and "0.0 LUFS" not in sfx.summary([one])
+r = run_sfx(os.path.join(RDIR, "ui_click.json"), "--variants", "-1")
+assert r.returncode == 2 and "--variants must be 0 or more" in r.stderr, r
+print("ok summary nits")
 
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:

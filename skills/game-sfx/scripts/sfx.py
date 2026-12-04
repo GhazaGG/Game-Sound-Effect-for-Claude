@@ -86,13 +86,15 @@ def freq_hz(spec):
 
 SCALES = {"major": (0, 2, 4, 5, 7, 9, 11), "minor": (0, 2, 3, 5, 7, 8, 10), "major pentatonic": (0, 2, 4, 7, 9),
           "minor pentatonic": (0, 3, 5, 7, 10), "chromatic": tuple(range(12))}
-NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+SHARPS = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+FLATS = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 
 
 def parse_key(text):
     """"C major pentatonic", "C pentatonic" (= major pentatonic), "Am" (= A minor), "F#m pentatonic", "D" (= D major)
     -> (tonic 0-11, scale intervals). Scales: major, minor, major pentatonic, minor pentatonic, chromatic."""
-    m = isinstance(text, str) and re.match(r"([A-Ga-g])([#b]?)(m?)(?:\s+(.+))?$", text.strip())
+    text = " ".join(text.split()) if isinstance(text, str) else text  # "C  major   pentatonic" is fine
+    m = isinstance(text, str) and re.match(r"([A-Ga-g])([#b]?)(m?)(?:\s+(.+))?$", text)
     if not m:
         raise ValueError(f"bad key {text!r} (e.g. \"C major pentatonic\", \"Am\"; scales: {', '.join(SCALES)})")
     word = (m[4] or "").lower().strip()
@@ -132,7 +134,9 @@ def key_warnings(patch):
     if "key" not in patch:
         return []
     tonic, ivs = parse_key(patch["key"])
-    out = []
+    key = " ".join(patch["key"].split())
+    names = FLATS if re.match(r"[A-Ga-g]b|[Ff](?!#)", key) else SHARPS
+    out, seen = [], {}
     vp = (patch.get("vary") or {}).get("pitch", 0)
     if isinstance(vp, (int, float)) and vp > 0.3:  # variants shift the whole sound by up to +-vary.pitch semitones
         out.append(f"{patch.get('name', '?')}: vary.pitch {vp:g} st moves variants up to {vp * 100:.0f}c off the scale "
@@ -147,8 +151,11 @@ def key_warnings(patch):
             n = min((n for n in range(round(x) - 6, round(x) + 7) if (n - tonic) % 12 in ivs), key=lambda n: abs(n - x))
             cents = (x - n) * 100
             if abs(cents) > 30:
-                out.append(f"{patch.get('name', '?')}: layer {i} note {hz:g} Hz ({NAMES[n % 12]}{n // 12 - 1} {cents:+.0f}c?) "
-                           f"outside {patch['key']}")
+                seen.setdefault((hz, n, cents), []).append(i)
+    for (hz, n, cents), layers in seen.items():  # one WARN per distinct note, even when several layers hold it
+        where = f"layer {layers[0]}" if len(layers) == 1 else f"layers {', '.join(map(str, layers))}"
+        out.append(f"{patch.get('name', '?')}: {where} note {hz:g} Hz is {abs(cents):.0f}c {'above' if cents > 0 else 'below'} "
+                   f"{names[n % 12]}{n // 12 - 1} (nearest note in {key})")
     return out
 
 
@@ -710,11 +717,12 @@ def summary(results):
     for r in results:
         lv = [v for v in r["lufs"] if v is not None]
         c = r["counts"]
+        mean = f"{sum(lv) / len(lv):.1f}" if lv else "-"
         for k in tot:
             tot[k] += c.get(k, 0)
-        lines.append(f"  {r['name']:<{w}}  x{r['variants']:<3} {sum(lv) / len(lv) if lv else 0:6.1f} LUFS  "
+        lines.append(f"  {r['name']:<{w}}  x{r['variants']:<3} {mean:>6} LUFS  "
                      f"{r['pitch'] or 'pitch -':<18} {c['OK']} OK {c['WARN']} WARN {c['FAIL']} FAIL")
-    lines.append(f"total: {len(results)} sounds, {tot['OK']} OK {tot['WARN']} WARN {tot['FAIL']} FAIL")
+    lines.append(f"total: {len(results)} sound{'s' * (len(results) != 1)}, {tot['OK']} OK {tot['WARN']} WARN {tot['FAIL']} FAIL")
     return "\n".join(lines)
 
 
@@ -723,7 +731,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("patch", nargs="+", help="patch files or globs (** works): sfx/patches/**/*.json")
     ap.add_argument("-o", "--out", default=".")
-    ap.add_argument("--variants", type=int, help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
+    ap.add_argument("--variants", type=lambda s: int(s) if int(s) >= 0 else ap.error("--variants must be 0 or more"), help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
