@@ -272,6 +272,25 @@ for t in (0.1, 0.5):
     for i in range(800):
         two[int(t * SR) + i] = rng.uniform(-1, 1) * 0.6 * (1 - i / 800) ** 2
 assert doctor.envelope_stats(two, SR)["hits"] == 2
+hop = int(0.005 * SR)  # the doctor's frame
+
+
+def strikes(starts, n=SR * 3 // 2, decay=0.15, hz=880.0):
+    """A ringing bar struck at these sample offsets."""
+    y = [0.0] * n
+    for s in starts:
+        for i in range(n - s):
+            y[s + i] += 0.3 * math.exp(-i / SR / decay) * math.sin(2 * math.pi * hz * i / SR)
+    return y
+
+
+late = [k * 40 * hop + 9 * hop // 10 for k in range(5)]  # 90% into a frame: that frame is nearly silent
+assert doctor.envelope_stats(strikes(late), SR)["hits"] == 5, "the ring 30 ms after a late strike is no new hit"
+assert doctor.envelope_stats(strikes(late[:1]), SR)["hits"] == 1
+roll = [int((0.1 + k * 0.035) * SR) + k * 37 for k in range(8)]  # a fast roll: 35 ms apart, each dies in ~10 ms
+assert doctor.envelope_stats(strikes(roll, decay=0.004), SR)["hits"] == 8
+gallop = [int((0.1 + t) * SR) for t in (0, 0.06, 0.16, 0.22, 0.42, 0.48, 0.58, 0.64)]  # pairs 60 ms apart
+assert doctor.envelope_stats(strikes(gallop, decay=0.02), SR)["hits"] == 8
 print("ok hit count")
 
 loop_patch = sfx.load_patch(os.path.join(os.path.dirname(recipes[0]), "horse_gallop_cartoon.json"))

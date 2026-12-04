@@ -153,11 +153,12 @@ def envelope_stats(x, sr, hop_s=0.005):
     floor = pk * 10 ** (-40 / 20)
     end = next((i for i in range(ip, len(env)) if env[i] < floor), len(env))
     gate, rise = pk * 10 ** (-30 / 20), 10 ** (6 / 20)
-    hits, low, last = 0, 0.0, -10 ** 9
-    for i, e in enumerate(env):  # an onset = level jumps 6 dB over the lowest point since the previous one
+    hits, low, last, rising = 0, 0.0, -10 ** 9, False
+    for i, e in enumerate(env):  # an onset = level jumps 6 dB over the lowest point since the previous one's peak
         if e > gate and e > rise * low and i - last >= 0.03 / hop_s:
-            hits, low, last = hits + 1, e, i
-        low = min(low, e)
+            hits, last, rising = hits + 1, i, True
+        rising = rising and e >= low  # follow the attack up: a strike late in a frame leaves that frame quiet,
+        low = e if rising else min(low, e)  # and its own ring must not read as a second hit 30 ms later
     return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
 
 
