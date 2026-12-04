@@ -210,6 +210,7 @@
     "gain_db": 1
   },
   "expect": {
+    "hits": [16, 16],
     "duration": [
       1.6,
       1.8
