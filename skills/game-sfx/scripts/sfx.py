@@ -613,6 +613,14 @@ def run_patch(path, args, out):
     os.makedirs(out, exist_ok=True)
 
     jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(nvar)] or [(name, args.seed, False, 0)]
+    for stem, *_ in jobs:  # two patches writing the same file would silently overwrite each other
+        key = os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))
+        if key in args.written_by:
+            print(f"{path}: would overwrite {key}, already written by {args.written_by[key]} (rename one patch or use --mirror-dirs)",
+                  file=sys.stderr)
+            return None
+    for stem, *_ in jobs:
+        args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))] = path
     res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None,
            "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
     res["counts"]["WARN"] += len(key_warn)
@@ -687,6 +695,7 @@ def main():
         if args.mirror_dirs:
             outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base)))
     args.batch = len(paths) > 1
+    args.written_by = {}
     if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders
         problems = []
         for out in dict.fromkeys(outs.values()):

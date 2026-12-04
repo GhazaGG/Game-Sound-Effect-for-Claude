@@ -331,6 +331,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert sorted(f for f in os.listdir(os.path.join(tmp, "g", "audio")) if f.endswith(".tres")) == ["coin_retro.tres"]
 print("ok --godot batch")
 
+# two patches with the same output file: the second is an error, not a silent overwrite
+with tempfile.TemporaryDirectory() as tmp:
+    for d in ("a", "b"):
+        os.makedirs(os.path.join(tmp, d))
+        shutil.copy(os.path.join(RDIR, "ui_click.json"), os.path.join(tmp, d))
+    r = run_sfx(os.path.join(tmp, "*", "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "would overwrite" in r.stderr and "total: 1 sound" in r.stdout, r
+    assert run_sfx(os.path.join(tmp, "*", "*.json"), "-o", os.path.join(tmp, "o2"), "--mirror-dirs").returncode == 0
+print("ok output collisions")
+
 # patches on two drives: fine normally, a clear message only with --mirror-dirs (Windows, when the checkout is not on the temp drive)
 with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(os.path.join(RDIR, "ui_click.json"), tmp)
