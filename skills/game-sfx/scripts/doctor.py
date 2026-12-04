@@ -400,7 +400,7 @@ def analyze(x, sr, expect=None, loop=False, pitch_x=None):
         m["ref_line"], m["ref_distance"], m["ref_power"] = ref_compare(x, sr, m, expect["ref"])
         limit = expect.get("ref_distance")
         if limit is not None and m["ref_distance"] > limit:
-            warn("ref", f"{m['ref_line']} (limit {limit:g}): move the render toward the reference")
+            warn("ref", f"distance {m['ref_distance']:.1f} is over the limit {limit:g}: move the render toward the reference (see the ref line)")
     for key, want in expect.items():
         if key == "pitch":
             if m["pitch"] == "polyphonic":

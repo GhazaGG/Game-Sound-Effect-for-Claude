@@ -795,10 +795,10 @@ with tempfile.TemporaryDirectory() as tmp:
     dark = wav("dark.wav", _noise(0.05, lp=True))
     r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--png"],
                        capture_output=True, encoding="utf-8")
-    assert "ref: " in r.stdout and "WARN ref:" in r.stdout and os.path.getsize(os.path.join(tmp, "dark.png")) > 0, r.stdout + r.stderr
+    assert "ref: " in r.stdout and "over the limit" in r.stdout and os.path.getsize(os.path.join(tmp, "dark.png")) > 0, r.stdout + r.stderr
     r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--allow", "ref"],
                        capture_output=True, encoding="utf-8")
-    assert "WARN ref:" not in r.stdout and "ref: " in r.stdout, r.stdout
+    assert "over the limit" not in r.stdout and "ref: " in r.stdout, r.stdout
     r = subprocess.run([sys.executable, _DOCTOR, ref, "--ref", os.path.join(tmp, "nope.wav")], capture_output=True, encoding="utf-8")
     assert r.returncode == 1 and "not found" in r.stderr and "Traceback" not in r.stderr, r.stderr
 
@@ -814,11 +814,11 @@ with tempfile.TemporaryDirectory() as tmp:
     put()
     shutil.copy(pf, os.path.join(tmp, "p", "hit2.json"))
     r = run_sfx(os.path.join(tmp, "p", "*.json"), "-o", os.path.join(tmp, "o"))  # a glob prints the batch summary
-    assert "WARN ref:" in r.stdout and " ref " in r.stdout.split("summary")[1], r.stdout + r.stderr
+    assert "over the limit" in r.stdout and " ref " in r.stdout.split("summary")[1], r.stdout + r.stderr
     patch["expect"]["allow"] = ["ref"]
     put()
     r = run_sfx(pf, "-o", os.path.join(tmp, "o"))
-    assert "WARN ref:" not in r.stdout and r.returncode == 0, r.stdout + r.stderr
+    assert "over the limit" not in r.stdout and r.returncode == 0, r.stdout + r.stderr
     patch["expect"]["ref"] = "refs/missing.wav"
     put()
     os.remove(os.path.join(tmp, "p", "hit2.json"))
