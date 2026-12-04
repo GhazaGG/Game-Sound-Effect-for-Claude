@@ -39,6 +39,7 @@ Same request, "a coin pickup sound". The doctor report and spectrogram are what 
 - **Sample pipeline.** For real-world foley, it finds CC0 recordings on Freesound, cuts out the cleanest single hits, and layers them as *shared impact + surface texture + small room*.
 - **Doctor.** Measures peak and true peak, LUFS, crest, brightness and harsh/aliasing energy, then draws a **spectrogram PNG**. Claude reads that picture to check its own work. It also checks **intent**: which way the pitch moves (a jump must rise, a hit must fall), attack and decay, how many hits it holds, whether a loop clicks at its seam, and whether a set of variants is evenly loud. It reads WAV (including float), OGG and MP3.
 - **Preview.** Lays sounds out the way the game plays them (gallop, walk, sequence), old vs new, so **your ears** make the final call.
+- **Review page.** `review.py` writes one self-contained HTML page with every sound: Keep/Redo, a 1-10 score, ★ Best, notes, and **Copy results** to paste back to Claude. `--snapshot` keeps each round, so the next page shows old versions next to your own earlier comments.
 - **Typo-proof patches.** An unknown key fails with "did you mean 'filters'?" instead of silently producing a wrong sound.
 - **Whole packs in one command.** `sfx.py "sfx/patches/**/*.json" -o assets/sfx --mirror-dirs` renders every sound with its own variant count and prints one summary line per sound. Notes can be written as `"C6"`, and a patch `"key"` warns about notes outside the scale, so a pack stays in one key.
 
@@ -139,12 +140,12 @@ request → synth or samples?
    synth:   recipe → sfx.py
    samples: freesound.py → slice.py → sfx.py (impact + texture layers)
 → doctor.py (metrics + spectrogram) → Claude looks → tweak → variants
-→ preview.py (A/B in the game's rhythm) → you listen → your assets/
+→ review.py page / preview.py (A/B in the game's rhythm) → you listen and paste verdicts → your assets/
 ```
 
 ## Privacy & network
 
-- **Offline by default.** `sfx.py`, `doctor.py`, `slice.py` and `preview.py` never touch the network. They read and write only the files you point them at.
+- **Offline by default.** `sfx.py`, `doctor.py`, `slice.py`, `preview.py` and `review.py` never touch the network. They read and write only the files you point them at.
 - **`freesound.py` is the only script that goes online.** It calls `https://freesound.org/apiv2` (search, similar sounds, sound info) and downloads the preview files it links to. It sends nothing else: no telemetry, no project files.
 - **Your Freesound key** is read from the `FREESOUND_API_KEY` environment variable. On Windows, if it isn't in the environment, it is read from the user's registry environment. The key is sent only to freesound.org in the `Authorization` header and is never printed or written to disk.
 - **External programs:** `ffmpeg` / `ffprobe` (if installed) decode non-WAV audio. They are called with argument lists, never through a shell.
@@ -158,7 +159,7 @@ request → synth or samples?
 - [ ] More recipes approved by ear (explosion, laser, magic, footsteps per surface)
 - [x] OGG export, Godot `AudioStreamRandomizer` files, Unity and Howler playback snippets, console/mobile loudness targets
 - [x] Production workflow: batch render, note names and keys, `lead` layers for pitch checks on stacked sounds, `expect.allow` for intentional WARNs
-- [ ] Built-in review page to collect ear verdicts and compare rounds A/B
+- [x] Built-in review page to collect ear verdicts and compare rounds A/B
 - [ ] Optional AI backends for realistic sounds (ElevenLabs SFX v3, Stable Audio 3)
 - [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable, side by side with a naive beep
 
