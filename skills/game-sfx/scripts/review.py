@@ -3,6 +3,9 @@
 
   python review.py "out/*.wav" [--patches "sfx/patches/**/*.json"] [--title "SFX review"] [-o review.html]
                    [--ogg | --wav] [--png]
+  python review.py "out/*.wav" --snapshot sfx/review   # keep this render as sfx/review/vN, page shows every round
+  python review.py --rounds sfx/review                 # rebuild the page from the kept rounds
+
 
 Variants (name_01..N) are grouped under one sound. Audio is embedded as data: URIs, so the
 page plays from any viewer with no other files and makes no network requests. WAV is embedded
@@ -15,6 +18,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,13 +30,13 @@ AUDIO = (".wav", ".ogg")
 AUTO_OGG_BYTES = 20 * 1024 * 1024  # embedded WAV above this -> OGG (when ffmpeg is there)
 
 
-def expand(patterns):
+def expand(patterns, quiet=False):
     """Globs (incl. **) and paths -> sorted audio files, each once; Windows shells do not expand globs."""
     out = {}
     for pat in patterns:
         hits = sorted(glob.glob(pat, recursive=True)) if glob.has_magic(pat) and not os.path.exists(pat) else [pat]
         hits = [h for h in hits if os.path.isfile(h) and h.lower().endswith(AUDIO)]
-        if not hits:
+        if not hits and not quiet:
             sys.exit(f"no WAV/OGG file matches {pat!r}")
         for h in hits:
             out.setdefault(os.path.normcase(os.path.abspath(h)), h)
@@ -378,24 +382,88 @@ def build(sounds, title, label, out, force_ogg=False, force_wav=False, png=False
     return size
 
 
+def round_dirs(root):
+    """[(N, path)] of root/v1, root/v2, ... in order."""
+    found = []
+    for d in os.listdir(root) if os.path.isdir(root) else ():
+        m = re.fullmatch(r"v(\d+)", d)
+        if m and os.path.isdir(os.path.join(root, d)):
+            found.append((int(m.group(1)), os.path.join(root, d)))
+    return sorted(found)
+
+
+def snapshot(files, root):
+    """Copy the files into root/vN (N = one past the highest round so far). Returns 'vN'."""
+    n = max([k for k, _ in round_dirs(root)], default=0) + 1
+    dest = os.path.join(root, f"v{n}")
+    os.makedirs(dest)
+    for fs in group(files).values():
+        for f in fs:
+            shutil.copy2(f, dest)
+    print(f"snapshot: {len(os.listdir(dest))} files -> {dest}")
+    return f"v{n}"
+
+
+def load_rounds(root):
+    """rounds.json: {"vN": {"verdicts": {name: {"line": ..., ...}}, "changes": {name: "what changed in vN"}}}."""
+    path = os.path.join(root, "rounds.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        try:
+            return json.load(f)
+        except ValueError as ex:
+            sys.exit(f"{path}: not valid JSON ({ex})")
+
+
+def round_sounds(root, desc):
+    """Every sound in the latest round, with all its kept rounds (latest first), the change notes and verdicts."""
+    dirs = round_dirs(root)
+    if not dirs:
+        sys.exit(f"no rounds in {root} (make one with --snapshot {root})")
+    info = load_rounds(root)
+    by_round = [(f"v{n}", group(expand([os.path.join(d, "*")], quiet=True))) for n, d in reversed(dirs)]
+    sounds = []
+    for name in by_round[0][1]:
+        rounds = []
+        for label, groups in by_round:
+            if name in groups:
+                r = info.get(label, {})
+                verdict = r.get("verdicts", {}).get(name)
+                rounds.append({"label": label, "files": groups[name], "changes": r.get("changes", {}).get(name, ""),
+                               "verdict": verdict.get("line", "") if isinstance(verdict, dict) else verdict or ""})
+        sounds.append({"name": name, "desc": desc.get(name, ""), "rounds": rounds})
+    return sounds, by_round[0][0]
+
+
 def main():
     sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="*", help="WAV/OGG files or quoted globs (** works)")
     ap.add_argument("--patches", nargs="+", metavar="GLOB", help="patch JSONs: show each sound's description")
     ap.add_argument("--title", default="SFX review")
-    ap.add_argument("-o", "--out", default="review.html")
+    ap.add_argument("-o", "--out", help="page to write (default review.html, or <dir>/review.html with rounds)")
     fmt = ap.add_mutually_exclusive_group()
     fmt.add_argument("--ogg", action="store_true", help="embed OGG Vorbis (needs ffmpeg); default only above 20 MB")
     fmt.add_argument("--wav", action="store_true", help="always embed WAV")
     ap.add_argument("--png", action="store_true", help="add a small spectrogram per file")
+    ap.add_argument("--snapshot", metavar="DIR", help="copy the files into DIR/vN (next free N), then show every round")
+    ap.add_argument("--rounds", metavar="DIR", help="build the page from the rounds kept in DIR (no files needed)")
     args = ap.parse_args()
-    if not args.files:
-        ap.error("give WAV/OGG files or globs")
+    if args.snapshot and args.rounds:
+        ap.error("--snapshot already shows every round in its folder; use one of them")
+    if bool(args.files) == bool(args.rounds):
+        ap.error("give WAV/OGG files or globs (optionally with --snapshot DIR), or --rounds DIR alone")
     desc = descriptions(args.patches)
-    sounds = [{"name": n, "desc": desc.get(n, ""), "rounds": [{"label": None, "files": fs}]}
-              for n, fs in group(expand(args.files)).items()]
-    build(sounds, args.title, None, args.out, args.ogg, args.wav, args.png)
+    root = args.snapshot or args.rounds
+    if args.snapshot:
+        snapshot(expand(args.files), root)
+    if root:
+        sounds, label = round_sounds(root, desc)
+    else:
+        sounds, label = [{"name": n, "desc": desc.get(n, ""), "rounds": [{"label": None, "files": fs}]}
+                         for n, fs in group(expand(args.files)).items()], None
+    build(sounds, args.title, label, args.out or os.path.join(root or "", "review.html"), args.ogg, args.wav, args.png)
 
 
 if __name__ == "__main__":

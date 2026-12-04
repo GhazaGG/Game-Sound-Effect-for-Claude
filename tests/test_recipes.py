@@ -555,3 +555,27 @@ assert review.format_line("coin", "keep", 8, True, "bright,\n love it") == "coin
 assert review.format_line("jump", "redo", 4, False, "too thin at the end") == "jump: redo 4/10 (too thin at the end)"
 assert review.format_line("hit") == ""
 print("ok results lines")
+
+# snapshots: next free round is one past the highest; the page shows every round of a sound, latest first
+with tempfile.TemporaryDirectory() as tmp:
+    src = os.path.join(tmp, "out")
+    os.makedirs(src)
+    for stem in ("coin_01", "coin_02", "jump"):
+        sfx.write_wav(os.path.join(src, stem + ".wav"), blip)
+    root = os.path.join(tmp, "rounds")
+    os.makedirs(os.path.join(root, "v2"))
+    assert review.snapshot(review.expand([os.path.join(src, "*.wav")]), root) == "v3"
+    assert sorted(os.listdir(os.path.join(root, "v3"))) == ["coin_01.wav", "coin_02.wav", "jump.wav"]
+    os.remove(os.path.join(src, "jump.wav"))
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(src, "*.wav"), "--snapshot", root], capture_output=True, text=True)
+    assert r.returncode == 0 and "v4" in r.stdout, r
+    with open(os.path.join(root, "rounds.json"), "w", encoding="utf-8") as f:
+        json.dump({"v3": {"verdicts": {"coin": {"line": "redo 4/10 (too thin: the end)"}}},
+                   "v4": {"changes": {"coin": "added a triangle an octave below"}}}, f)
+    sounds, label = review.round_sounds(root, {})
+    assert label == "v4" and [s["name"] for s in sounds] == ["coin"], sounds  # jump left the latest round
+    assert [r["label"] for r in sounds[0]["rounds"]] == ["v4", "v3"] and sounds[0]["rounds"][1]["verdict"] == "redo 4/10 (too thin: the end)"
+    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
+    text = open(os.path.join(root, "review.html"), encoding="utf-8").read()
+    assert r.returncode == 0 and "too thin: the end" in text and "added a triangle an octave below" in text, r
+print("ok review rounds")
