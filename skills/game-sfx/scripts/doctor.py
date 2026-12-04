@@ -153,25 +153,35 @@ def envelope_stats(x, sr, hop_s=0.005):
     i90 = next(i for i in range(i10, ip + 1) if env[i] >= 0.9 * pk)
     floor = pk * 10 ** (-40 / 20)
     end = next((i for i in range(ip, len(env)) if env[i] < floor), len(env))
-    # Onsets. A 5 ms frame is shorter than a cycle below 200 Hz and wobbles on booms and narrow noise, so the
-    # level is mostly the power over the last 25 ms (stepping 5 ms); fast strikes are read on the 5 ms frames.
-    win = max(1, round(0.025 / hop_s))
+    # Onsets. A 5 ms frame is shorter than a cycle below 200 Hz and wobbles on booms and narrow noise, so the slow
+    # rule reads the power over the last 25 ms (stepping 5 ms). Fast strikes are read on the 5 ms frames themselves.
+    win = max(1, round(0.025 / hop_s))  # frames in the 25 ms level
+    fall = max(1, round(0.02 / hop_s))  # frames of steady fall before a fast strike's dip
     lvl = [sum(pw[max(0, i - win + 1):i + 1]) / win for i in range(len(pw))]
     db = lambda d: 10 ** (d / 10)  # dB -> power ratio
     gate = pk * pk * db(-30)
+    # `low` is the baseline a hit must clear. While the level is still rising after a hit it holds the running top;
+    # once the level has fallen 4 dB below that top (the hit's peak), it holds the lowest level since.
     hits, low, last, rising, top = 0, 0.0, -10 ** 9, False, 0.0
     for i, (p, e) in enumerate(zip(pw, lvl)):
-        # the 25 ms level rises 6 dB over its lowest point since the last hit's peak
-        hit = e > gate and e > db(6) * low
-        if i > 6 and p > gate:  # or a frame jumps out of a dip (the lower of the two frames before it):
-            d = i - 1 if pw[i - 1] <= pw[i - 2] else i - 2
-            hit = hit or p > db(20) * lvl[d] or (  # 20 dB over the 25 ms level there (out of near-silence),
-                p > db(6) * pw[d] and p > db(3) * lvl[d] and p > db(-15) * top  # or 6 dB over the dip and within
-                and all(pw[j] <= pw[j - 1] for j in range(d - 3, d + 1)))  # 15 dB of the last hit, after 20 ms of fall
+        # Slow rule: the 25 ms level is within 30 dB of the loudest frame and 6 dB over the baseline.
+        slow = e > gate and e > db(6) * low
+        click = strike = False
+        if i > fall + 2:  # the dip d is i-1 or i-2 and the fall check reads back to pw[d - fall]: keep that >= 0
+            d = i - 1 if pw[i - 1] <= pw[i - 2] else i - 2  # the dip: the lower of the two frames before this one
+            fell = all(pw[j] <= pw[j - 1] for j in range(d - fall + 1, d + 1))  # 20 ms of steady fall into the dip
+            # A click: the frame is 20 dB over the 25 ms level at the dip, i.e. it comes out of near-silence.
+            click = p > db(20) * lvl[d]
+            # A fast strike: 6 dB over the dip after a steady fall, 3 dB over the 25 ms level there (a beat inside
+            # a ring is not enough), and no more than 15 dB under the loudest frame since the last hit.
+            strike = fell and p > db(6) * pw[d] and p > db(3) * lvl[d] and p > db(-15) * top
+        hit = slow or (p > gate and (click or strike))  # the 30 dB gate on the frame applies to the fast rules
         if hit and i - last >= 0.03 / hop_s:
+            # Restart the baseline at this level: after a fast strike the 25 ms level is still low, and following
+            # it up from there keeps the strike's own rise from counting again 30 ms later.
             hits, last, rising, top, low = hits + 1, i, True, 0.0, e
         top = max(top, p)
-        rising = rising and e >= db(-4) * low  # the peak: where the level first falls 4 dB below its top
+        rising = rising and e >= db(-4) * low
         low = max(low, e) if rising else min(low, e)
     return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
 
