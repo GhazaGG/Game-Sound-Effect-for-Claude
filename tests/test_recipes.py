@@ -88,6 +88,9 @@ assert snapped[-1] == 880, snapped  # a real leap on the last frame stays
 ding = {"layers": [{"wave": "square", "freq": [[0, 440], [0.04, 440], [0.04, 880]],  # "ding-DING", 80 ms
                     "env": {"attack": 0.002, "hold": 0.056, "release": 0.024}}], "master": {"lufs": -18}}
 assert doctor.analyze(sfx.render(ding), SR, {"pitch": "rising"})[0]["pitch"] == "rising"
+coin = sfx.load_patch(os.path.join(os.path.dirname(recipes[0]), "coin_cartoon.json"))
+for seed in range(4):  # FM bell, ratio 3: its 2nd harmonic fits about as well as the note
+    assert doctor.analyze(sfx.render(coin, seed, True), SR)[0]["pitch"] == "rising", seed
 print("ok pitch octave errors")
 
 # three voices falling together: no direction to read, so say polyphonic and don't judge expect.pitch

@@ -188,17 +188,25 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
             bests.append(best)
         if best > 0.3:
             continue  # no clear period: noise or a chord
-        # A note over a ringing tail (C6 then G6) repeats exactly only at their common sub-multiple (C5),
-        # so take the shortest period nearly as good as the best. One whose double fits clearly better
-        # is a 2nd harmonic (FM bells), not the note: that one must pass YIN's plain threshold.
-        tau = next((t for t in range(tmin, W - 1) if cmn[t] < 0.15 or (
-            cmn[t] < best + 0.3 and min(cmn[2 * t - 1:2 * t + 2] or [1.0]) > cmn[t] - 0.1)), cmn.index(best, tmin))
-        while tau + 1 < W - 1 and cmn[tau + 1] < cmn[tau]:
-            tau += 1
-        a0, b0, c0 = cmn[tau - 1], cmn[tau], cmn[tau + 1]
-        den = a0 - 2 * b0 + c0
-        exact = tau + (0.5 * (a0 - c0) / den if den else 0.0)
-        track.append(((st + W / 2) / s, s / exact))
+
+        def hz(tau):  # walk down to the dip's bottom, then refine it with a parabola
+            while tau + 1 < W - 1 and cmn[tau + 1] < cmn[tau]:
+                tau += 1
+            a0, b0, c0 = cmn[tau - 1], cmn[tau], cmn[tau + 1]
+            den = a0 - 2 * b0 + c0
+            return s / (tau + (0.5 * (a0 - c0) / den if den else 0.0))
+
+        f = hz(next((t for t in range(tmin, W - 1) if cmn[t] < 0.15), cmn.index(best, tmin)))
+        # Two notes at once (G6 over C6's ringing tail) repeat only at a common sub-multiple (C5): take the
+        # highest shorter period that fits nearly as well. Not an octave of f, though: that is the same note's
+        # own harmonic (FM bells, ~11 samples a period here, can't tell it from the note) or an octave leap.
+        f = max((g for g in (hz(t) for t in range(tmin + 1, W - 1)
+                             if cmn[t] < best + 0.3 and cmn[t] <= cmn[t - 1] and cmn[t] < cmn[t + 1])
+                 if g > f * 1.06 and not octave(g / f, 0.5)), default=f)
+        r = track[-1][1] / f if track else 1
+        if r > 2.5 and abs(12 * math.log2(r / round(r))) < 0.5 and not octave(r, 0.5):
+            f = track[-1][1]  # 3, 5, 6... times below the last note: its tail mixed with another, still that note
+        track.append(((st + W / 2) / s, f))
     return snap_octaves(track)
 
 
