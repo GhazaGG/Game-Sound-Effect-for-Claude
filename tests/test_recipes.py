@@ -551,3 +551,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with open(os.path.join(tmp, "snd", stem + ".wav"), "rb") as f:
             assert review.base64.b64encode(f.read()).decode() in text, stem
 print("ok review page")
+assert review.format_line("coin", "keep", 8, True, "bright,\n love it") == "coin: keep 8/10 ★ (bright, love it)"
+assert review.format_line("jump", "redo", 4, False, "too thin at the end") == "jump: redo 4/10 (too thin at the end)"
+assert review.format_line("hit") == ""
+print("ok results lines")

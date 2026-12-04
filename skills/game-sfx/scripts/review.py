@@ -128,6 +128,16 @@ def choose_ogg(files, force_ogg, force_wav):
     return want
 
 
+def format_line(name, verdict="", score=None, best=False, notes=""):
+    """One results line, as the page's Copy results writes it: coin: keep 8/10 ★ (bright, love it). '' if not judged."""
+    notes = " ".join(str(notes or "").split())
+    parts = [verdict] if verdict else []
+    parts += [f"{score}/10"] if score else []
+    parts += ["★"] if best else []
+    parts += [f"({notes})"] if notes else []
+    return f"{name}: {' '.join(parts)}" if parts else ""
+
+
 def e(text):
     return html.escape(str(text), quote=True)
 
@@ -213,6 +223,13 @@ audio{width:100%;height:36px;min-width:0}
 select,textarea{background:var(--bg2);border:1px solid var(--line2);border-radius:8px;padding:5px 8px}
 .nl{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--dim)}
 textarea{width:100%;resize:vertical;font-size:.9rem}
+.bar{position:sticky;bottom:0;margin-top:16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;
+background:rgba(18,21,27,.96);border:1px solid var(--line2);border-radius:12px;padding:10px 12px}
+#count{font:.85rem var(--mono);color:var(--mute)}
+#copy{background:var(--acc);color:#16100b;border:0;border-radius:8px;padding:8px 16px;font-weight:600;cursor:pointer;min-height:38px}
+#copy:hover{background:var(--acc2)}
+#msg{font-size:.85rem;color:var(--mute)}
+#out{flex-basis:100%;font:.85rem var(--mono)}
 @media(max-width:520px){.grid{grid-template-columns:1fr}.wrap{padding:12px 10px 40px}}
 """
 
@@ -240,7 +257,65 @@ JS = r"""
     card.querySelector('select').addEventListener('change', changed);
     card.querySelector('textarea').addEventListener('input', changed);
   });
-  function changed(){}
+  var main = document.querySelector('main');
+  var key = 'game-sfx-review:' + main.dataset.title + '|' + main.dataset.round;
+  function read(card){
+    var on = card.querySelector('.v[aria-pressed=true]');
+    return {v: on ? on.dataset.v : '', s: card.querySelector('select').value,
+            b: card.querySelector('.best').getAttribute('aria-pressed') === 'true',
+            n: card.querySelector('textarea').value};
+  }
+  // same grammar as review.py format_line / parse_line
+  function line(name, st){
+    var n = st.n.replace(/\s+/g, ' ').trim(), parts = [];
+    if(st.v) parts.push(st.v);
+    if(st.s) parts.push(st.s + '/10');
+    if(st.b) parts.push('★');
+    if(n) parts.push('(' + n + ')');
+    return parts.length ? name + ': ' + parts.join(' ') : '';
+  }
+  function results(){
+    var out = ['# ' + main.dataset.title + (main.dataset.round ? ' · ' + main.dataset.round : '')];
+    document.querySelectorAll('.card').forEach(function(c){ var l = line(c.dataset.name, read(c)); if(l) out.push(l); });
+    return out.join('\n') + '\n';
+  }
+  function changed(){
+    var all = {}, done = 0, cards = document.querySelectorAll('.card');
+    cards.forEach(function(c){ var st = read(c); all[c.dataset.name] = st; if(line('x', st)) done++; });
+    document.getElementById('count').textContent = done + ' of ' + cards.length + ' judged';
+    try { localStorage.setItem(key, JSON.stringify(all)); } catch(err) {}
+  }
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch(err) {}
+  if(saved) document.querySelectorAll('.card').forEach(function(c){
+    var st = saved[c.dataset.name]; if(!st) return;
+    c.querySelectorAll('.v').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.v === st.v)); });
+    c.querySelector('select').value = st.s || '';
+    c.querySelector('.best').setAttribute('aria-pressed', String(!!st.b));
+    c.querySelector('textarea').value = st.n || '';
+  });
+  changed();
+
+  var out = document.getElementById('out'), msg = document.getElementById('msg');
+  function shown(text){
+    out.hidden = false; out.value = text; out.focus(); out.select();
+    msg.textContent = 'Copy blocked here: the text is selected below, press Ctrl+C / Cmd+C.';
+  }
+  function legacy(text){
+    var t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', '');
+    t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select();
+    var ok = false; try { ok = document.execCommand('copy'); } catch(err) {}
+    document.body.removeChild(t); return ok;
+  }
+  document.getElementById('copy').addEventListener('click', function(){
+    var text = results();
+    function done(){ out.hidden = true; msg.textContent = 'Copied. Paste it to the agent.'; }
+    function fallback(){ if(legacy(text)) done(); else shown(text); }
+    try {
+      if(navigator.clipboard && window.isSecureContext !== false) navigator.clipboard.writeText(text).then(done, fallback);
+      else fallback();
+    } catch(err) { fallback(); }
+  });
 })();
 """
 
@@ -255,7 +330,10 @@ def page(sounds, title, label, ogg, png):
 <p class="sub">{len(sounds)} sound{'s' * (len(sounds) != 1)}. Listen to each one, judge it, then copy your results back to the agent.</p>
 <div class="grid">
 {cards}
-</div></main><script>{JS}</script></body></html>
+</div>
+<div class="bar"><span id="count" aria-live="polite"></span><button type="button" id="copy">Copy results</button>
+<span id="msg" role="status"></span><textarea id="out" rows="8" hidden aria-label="results to copy"></textarea></div>
+</main><script>{JS}</script></body></html>
 """
 
 
