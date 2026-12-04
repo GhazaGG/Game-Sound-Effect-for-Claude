@@ -153,17 +153,26 @@ def envelope_stats(x, sr, hop_s=0.005):
     i90 = next(i for i in range(i10, ip + 1) if env[i] >= 0.9 * pk)
     floor = pk * 10 ** (-40 / 20)
     end = next((i for i in range(ip, len(env)) if env[i] < floor), len(env))
-    # Onsets use the power over the last 25 ms, stepping 5 ms: a lone 5 ms frame is shorter than a cycle below
-    # 200 Hz and wobbles on booms and narrow noise. The wider window blurs strikes, hence 4 dB rather than 6.
+    # Onsets. A 5 ms frame is shorter than a cycle below 200 Hz and wobbles on booms and narrow noise, so the
+    # level is mostly the power over the last 25 ms (stepping 5 ms); fast strikes are read on the 5 ms frames.
     win = max(1, round(0.025 / hop_s))
-    gate, rise, sag = pk * pk * 1e-3, 10 ** (4 / 10), 10 ** (-3 / 10)  # power ratios: -30, +4, -3 dB
-    hits, low, last, rising = 0, 0.0, -10 ** 9, False
-    for i in range(len(pw)):  # an onset = level jumps 4 dB over the lowest point since the previous one's peak
-        e = sum(pw[max(0, i - win + 1):i + 1]) / win
-        if e > gate and e > rise * low and i - last >= 0.03 / hop_s:
-            hits, last, rising = hits + 1, i, True
-        rising = rising and e >= sag * low  # follow the attack up to its peak (dips under 3 dB on the way are
-        low = max(low, e) if rising else min(low, e)  # part of the rise), then track the lowest point after it
+    lvl = [sum(pw[max(0, i - win + 1):i + 1]) / win for i in range(len(pw))]
+    db = lambda d: 10 ** (d / 10)  # dB -> power ratio
+    gate = pk * pk * db(-30)
+    hits, low, last, rising, top = 0, 0.0, -10 ** 9, False, 0.0
+    for i, (p, e) in enumerate(zip(pw, lvl)):
+        # the 25 ms level rises 6 dB over its lowest point since the last hit's peak
+        hit = e > gate and e > db(6) * low
+        if i > 6 and p > gate:  # or a frame jumps out of a dip (the lower of the two frames before it):
+            d = i - 1 if pw[i - 1] <= pw[i - 2] else i - 2
+            hit = hit or p > db(20) * lvl[d] or (  # 20 dB over the 25 ms level there (out of near-silence),
+                p > db(6) * pw[d] and p > db(3) * lvl[d] and p > db(-15) * top  # or 6 dB over the dip and within
+                and all(pw[j] <= pw[j - 1] for j in range(d - 3, d + 1)))  # 15 dB of the last hit, after 20 ms of fall
+        if hit and i - last >= 0.03 / hop_s:
+            hits, last, rising, top, low = hits + 1, i, True, 0.0, e
+        top = max(top, p)
+        rising = rising and e >= db(-4) * low  # the peak: where the level first falls 4 dB below its top
+        low = max(low, e) if rising else min(low, e)
     return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
 
 

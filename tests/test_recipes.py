@@ -275,13 +275,13 @@ assert doctor.envelope_stats(two, SR)["hits"] == 2
 hop = int(0.005 * SR)  # the doctor's frame
 
 
-def strikes(starts, n=SR * 3 // 2, decay=0.15, hz=880.0, attack=0.0):
-    """A ringing bar struck at these sample offsets."""
+def strikes(starts, n=SR * 3 // 2, decay=0.15, hz=880.0, attack=0.0, gains=None):
+    """A ringing bar struck at these sample offsets (`gains`: each strike's amplitude, default 1)."""
     y = [0.0] * n
-    for s in starts:
+    for k, s in enumerate(starts):
         for i in range(n - s):
             a = min(1.0, i / SR / attack) if attack else 1.0
-            y[s + i] += a * 0.3 * math.exp(-i / SR / decay) * math.sin(2 * math.pi * hz * i / SR)
+            y[s + i] += (gains[k] if gains else 1) * a * 0.3 * math.exp(-i / SR / decay) * math.sin(2 * math.pi * hz * i / SR)
     return y
 
 
@@ -294,15 +294,28 @@ gallop = [int((0.1 + t) * SR) for t in (0, 0.06, 0.16, 0.22, 0.42, 0.48, 0.58, 0
 assert doctor.envelope_stats(strikes(gallop, decay=0.02), SR)["hits"] == 8
 # a rise spread over several frames is still a hit: the baseline stops following once the level falls
 assert doctor.envelope_stats(strikes([int(0.1 * SR), int(0.4 * SR)], decay=0.2, attack=0.02), SR)["hits"] == 2
-# a 5 ms frame is shorter than a 40 Hz cycle: the boom's own wobble is no new hit
-boom = [0.8 * math.exp(-i / SR / 0.3) * math.sin(2 * math.pi * 40 * i / SR) for i in range(SR * 3 // 2)]
-assert doctor.envelope_stats(boom, SR)["hits"] == 1
-swell = [min(1, i / (0.5 * SR)) * math.exp(-max(0, i - SR // 2) / SR / 0.2) for i in range(SR * 3 // 2)]  # 0.5 s up
-assert doctor.envelope_stats([a * math.sin(2 * math.pi * 220 * i / SR) for i, a in enumerate(swell)], SR)["hits"] == 1
-assert doctor.envelope_stats([a * rng.uniform(-1, 1) for a in swell], SR)["hits"] == 1
-whoosh = sfx.render({"layers": [{"wave": "noise", "env": {"attack": 0.5, "release": 0.6, "curve": 2},
-                                 "filters": [{"type": "lowpass", "cutoff": 800}]}]})
-assert doctor.envelope_stats(whoosh, SR)["hits"] == 1
+H = lambda y: doctor.envelope_stats(y, SR)["hits"]
+# fast strikes are read on the 5 ms frames: 30 ms apart once each has rung down 20 ms, louder or 12 dB quieter
+assert H(strikes([int((0.1 + k * 0.03) * SR) + k * 37 for k in range(8)], decay=0.02)) == 8
+assert H(strikes([int((0.1 + k * 0.06) * SR) + k * 37 for k in range(8)], decay=0.02, gains=[1, 0.25] * 4)) == 8
+assert H(strikes([int(0.1 * SR), int(0.14 * SR)], decay=0.06)) == 2
+assert H(strikes([int(0.1 * SR), int(0.115 * SR)])) == 1  # 15 ms into a ring that has hardly fallen: one hit
+assert H(strikes([int(0.1 * SR), int(0.6 * SR)], decay=0.08, gains=[1, 0.25])) == 2  # 12 dB under, over a dead ring
+click = [v + 0.3 * 10 ** (-50 / 20) * rng.uniform(-1.7, 1.7) for v in strikes([int(0.1 * SR)], decay=0.03)]  # hiss
+for i in range(int(0.002 * SR)):  # a 2 ms click 24 dB under the hit, 26 dB over the hiss
+    click[int(0.6 * SR) + i] += 0.3 * 10 ** (-24 / 20) * rng.uniform(-1.7, 1.7)
+assert H(click) == 2
+# the slow level is the 25 ms average: a 40 Hz boom, a 0.5 s swell, a 5 dB tremolo or a beating partial is one hit
+assert H([0.8 * math.exp(-i / SR / 0.3) * math.sin(2 * math.pi * 40 * i / SR) for i in range(SR * 3 // 2)]) == 1
+swell = [min(1, i / (0.5 * SR)) * math.exp(-max(0, i - SR // 2) / SR / 0.2) for i in range(SR * 3 // 2)]
+assert H([a * math.sin(2 * math.pi * 220 * i / SR) for i, a in enumerate(swell)]) == 1
+assert H([a * rng.uniform(-1, 1) for a in swell]) == 1
+assert H(sfx.render({"layers": [{"wave": "noise", "env": {"attack": 0.5, "release": 0.6, "curve": 2},
+                                 "filters": [{"type": "lowpass", "cutoff": 800}]}]})) == 1
+assert H([10 ** ((-2.5 + 2.5 * math.sin(2 * math.pi * 8 * i / SR)) / 20) * min(1, i / 441, (2 * SR - i) / 441)
+          * 0.5 * math.sin(2 * math.pi * 440 * i / SR) for i in range(2 * SR)]) == 1
+assert H([math.exp(-i / SR / 0.8) * 0.5 * (math.sin(2 * math.pi * 880 * i / SR) + 0.355 * math.sin(2 * math.pi * 886 * i / SR))
+          for i in range(2 * SR)]) == 1
 print("ok hit count")
 
 loop_patch = sfx.load_patch(os.path.join(os.path.dirname(recipes[0]), "horse_gallop_cartoon.json"))
