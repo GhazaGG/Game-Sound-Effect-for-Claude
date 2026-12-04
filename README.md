@@ -164,6 +164,7 @@ request → synth or samples?
 - [x] OGG export, Godot `AudioStreamRandomizer` files, Unity and Howler playback snippets, console/mobile loudness targets
 - [x] Production workflow: batch render, note names and keys, `lead` layers for pitch checks on stacked sounds, `expect.allow` for intentional WARNs
 - [x] Built-in review page to collect ear verdicts and compare rounds A/B
+- [x] Material sounds (modal synthesis: wood, metal, glass...) and `doctor --ref` to match an example sound
 - [ ] Optional AI backends for realistic sounds (ElevenLabs SFX v3, Stable Audio 3)
 - [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable, side by side with a naive beep
 
