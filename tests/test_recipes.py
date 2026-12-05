@@ -12,10 +12,12 @@ assert recipes, "no recipes found"
 for path in recipes:
     patch = sfx.load_patch(path)
     x = sfx.render(patch)
-    m, issues = doctor.analyze(x, sfx.SR, patch.get("expect"))
+    m, issues = doctor.analyze(x, sfx.SR, patch.get("expect"), loop=bool(patch.get("duration")))
     bad = [msg for lv, msg in issues if lv != "OK"]
     assert not bad, f"{os.path.basename(path)}: {bad}"
-    if patch.get("duration"):  # loop: the wrap point must be continuous
+    if patch.get("render", {}).get("loop"):  # crossfaded noise texture: no bigger step at the wrap than inside it
+        assert m["seam"] < 1, f"{path}: loop seam {m['seam']:.2f}"
+    elif patch.get("duration"):  # loop: the wrap point must be continuous
         assert abs(x[-1] - x[0]) < 0.02, f"{path}: click at loop point"
     else:
         assert abs(x[0]) < 1e-3 and abs(x[-1]) < 1e-3, f"{path}: click at boundary"
