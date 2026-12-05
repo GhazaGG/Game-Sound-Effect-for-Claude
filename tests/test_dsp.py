@@ -301,7 +301,8 @@ for seed in range(40):
     f = sfx.mutate_patch(recipes["coin_retro"], 0.3, seed)["layers"][0]["freq"]
     assert f[0][1] == f[1][1] and f[0][0] < f[1][0] and f[1][0] == f[2][0] and f[1][1] != f[2][1], f  # held note stays flat
     cf = sfx.mutate_patch(recipes["coin_cartoon"], 0.3, seed)["layers"]
-    assert all(l["freq"] == cf[0]["freq"] or l.get("wave") == "noise" for l in cf[:1])
+    for (_, a), (_, b) in zip(cf[0]["freq"], cf[1]["freq"]):  # the shimmer layer stays an octave over the bell
+        assert cents_between(b / a, 2.0) < 3.0, (seed, a, b)
 kp = recipes["pluck_harp"]
 assert "key" in kp
 for seed in range(20):
