@@ -127,7 +127,7 @@ You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch play
 
 With a material, ring time scales with 1 / frequency: a lower `freq` or a bigger `size` rings longer, as real objects do. Your own `[[ratio, gain_db, t60_s]]` list keeps its T60s whatever the pitch. Ratios come from a list John Bower compiled for the Csound manual; glass and metal damping come from a material-perception study (metal extrapolated past its stimuli); the wood, ceramic and plastic damping values are hand-picked, and the ceramic and plastic ratios are borrowed (sources in `sfx.py`, `MATERIALS`).
 
-### Textures: rain, wind, fire, water (synth, awaiting ear check)
+### Textures: rain, wind, fire, water (synth, approved by ear)
 
 Ambience textures are thousands of tiny events over a drifting noise floor, which a synth can build: a `grains` layer fires micro-events at random (Poisson) times, `gust` makes filters and levels drift, and `render.loop` makes the loop seamless. The four texture recipes are **measured, not yet approved by ear**: say so when you hand one over, and keep the sample path ready.
 
@@ -399,10 +399,10 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 | UI error / deny (`ui_error`, awaiting ear check) | Two falling notes, or a buzz at 150-250 Hz (square/saw), 200-300 ms |
 | Laser, retro (`laser_retro`, awaiting ear check) | Saw or square, 1500→300 Hz over 100-250 ms + a 5 ms noise click |
 | Explosion, retro (`explosion_retro`, awaiting ear check) | Noise with low-pass sweeping 3 kHz→200 Hz over 0.8-1.5 s, driven sub sine 60→35 Hz, noise crack at the start (HP 1 kHz, 30 ms), -12 LUFS |
-| Coin, 8-bit lo-fi (`coin_8bit`, awaiting ear check) | `coin_retro`'s two notes (25% square B5 -> E6) through `crush` 5 bits / 12 kHz, + a triangle octave up at 4 bits; harsh allowed (aliasing is the sound) |
-| Robot blip (`robot_blip`, awaiting ear check) | Saw E4 -> A4 with `ring` 120 Hz at 60% wet + a quiet clean triangle (the `lead`), low-passed at 3.5 kHz |
-| Harp / pluck (`pluck_harp`, awaiting ear check) | Four `pluck` strings C5 E5 G5 C6, 70 ms apart, decay ~1 s, brightness 0.4, position 0.2, small room; no `expect.pitch` (the tracker misreads overlapping rings) |
-| Sci-fi zap, folded (`zap_fold`, awaiting ear check) | Sine 800 -> 150 Hz through `shape` fold (amount 3) at -6 dB, low-passed at 2.2 kHz, over the same clean sine (the `lead`) + a 10 ms noise crack |
+| Coin, 8-bit lo-fi (`coin_8bit`, approved by ear) | `coin_retro`'s two notes (25% square B5 -> E6) through `crush` 5 bits / 12 kHz, + a triangle octave up at 4 bits; harsh allowed (aliasing is the sound) |
+| Robot blip (`robot_blip`, approved by ear) | Saw E4 -> A4 with `ring` 120 Hz at 60% wet + a quiet clean triangle (the `lead`), low-passed at 3.5 kHz |
+| Harp / pluck (`pluck_harp`, approved by ear) | Four `pluck` strings C5 E5 G5 C6, 70 ms apart, decay ~1 s, brightness 0.4, position 0.2, small room; no `expect.pitch` (the tracker misreads overlapping rings) |
+| Sci-fi zap, folded (`zap_fold`, approved by ear) | Sine 800 -> 150 Hz through `shape` fold (amount 3) at -6 dB, low-passed at 2.2 kHz, over the same clean sine (the `lead`) + a 10 ms noise crack |
 | Power-up, retro (`powerup_retro`, awaiting ear check) | Square or saw sweep 200→1200 Hz over 300-600 ms, or a fast rising arpeggio |
 | Hurt / damage | Square 600→150 Hz over 150 ms + noise burst, a little drive |
 | Death / game over | Square or triangle 600→60 Hz over 0.8-1.2 s, or a slow falling arpeggio |

@@ -1,6 +1,6 @@
 {
   "name": "stream_loop",
-  "description": "Synth babbling stream loop, AWAITING EAR CHECK: dense rising bubble chirps, 170 per second at 800-2000 Hz (Farnell's running water, SuperCollider port fig 36.4; van den Doel bubble pitch rise), a sparser layer of smaller, higher bubbles, and a quiet low wash. 4 s, crossfaded seamless loop.",
+  "description": "Synth babbling stream loop, approved by ear: dense rising bubble chirps, 170 per second at 800-2000 Hz (Farnell's running water, SuperCollider port fig 36.4; van den Doel bubble pitch rise), a sparser layer of smaller, higher bubbles, and a quiet low wash. 4 s, crossfaded seamless loop.",
   "duration": 4,
   "render": {"loop": true},
   "layers": [

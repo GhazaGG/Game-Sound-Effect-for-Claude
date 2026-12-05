@@ -117,19 +117,19 @@ Listen to them in [`examples/`](examples/).
 | `laser_retro` | retro | Square zap diving 1500 → 300 Hz with a tick |
 | `powerup_retro` | retro | Fast rising square arpeggio, two octaves up |
 | `explosion_retro` | retro | Noise crack, closing rumble, driven sub drop |
-| `coin_8bit` | retro | Two-note pickup through a **bitcrusher** (5 bits, 12 kHz); the grit is aliasing, on purpose (awaiting ear check) |
-| `robot_blip` | sci-fi | Saw beep pair with **ring modulation**, a metallic robot "ack" (awaiting ear check) |
-| `pluck_harp` | any | **Karplus-Strong** strings, a C-E-G-C harp run in a small room (awaiting ear check) |
-| `zap_fold` | sci-fi | Sine dive through a **wavefolder**: metallic harmonics that sweep with it (awaiting ear check) |
+| `coin_8bit` | retro | Two-note pickup through a **bitcrusher** (5 bits, 12 kHz); the grit is aliasing, on purpose (approved by ear) |
+| `robot_blip` | sci-fi | Saw beep pair with **ring modulation**, a metallic robot "ack" (approved by ear) |
+| `pluck_harp` | any | **Karplus-Strong** strings, a C-E-G-C harp run in a small room (approved by ear) |
+| `zap_fold` | sci-fi | Sine dive through a **wavefolder**: metallic harmonics that sweep with it (approved by ear) |
 | `ui_error` | retro | Two muted squares falling, a gentle "no" |
 | `ui_click` | any | Tiny tick + blip |
 | `ui_confirm` | any | Two soft triangle notes rising a 5th |
 | `hit` | synth placeholder | Noise snap + saturated thump + crunch. Replace with recordings for a grounded game |
 | `horse_gallop` | synth placeholder | Procedural gallop loop. It sounds toy-like next to real hooves; use only as a stand-in |
-| `rain_loop` | synth texture | Noise wash + dense soft patter + a few puddle plinks, seamless 4 s loop |
-| `wind_loop` | synth texture | Gusting band-passed wind with a doorway whistle, seamless 5 s loop (awaiting ear check) |
-| `fire_loop` | synth texture | Campfire: low roar, wandering hiss, soft crackles and sparks, seamless 4 s loop |
-| `stream_loop` | synth texture | Babbling brook of rising bubble chirps, seamless 4 s loop (awaiting ear check) |
+| `rain_loop` | synth texture | Noise wash + dense soft patter + a few puddle plinks, seamless 4 s loop (approved by ear) |
+| `wind_loop` | synth texture | Gusting band-passed wind with a doorway whistle, seamless 5 s loop (approved by ear) |
+| `fire_loop` | synth texture | Campfire: low roar, wandering hiss, soft crackles and sparks, seamless 4 s loop (approved by ear) |
+| `stream_loop` | synth texture | Babbling brook of rising bubble chirps, seamless 4 s loop (approved by ear) |
 
 Styles are first-class. Tell Claude your game's look and every sound comes from the same palette (see [SKILL.md](skills/game-sfx/SKILL.md#style)).
 
