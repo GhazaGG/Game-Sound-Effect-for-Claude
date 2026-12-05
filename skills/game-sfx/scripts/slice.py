@@ -93,11 +93,17 @@ def main():
         for s, k, h in sorted(found, key=lambda f: -f[2]["score"]):
             print(f"  {s}:{k:<4} at {h['start'] / SR:7.2f}s  len {1000 * (h['end'] - h['start']) / SR:4.0f} ms  "
                   f"peak {h['peak']:5.1f}  clean {h['clean']:4.1f}  decay {h['decay']:4.1f}  score {h['score']:5.1f}   {os.path.basename(args.sources[s])}")
-        return
+        sys.exit(0 if args.list else 1)  # no hits and no --list: nothing was written
 
     by_id = {(s, k): h for s, k, h in found}
     if args.pick:
-        chosen = [(int(a), int(b)) for a, b in (p.split(":") for p in args.pick.split(","))]
+        try:
+            chosen = [(int(a), int(b)) for a, b in (p.split(":") for p in args.pick.split(","))]
+        except ValueError:
+            sys.exit(f"--pick {args.pick!r}: expected SOURCE:INDEX pairs from --list, like 0:12,1:3")
+        unknown = [f"{s}:{k}" for s, k in chosen if (s, k) not in by_id]
+        if unknown:
+            sys.exit(f"--pick: no such hit {', '.join(unknown)} (see --list)")
     else:
         chosen = [(s, k) for s, k, _ in sorted(found, key=lambda f: -f[2]["score"])[: args.count]]
 

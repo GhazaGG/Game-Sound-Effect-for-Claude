@@ -1224,3 +1224,22 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("preview.py", odd, "-o", os.path.join(tmp, "pv.wav"), env={"PYTHONIOENCODING": "cp1252"})
     assert r.returncode == 0 and "Traceback" not in r.stderr and os.path.exists(os.path.join(tmp, "pv.wav")), r.stderr
 print("ok doctor/preview print odd file names")
+
+# slice: bad --pick values and "no hits" end with a message and exit 1, not a traceback or a silent exit 0
+with tempfile.TemporaryDirectory() as tmp:
+    rec = [0.0] * (sfx.SR * 2)
+    for t in (0.3, 0.9):
+        for i in range(2000):
+            rec[int(t * sfx.SR) + i] += rng.uniform(-1, 1) * 0.8 * (1 - i / 2000) ** 3
+    src, quiet = os.path.join(tmp, "rec.wav"), os.path.join(tmp, "quiet.wav")
+    sfx.write_wav(src, rec)
+    sfx.write_wav(quiet, [0.0] * sfx.SR)
+    for pick in ("0:99", "0-1", "x", "0:"):
+        r = _run("slice.py", src, "-o", os.path.join(tmp, "o"), "--pick", pick)
+        assert r.returncode == 1 and "Traceback" not in r.stderr and "--pick" in r.stderr, (pick, r.stderr)
+    r = _run("slice.py", quiet, "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "0 hits" in r.stdout and not os.path.exists(os.path.join(tmp, "o")), r.stdout + r.stderr
+    assert _run("slice.py", quiet, "--list").returncode == 0
+    r = _run("slice.py", src, "-o", os.path.join(tmp, "o"), "--pick", "0:0", "--count", "1")
+    assert r.returncode in (0, 1) and os.path.exists(os.path.join(tmp, "o", "hit_01.wav")), r.stdout + r.stderr
+print("ok slice --pick and no-hit exits")
