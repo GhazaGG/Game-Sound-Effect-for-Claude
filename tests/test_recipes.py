@@ -1820,6 +1820,10 @@ assert abs(20 * math.log10(_p1 / _p2) + 8.3) < 0.5, 20 * math.log10(_p1 / _p2)
 _tone = {"duration": 2, "render": {"loop": 0.4}, "layers": [{"wave": "sine", "freq": 441, "env": {"hold": 2.5}}]}
 _y = sfx.render(_tone)
 assert abs(_db_rms(_y[int(0.1 * SR):int(0.3 * SR)]) - _db_rms(_y[int(0.8 * SR):int(1.6 * SR)])) < 0.5
+# half a period off (440.25 Hz: 880.5 periods) it cancels almost to silence mid-crossfade, as SKILL.md warns
+_y = sfx.render({**_tone, "layers": [{"wave": "sine", "freq": 440.25, "env": {"hold": 2.5}}]})
+_mid = _db_rms(_y[int(0.8 * SR):int(1.6 * SR)])
+assert min(_db_rms(_y[i:i + SR // 50]) for i in range(0, int(0.4 * SR), SR // 100)) - _mid < -20
 for _hold, _warns in ((2.0, True), (1.6, True), (2.5, False)):
     _err = io.StringIO()
     with contextlib.redirect_stderr(_err):
