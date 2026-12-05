@@ -1716,6 +1716,16 @@ assert all(229 - 60 < c < 229 + 60 for c in _counts) and abs(sum(_counts) / 10 -
 for _shape in ("noise", "ping", "chirp"):  # every shape sounds, starts quiet enough not to click, stays finite
     _x = sfx.grains({"rate": 20, "shape": _shape, "length": 0.02}, SR, 1.0, random.Random(4))
     assert any(_x) and all(abs(v) < 20 for v in _x), _shape
+# one event of each shape, alone: ping and chirp start at 0, every shape ends at or below -50 dB of its own peak (a
+# chirp with a `length` shorter than its ring was cut mid-ring: last sample 0.35, then 0, a click per bubble)
+for _shape, _extra in (("noise", {}), ("ping", {}), ("chirp", {}), ("chirp", {"length": 0.02}), ("chirp", {"length": [0.005, 0.03]})):
+    _x = sfx.grains({"rate": 5, "shape": _shape, "freq": 1000, "gain_db": 0, **_extra}, 4 * SR, 1.0, random.Random(7))
+    _pk = max(map(abs, _x))
+    _ends = [i for i in range(1, len(_x) - 10) if _x[i - 1] and not any(_x[i:i + 10])]  # last sample before silence
+    _starts = [i for i in range(10, len(_x)) if _x[i] and not any(_x[i - 10:i])]  # first sample after silence
+    assert len(_ends) > 5 and all(abs(_x[i - 1]) < 2e-3 * _pk for i in _ends), (_shape, _extra, max(abs(_x[i - 1]) for i in _ends) / _pk)
+    if _shape != "noise":  # noise bursts crack in on purpose (Farnell's crackle: full level, linear decay)
+        assert all(abs(_x[i]) < 0.2 * _pk for i in _starts), (_shape, _extra)
 # a chirp rises: the zero crossings of one bubble get closer together (van den Doel: f0 (1 + 0.1 beta t))
 _b = sfx.grains({"rate": 0.5, "shape": "chirp", "freq": 1000, "gain_db": 0}, 4 * SR, 1.0, random.Random(5))
 _s = next(i for i, v in enumerate(_b) if v)

@@ -778,7 +778,8 @@ def grains(g, n, pitch, rng):
       noise  white-noise burst, linear decay over `length` (fire crackle, drop on a hard surface)
       ping   decaying sine at `freq`, T60 = `length` (drip, small resonant tick)
       chirp  van den Doel bubble: sine at `freq` rising as f (1 + rise * beta t), beta = pi f DELTA_RAD,
-             e^(-beta t) decay to -60 dB, cut at `length` if given (water, rain on water)
+             e^(-beta t) decay to -60 dB, or a faster one reaching -60 dB at `length` if that is shorter (water)
+    noise and click start at full level on purpose (a crackle's crack); ping and chirp start at 0; all end at or near 0.
     `freq` (Hz, x the layer pitch) and `length` (s) take a number or [lo, hi] (log-uniform per event)."""
     rate = sample_curve(g["rate"], n)
     shape, spread, xi = g.get("shape", "noise"), g.get("gain_db", 6), g.get("rise", 0.1)
@@ -819,10 +820,13 @@ def grains(g, n, pitch, rng):
             f0 = min(pick(fspec, rng) * pitch, 0.25 * SR)  # the rise can take it up to ~1.7x
             beta = math.pi * f0 * DELTA_RAD
             m = int(6.91 / beta * SR)
-            if "length" in g:
-                m = min(m, int(pick(lspec, rng) * SR))
+            kd = math.exp(-beta / SR)
+            if "length" in g:  # shorter than the ring: decay faster, so it still ends at -60 dB (no cut, no click)
+                lm = max(1, int(pick(lspec, rng) * SR))
+                if lm < m:
+                    m, kd = lm, math.exp(-6.91 / lm)
             m = min(m, n - s)
-            ph, dec, kd = 0.0, amp, math.exp(-beta / SR)
+            ph, dec = 0.0, amp
             dw, ddw = 2 * math.pi * f0 / SR, 2 * math.pi * f0 * xi * beta / (SR * SR)
             for i in range(m):
                 out[s + i] += dec * math.sin(ph)
