@@ -1750,12 +1750,23 @@ assert max(_win) - min(_win) > 6, _win
 _flat = sfx.render({**_w, "layers": [{"wave": "noise", "env": {"hold": 4}}]})
 _win = [_db_rms(_flat[i:i + SR // 4]) for i in range(0, 4 * SR - SR // 4, SR // 4)]
 assert max(_win) - min(_win) < 1.5, _win
-_two = {"duration": 2, "layers": [{"wave": "noise", "env": {"hold": 2}, "gust": {"rate": 2, "gain_db": 20}}] * 2}
-_l1 = sfx.render_layer({**_two["layers"][0], "gust": {"rate": 2, "gain_db": 20, "seed": "0/gust/2"}}, random.Random(1), 1, 0)
-_l2 = sfx.render_layer({**_two["layers"][0], "gust": {"rate": 2, "gain_db": 20, "seed": "0/gust/2"}}, random.Random(2), 1, 0)
-_e1 = [_db_rms(_l1[i:i + SR // 10]) for i in range(0, 2 * SR - SR // 10, SR // 10)]
-_e2 = [_db_rms(_l2[i:i + SR // 10]) for i in range(0, 2 * SR - SR // 10, SR // 10)]
-assert max(abs(a - b) for a, b in zip(_e1, _e2)) < 2.5, "same gust rate, different gusts"
+
+
+def _gust_gap(rate2):
+    """Two layers in one render, a low band and a high band, each gusting 20 dB: the largest gap (dB, means removed)
+    between their 100 ms level curves, read back from the mix by splitting it into the two bands."""
+    y = sfx.render({"duration": 2, "layers": [
+        {"wave": "noise", "env": {"hold": 2}, "filters": [{"type": "lowpass", "cutoff": 300}], "gust": {"rate": 2, "gain_db": 20}},
+        {"wave": "noise", "env": {"hold": 2}, "filters": [{"type": "highpass", "cutoff": 6000}], "gust": {"rate": rate2, "gain_db": 20}}]})
+    w = SR // 10
+    lo, hi = sfx.svf(y, "lowpass", [600] * len(y), 0.707), sfx.svf(y, "highpass", [3000] * len(y), 0.707)
+    a = [_db_rms(lo[i:i + w]) for i in range(w, 2 * SR - w, w)]
+    b = [_db_rms(hi[i:i + w]) for i in range(w, 2 * SR - w, w)]
+    return max(abs((x - sum(a) / len(a)) - (z - sum(b) / len(b))) for x, z in zip(a, b))
+
+
+# the same rate moves both layers together, written 2 or 2.0 (the seed once used the raw text); another rate does not
+assert _gust_gap(2) < 3 and _gust_gap(2.0) < 3 and _gust_gap(2.1) > 5, (_gust_gap(2.0), _gust_gap(2.1))
 print("ok gust: level moves, shared per rate")
 
 for _bad, _want in (({"layers": [{"grains": {"rate": 5, "shap": "click"}}]}, "did you mean 'shape'"),

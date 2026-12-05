@@ -934,8 +934,8 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
             continue
         if isinstance(layer.get("file"), list):
             layer = {**layer, "file": layer["file"][index % len(layer["file"])]}
-        if "gust" in layer:  # layers with the same gust rate share one gust, like Farnell's single wind speed
-            layer = {**layer, "gust": {**layer["gust"], "seed": f"{seed}/gust/{layer['gust'].get('rate', 0.3)}"}}
+        if "gust" in layer:  # one gust per rate (1 and 1.0 alike, via :g), like Farnell's single wind speed
+            layer = {**layer, "gust": {**layer["gust"], "seed": f"{seed}/gust/{float(layer['gust'].get('rate', 0.3)):g}"}}
         j = layer.get("jitter", {})
         for t in layer.get("at", [0]):
             # Same draw for every layer firing at the same time, so stacked layers move together.
