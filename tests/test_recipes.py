@@ -11,13 +11,13 @@ import tempfile  # noqa: E402
 recipes = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "recipes", "*.json")))
 assert recipes, "no recipes found"
 _seed0 = {}  # seed-0 WAV bytes, for the byte-identical check below (which also proves determinism)
-_tmp0 = tempfile.mkdtemp()
 for path in recipes:
     patch = sfx.load_patch(path)
     x = sfx.render(patch)
-    sfx.write_wav(os.path.join(_tmp0, "x.wav"), x, bool(patch.get("duration")))
-    with open(os.path.join(_tmp0, "x.wav"), "rb") as f:
-        _seed0[path] = f.read()
+    with tempfile.TemporaryDirectory() as _d:  # removed even when an assertion below fails
+        sfx.write_wav(os.path.join(_d, "x.wav"), x, bool(patch.get("duration")))
+        with open(os.path.join(_d, "x.wav"), "rb") as f:
+            _seed0[path] = f.read()
     m, issues = doctor.analyze(x, sfx.SR, patch.get("expect"), loop=bool(patch.get("duration")))
     bad = [msg for lv, msg in issues if lv != "OK"]
     assert not bad, f"{os.path.basename(path)}: {bad}"
@@ -58,8 +58,6 @@ for path in recipes:
     name = os.path.splitext(os.path.basename(path))[0]
     with open(os.path.join(_ex, name + ".wav"), "rb") as b:
         assert _seed0[path] == b.read(), f"{name}: render differs from examples/{name}.wav"
-os.remove(os.path.join(_tmp0, "x.wav"))
-os.rmdir(_tmp0)
 print(f"ok {len(recipes)} recipes byte-identical to examples/")
 
 # doctor catches a classic bad sound: raw square, no envelope, clipped
