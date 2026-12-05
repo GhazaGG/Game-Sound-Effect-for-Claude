@@ -144,7 +144,7 @@ def read_wav(path):
 
 def resample(x, sr, to):
     """Windowed-sinc resampler (Blackman, 32 zero crossings each side, cutoff 97% of the lower Nyquist): going down
-    aliases below -55 dB from 23 kHz up (22.5 kHz returns at -30 dB), going up leaves only faint images. Kernels are tabled per output phase, so it is exact for
+    aliases below -55 dB from 23 kHz up (22.5 kHz returns at -30 dB), going up leaves images about -95 dB down, rising to -23..-34 dB right at the old Nyquist. Kernels are tabled per output phase, so it is exact for
     rational ratios (48000 -> 44100 is 160:147) and fast enough for hits and loops."""
     if not x or sr == to:
         return list(x)
