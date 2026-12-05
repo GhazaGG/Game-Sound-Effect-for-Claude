@@ -265,11 +265,14 @@ for seed in range(30):
 fxp = {"layers": [{"wave": "pluck", "freq": "C4", "pluck": {"decay": 1, "brightness": 0.5, "position": 0.2},
                    "ring": {"freq": [[0, 200], [0.3, 500]], "mix": 0.5}, "crush": {"bits": 6, "rate": 8000},
                    "shape": {"type": "fold", "amount": 2}}]}
+moved = set()
 for seed in range(10):
     m = sfx.mutate_patch(fxp, 0.4, seed)
     sfx.validate(m)
     ml = m["layers"][0]
-    assert ml["crush"]["bits"] == 6 and ml["shape"]["type"] == "fold" and ml["pluck"]["position"] != 0.2 or seed
+    assert ml["crush"]["bits"] == 6 and ml["shape"]["type"] == "fold", seed  # identity keys are never mutated
+    moved.add(ml["pluck"]["position"])
+assert len(moved) > 5 and 0.2 not in moved, moved
 assert sfx.mutate_patch(fxp, 0.4, 0)["layers"][0]["freq"] != sfx.note_hz("C4")
 # rendered, mutated sounds are finite, inside +-1 and end at zero
 for name in ("coin_cartoon", "laser_retro", "glass_clink", "hit_cartoon"):
