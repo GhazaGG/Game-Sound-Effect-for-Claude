@@ -71,7 +71,13 @@ def main():
 
     def add(label, pattern):
         timeline.append(f"{len(out) / SR:6.1f}s  {label}  ({len(files(pattern))} files)")
-        out.extend(play([sfx.load_audio(f) for f in files(pattern)], args.pattern, args.repeat, 0.35))
+        try:
+            clips = [sfx.load_audio(f) for f in files(pattern)]
+        except doctor.AudioError as ex:  # OGG without ffmpeg, a broken file: one line, no traceback
+            sys.exit(str(ex))
+        except OSError as ex:
+            sys.exit(f"{ex.filename}: {ex.strerror or ex}")
+        out.extend(play(clips, args.pattern, args.repeat, 0.35))
 
     for i, new in enumerate(args.sets):
         label = os.path.basename(new).replace("*", "").replace(".wav", "").strip("_")

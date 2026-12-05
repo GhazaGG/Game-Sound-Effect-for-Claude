@@ -1522,3 +1522,13 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("doctor.py", os.path.join(tmp, "*", "hit.wav"), "--set")
     assert "WARN " + os.path.join("c", "hit.wav") + " is" in r.stdout, r.stdout
 print("ok doctor --set labels")
+
+# preview: an undecodable input is one line and exit 1
+with tempfile.TemporaryDirectory() as tmp:
+    junk = os.path.join(tmp, "x.ogg")
+    with open(junk, "wb") as f:
+        f.write(b"OggS" + b"\x00" * 20)
+    r = _run("preview.py", junk, "-o", os.path.join(tmp, "o.wav"))
+    assert r.returncode == 1 and "x.ogg" in r.stderr and "Traceback" not in r.stderr and len(r.stderr.strip().splitlines()) == 1, r.stderr
+    assert not os.path.exists(os.path.join(tmp, "o.wav"))
+print("ok preview undecodable input")
