@@ -50,6 +50,8 @@ NUMBERS = {"patch": {"duration"}, "layer": {"duty", "detune_cents", "drive", "ga
            "vibrato": {"rate"}}
 POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb": {"decay"}}
 MIN_ZERO = {"layer": {"start"}}
+# v0.7 textures (code in the Textures section): render.loop = crossfade seamless loop
+SCHEMA["render"] |= {"loop"}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -410,6 +412,7 @@ def validate(patch):
             errors.append(f"{where}: {', '.join(map(repr, crop))} only work{'s' * (len(crop) == 1)} on a sample layer, "
                           'did you mean to add "wave": "sample"?')
         errors += modes_errors(layer, where)
+    errors += texture_errors(patch)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
 
@@ -707,6 +710,46 @@ def synth(layer, kind, n, pitch, rng):
 # ranges in the recipes are tuned by measurement only (awaiting an ear check), the gust signal is smoothed value noise.
 
 
+def loop_crossfade(patch):
+    """render.loop in samples: true = min(0.5 s, duration / 4) (my choice), a number = that many seconds, else 0."""
+    v = (patch.get("render") or {}).get("loop", False)
+    if v is False or not patch.get("duration"):
+        return 0
+    return int((min(0.5, patch["duration"] / 4) if v is True else v) * SR)
+
+
+def crossfade_loop(events, n, xf):
+    """Mix events into n + xf samples (anything later is cut), then fold the last xf samples over the first with an
+    equal-power crossfade (sin/cos: constant power for uncorrelated noise). The wrap reads sample n - 1 then what was
+    sample n, so the seam is as continuous as the texture itself; non-periodic textures loop without a click or a dip."""
+    total = n + xf
+    buf = [0.0] * total
+    for s, x in events:
+        for i, v in enumerate(x[: max(0, total - s)]):
+            buf[s + i] += v
+    head, tail = buf[:n], buf[n:]
+    for i in range(xf):
+        a = 0.5 * math.pi * (i + 0.5) / xf
+        head[i] = head[i] * math.sin(a) + tail[i] * math.cos(a)
+    return head
+
+
+def texture_errors(patch):
+    """Problems with the v0.7 texture keys (render.loop), as messages."""
+    out = []
+    r = patch.get("render")
+    loop = r.get("loop", False) if isinstance(r, dict) else False
+    if loop is not False:
+        dur = patch.get("duration")
+        if not (loop is True or (is_num(loop) and loop > 0)):
+            out.append(f"render.loop must be true (crossfade min(0.5 s, duration / 4)) or a crossfade in seconds > 0, got {loop!r}")
+        elif not is_num(dur) or dur <= 0:
+            out.append("render.loop needs a fixed patch \"duration\" (the loop length in seconds)")
+        elif is_num(loop) and loop is not True and loop > dur / 2:
+            out.append(f"render.loop crossfade {loop:g} s must be at most half the duration ({dur / 2:g} s)")
+    return out
+
+
 def render(patch, seed=0, variant=False, index=0, lead=False):
     """`index` picks the variant's file when a sample layer lists several (round-robin).
     lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
@@ -733,10 +776,14 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
     fixed = patch.get("duration")
     rv = master.get("reverb")
     n = int(fixed * SR) if fixed else max(s + len(x) for s, x in events) + (int(rv["decay"] * SR) if rv else 0)
-    buf = [0.0] * n
-    for s, x in events:
-        for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
-            buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
+    xf = loop_crossfade(patch)
+    if xf:
+        buf = crossfade_loop(events, n, xf)
+    else:
+        buf = [0.0] * n
+        for s, x in events:
+            for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
+                buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
 
     if lead:
         return buf
