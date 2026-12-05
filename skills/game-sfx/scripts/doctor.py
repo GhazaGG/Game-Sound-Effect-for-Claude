@@ -150,7 +150,8 @@ def resample(x, sr, to):
         return list(x)
     g = math.gcd(sr, to)
     a, b = sr // g, to // g  # `a` input samples per `b` output samples
-    if b > 4096:  # odd rates: quantize the phase, the pitch error is below 0.01 %
+    if b > 4096:  # odd rates: quantize the phase: pitch error under 0.01 % near 44.1 kHz,
+        # up to ~0.05 % (0.8 cent) for an 11 kHz source
         a, b = round(sr / to * 4096), 4096
     wc = min(1.0, b / a) * 0.97  # cutoff as a fraction of the input Nyquist
     h = int(32 / wc) + 1
