@@ -361,6 +361,10 @@ def validate(patch):
             errors.append(f"{where}: lead must be true or false")
         if layer.get("wave") == "sample" and not layer.get("file"):
             errors.append(f"{where}: a sample layer needs 'file' (a path, or a list of paths for variants)")
+        crop = [k for k in ("file", "start", "length") if k in layer]
+        if crop and layer.get("wave") != "sample":  # else it silently renders a 440 Hz sine
+            errors.append(f"{where}: {', '.join(map(repr, crop))} only work{'s' * (len(crop) == 1)} on a sample layer, "
+                          'did you mean to add "wave": "sample"?')
         errors += modes_errors(layer, where)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))

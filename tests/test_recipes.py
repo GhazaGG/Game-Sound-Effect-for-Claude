@@ -61,6 +61,15 @@ for bad_name in ("coin: big", "../../escaped", "a/b", "", "  ", "coin.", "coin "
 sfx.validate({"name": "coin_big-02 v2", "layers": [{"wave": "sine"}]})
 print("ok patch name is a safe file name")
 
+# a recording's keys without "wave": "sample" used to render a 440 Hz sine and pass the doctor
+for bad_layer in ({"file": "x.wav"}, {"wave": "noise", "start": 0.1}, {"length": 0.2}):
+    try:
+        sfx.validate({"layers": [bad_layer]})
+        raise AssertionError(f"{bad_layer} accepted")
+    except ValueError as e:
+        assert '"wave": "sample"' in str(e), e
+print("ok sample keys need wave sample")
+
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
 import math  # noqa: E402
 import time  # noqa: E402
