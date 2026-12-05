@@ -1482,3 +1482,34 @@ with tempfile.TemporaryDirectory() as tmp:
     with contextlib.redirect_stdout(io.StringIO()):
         assert review.measure(bad_ogg, False) == ("not measured", None)
 print("ok review.measure on an undecodable file")
+
+# riff_pcm: 8-bit, 32-bit int, an odd-sized chunk with its pad byte, chunks before data, truncated files
+def _chunk(tag, body, size=None):
+    return tag + struct.pack("<I", len(body) if size is None else size) + body + (b"\x00" if len(body) % 2 else b"")
+
+
+def _wavfile(path, bits, data, before=b"", size=None, sr=44100):
+    fmt = struct.pack("<HHIIHH", 1, 1, sr, sr * bits // 8, bits // 8, bits)
+    body = b"WAVE" + before + _chunk(b"fmt ", fmt) + b"data" + struct.pack("<I", len(data) if size is None else size) + data
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
+    return doctor.riff_pcm(path)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    p = os.path.join(tmp, "t.wav")
+    assert _wavfile(p, 8, bytes([128, 255, 0]))[0] == [0.0, 127 / 128, -1.0]
+    assert _wavfile(p, 32, struct.pack("<2i", 2 ** 30, -2 ** 31))[0] == [0.5, -1.0]
+    pcm = struct.pack("<3h", 16384, -16384, 0)
+    assert _wavfile(p, 16, pcm, before=_chunk(b"junk", b"abc"))[0] == [0.5, -0.5, 0.0]  # 3 bytes + 1 pad byte
+    assert _wavfile(p, 16, pcm, before=_chunk(b"LIST", b"INFOISFT" + struct.pack("<I", 4) + b"abcd"))[0] == [0.5, -0.5, 0.0]
+    assert _wavfile(p, 16, pcm, size=100)[0] == [0.5, -0.5, 0.0]  # header promises more than the file holds
+    assert _wavfile(p, 16, pcm + b"\x01", size=7)[0] == [0.5, -0.5, 0.0]  # and a cut in the middle of a sample
+    assert _wavfile(p, 16, b"")[0] == []
+    with open(p, "wb") as f:
+        f.write(b"RIFF\x00\x00\x00\x00WAVE")  # no fmt, no data
+    assert doctor.riff_pcm(p) is None
+    with open(p, "wb") as f:
+        f.write(b"OggS" + b"\x00" * 40)
+    assert doctor.riff_pcm(p) is None
+print("ok riff_pcm formats and chunk layouts")
