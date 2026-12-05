@@ -290,6 +290,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [read("d", w) for w in wavs[:2]] == [read("a", w) for w in wavs[:2]]
     run(pj2, "-o", os.path.join(tmp, "e"), "--mutate", "0")
     assert [read("e", w) for w in wavs[:2]] == [read("c", w) for w in wavs[:2]]
+    # --mutate-save: <name>_NN.json next to each WAV, the variant's own patch, valid, without vary/variants/mutate
+    r = run(pj, "-o", os.path.join(tmp, "s"), "--variants", "3", "--mutate", "0.15", "--mutate-save", "--seed", "10")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert sorted(os.listdir(os.path.join(tmp, "s"))) == [f"laser_retro_0{i}.{e}" for i in (1, 2, 3) for e in ("json", "wav")]
+    base = sfx.load_patch(pj)
+    for i in (1, 2, 3):
+        saved = sfx.load_patch(os.path.join(tmp, "s", f"laser_retro_0{i}.json"))
+        want = sfx.mutate_patch(base, 0.15, 10 + i - 1)
+        assert saved["layers"] == want["layers"], i
+        assert saved["name"] == f"laser_retro_0{i}" and "vary" not in saved and "render" not in saved
+        assert saved["expect"] == base["expect"] and saved["master"] == base["master"]
+        # and the saved patch renders (one shot, no vary): same length class as the variant's WAV
+        x = sfx.render(saved)
+        assert 0.8 < len(x) / (os.path.getsize(os.path.join(tmp, "s", f"laser_retro_0{i}.wav")) / 2 - 22) < 1.25
+    assert run(pj, "-o", tmp, "--mutate-save").returncode == 1
     # bad amounts
     assert run(pj, "-o", tmp, "--mutate", "1.5").returncode == 2
     p["render"] = {"mutate": 2}

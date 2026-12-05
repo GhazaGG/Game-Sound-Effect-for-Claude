@@ -1232,6 +1232,9 @@ def run_patch(path, args, out):
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
     mut = args.mutate if args.mutate is not None else patch.get("render", {}).get("mutate", 0)
+    if args.mutate_save and not mut:
+        print(f"{path}: --mutate-save needs --mutate AMOUNT (or render.mutate in the patch)", file=sys.stderr)
+        return None
     key_warn = key_warnings(patch) + modal_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
@@ -1272,6 +1275,8 @@ def run_patch(path, args, out):
         vp = mutate_patch(patch, mut, seed) if mut else patch  # only the numbers change: duration, expect, leads and modes do not
         x = render(vp, seed, variant, index)
         wav = os.path.join(out, stem + ".wav")
+        if args.mutate_save:
+            save_mutated(vp, patch, stem, out, mut, seed)
         loop = bool(patch.get("duration"))
         write_wav(wav, x, loop)
         written.append((args.ogg and write_ogg(wav, loop)) or wav)
@@ -1301,6 +1306,31 @@ def run_patch(path, args, out):
     return res
 
 
+def save_mutated(mutated, original, stem, out, amount, seed):
+    """<stem>.json next to <stem>.wav: the mutated patch, so a variant you like can be kept and edited. It renders the same
+    timbre, but one-shot and without `vary` (the variant's random pitch/level shift is not part of the patch), so its
+    pitch and level can differ from the WAV by up to vary.pitch / vary.gain_db. Sample paths are written relative to `out`."""
+    import copy
+    p = copy.deepcopy(mutated)
+    p["name"] = stem
+    p["description"] = f"{original.get('description', original.get('name', ''))} (mutate {amount:g}, seed {seed})".strip()
+    p.pop("vary", None)
+    p["render"] = {k: v for k, v in (p.get("render") or {}).items() if k not in ("variants", "mutate")}
+    if not p["render"]:
+        del p["render"]
+    for layer in p["layers"]:
+        if "file" in layer:
+            files = layer["file"] if isinstance(layer["file"], list) else [layer["file"]]
+            try:
+                files = [os.path.relpath(f, out).replace(os.sep, "/") for f in files]
+            except ValueError:  # another drive: keep the absolute path
+                pass
+            layer["file"] = files[0] if len(files) == 1 else files
+    with open(os.path.join(out, stem + ".json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(p, f, indent=2)
+        f.write("\n")
+
+
 def summary(results):
     """One line per sound plus a total."""
     lines, tot = ["", "summary"], {"OK": 0, "WARN": 0, "FAIL": 0}
@@ -1327,6 +1357,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--mutate", type=lambda s: float(s) if 0 <= float(s) <= 1 else ap.error("--mutate must be from 0 to 1"),
                     metavar="AMOUNT", help="per variant, nudge the patch's numbers by up to +-AMOUNT (0.1-0.2 = a family of related sounds); overrides render.mutate")
+    ap.add_argument("--mutate-save", action="store_true", help="with --mutate: also write each mutated patch as <name>_NN.json next to its WAV")
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
