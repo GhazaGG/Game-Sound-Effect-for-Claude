@@ -23,6 +23,22 @@ for path in recipes:
     assert sfx.render(patch, 1, True) != sfx.render(patch, 2, True), f"{path}: variants identical"
     print("ok", os.path.basename(path))
 
+# 8 variants of every recipe pass their own expect (seed 0 alone hid coin_cartoon reading falling at seed 7), through
+# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, in parallel, ~15 s.
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    _sfx = os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts", "sfx.py")
+    procs = [(p, subprocess.Popen([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
+             for i, p in enumerate(recipes)]
+    for p, proc in procs:
+        out = proc.communicate()[0]
+        levels = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(("OK", "WARN", "FAIL"))]
+        assert proc.returncode == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
+print(f"ok {len(recipes)} recipes x 8 variants")
+
 # doctor catches a classic bad sound: raw square, no envelope, clipped
 bad = [1.0 if (i // 50) % 2 else -1.0 for i in range(4410)]
 levels = {lv for lv, _ in doctor.analyze(bad, 44100)[1]}
