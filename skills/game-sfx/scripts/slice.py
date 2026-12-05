@@ -33,6 +33,8 @@ def envelope_db(x):
 def detect(x, min_gap, max_len, rise_db=9.0, floor_db=35.0):
     """Hits = frames where the envelope jumps rise_db above its last ~12 ms, within floor_db of the loudest."""
     env = envelope_db(sfx.svf(x, "highpass", [150] * len(x), 0.707))  # ignore rumble and wind
+    if not env:  # shorter than one frame
+        return []
     top = max(env)
     gap = int(min_gap * SR / HOP)
     onsets = []

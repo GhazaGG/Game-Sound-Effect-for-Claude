@@ -1266,3 +1266,7 @@ with tempfile.TemporaryDirectory() as tmp:
         r = _run("doctor.py", w)
         assert f"INFO {word} analyzed as mono sum" in r.stdout, r.stdout + r.stderr
 print("ok doctor channel-count note")
+
+# slice on a source shorter than one envelope frame: 0 hits, no crash
+assert slicer.detect([0.5], 0.06, 0.3) == [] and slicer.detect([], 0.06, 0.3) == []
+print("ok slice on a 1-sample source")
