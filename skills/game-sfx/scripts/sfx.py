@@ -755,7 +755,8 @@ def fx_shape(x, spec):
     harmonics only); hard: clip at +-1 (like `drive` but a corner, not a tanh: harsher, more harmonics at the same
     amount); asym: tanh on the positive half, a half-height tanh on the negative one (even harmonics, warm to fuzzy).
     DC (asym, and fold of an off-centre wave, make it) is removed by a one-pole blocker, about 7 Hz, not by subtracting the
-    mean: a mean taken over a decaying source leaves an offset over the tail and a step at the start. The result is scaled
+    mean: a mean taken over a decaying source leaves an offset over the tail and a step at the start. The blocker is not
+    free of that either: a decaying source with asym 3 carries a smooth DC bump for about 23 ms. The result is scaled
     back to the input's peak, so `gain_db` means what it does on an unshaped layer. For a source without DC and above
     ~100 Hz, amount 0 leaves fold and hard unchanged to within a few percent (a DC input is blocked, like any DC); asym still rounds the peaks
     (tanh at +-1 is 0.76). `drive` stays the plain tanh."""
