@@ -929,7 +929,7 @@ def mutate_patch(patch, amount, seed):
     `at` order, `duration`, `master`, `vary`, `expect`, `key`, `render`, per-layer `jitter`. Frequencies stay in 1 Hz..0.45 * SR
     (pluck: 30..8000, cutoffs 20 Hz..0.45 * SR); envelopes still end at zero because the renderer ends every layer at 0.
     A layer that would become invalid (e.g. every mode above Nyquist) keeps its original values. A patch with a `key`
-    keeps every frequency as written (notes, sweeps, ring carriers): the rest still mutates, so a keyed pack stays in key.
+    keeps every frequency as written (notes, sweeps, ring carriers, a modes layer's `size`): the rest still mutates, so a keyed pack stays in key.
     crush bits and shape type are not mutated (only crush rate and shape amount are); crush acts as a gate on decaying
     sources, see SKILL.md."""
     import copy
@@ -1013,8 +1013,8 @@ def mutate_patch(patch, amount, seed):
             if len(p) > 2:
                 p[2] = p[2] * mul()
         if "modes" in layer:
-            for k in ("size", "damping"):
-                if k in layer:
+            for k in ("size", "damping"):  # size moves the fundamental (freq / size): a keyed patch keeps it
+                if k in layer and not (keyed and k == "size"):
                     layer[k] = layer[k] * mul()
             if isinstance(layer["modes"], list):
                 for m in layer["modes"]:

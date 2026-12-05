@@ -303,6 +303,13 @@ for seed in range(40):
     cf = sfx.mutate_patch(recipes["coin_cartoon"], 0.3, seed)["layers"]
     for (_, a), (_, b) in zip(cf[0]["freq"], cf[1]["freq"]):  # the shimmer layer stays an octave over the bell
         assert cents_between(b / a, 2.0) < 3.0, (seed, a, b)
+# a keyed modes layer keeps its pitch: size would move freq / size (glass C6 was off key in 27 of 50 variants at 0.15)
+glass = {"key": "C major", "layers": [{"modes": "glass", "freq": "C6", "size": 1.0, "damping": 1.0}]}
+for seed in range(50):
+    gm = sfx.mutate_patch(glass, 0.15, seed)
+    assert gm["layers"][0]["size"] == 1.0 and not sfx.key_warnings(gm), seed
+assert any(sfx.mutate_patch(glass, 0.15, s)["layers"][0]["damping"] != 1.0 for s in range(5))  # damping is a decay: still mutates
+assert any(sfx.mutate_patch({"layers": glass["layers"]}, 0.15, s)["layers"][0]["size"] != 1.0 for s in range(5))  # no key: size moves
 kp = recipes["pluck_harp"]
 assert "key" in kp
 for seed in range(20):
