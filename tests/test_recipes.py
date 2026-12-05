@@ -80,6 +80,22 @@ for bad_ex in ({"duration": 0.3}, {"lufs": -18}, {"centroid": [2000, 500]}, {"hi
 sfx.validate({"layers": [{"wave": "sine"}], "expect": {"hits": [1, 1], "pitch": "steady", "allow": ["harsh"]}})
 print("ok expect ranges validated")
 
+# wrong types and a reverb without decay are clear errors, not a traceback one-liner after the WAV is written
+for bad_patch, want in (({"master": {"reverb": {"mix": 0.1}}}, 'needs "decay"'),
+                        ({"master": {"reverb": {"mix": 0.1, "decay": 0}}}, "decay must be > 0"),
+                        ({"layers": [{"filters": [{"type": "lowpass", "cutoff": 900, "q": "2"}]}]}, "q must be a number"),
+                        ({"layers": [{"env": {"release": "long"}}]}, "release must be a number"),
+                        ({"layers": [{"partials": [1, 2]}]}, "partials must be"),
+                        ({"layers": [{"at": 0.1}]}, "at must be a list"),
+                        ({"layers": [{"fm": {"index": "big"}}]}, "fm.index must be"),
+                        ({"layers": [{"filters": {"type": "lowpass"}}]}, "filters must be a list")):
+    try:
+        sfx.validate({"layers": [{"wave": "sine"}], **bad_patch})
+        raise AssertionError(f"{bad_patch} accepted")
+    except ValueError as e:
+        assert want in str(e), e
+print("ok value types validated")
+
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
 import math  # noqa: E402
 import time  # noqa: E402

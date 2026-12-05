@@ -43,6 +43,12 @@ SCHEMA = {
     "expect": {"duration", "centroid", "lufs", "lead_ms", "tail_ms", "peak_db", "crest_db", "low", "harsh", "air",
                "true_peak_db", "mmax", "attack_ms", "decay_ms", "hits", "pitch", "allow", "ref", "ref_distance"},
 }
+# Keys that must be a plain number (curves, notes and modal keys are checked on their own), and those that must be > 0.
+NUMBERS = {"patch": {"duration"}, "layer": {"duty", "detune_cents", "drive", "gain_db", "start", "length"},
+           "env": SCHEMA["env"], "filter": {"q"}, "master": {"lufs", "peak_db", "highpass", "limit_db"},
+           "reverb": SCHEMA["reverb"], "jitter": SCHEMA["jitter"], "vary": SCHEMA["vary"], "fm": {"ratio"},
+           "vibrato": {"rate"}}
+POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb": {"decay"}}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -303,6 +309,10 @@ def validate(patch):
                 hint = hint or next(iter(difflib.get_close_matches(key, SCHEMA[kind], 1)), None)
                 errors.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
                                                                 f" (allowed: {', '.join(sorted(SCHEMA[kind]))})"))
+            elif key in NUMBERS.get(kind, ()) and not is_num(obj[key]):
+                errors.append(f"{where}.{key} must be a number, got {obj[key]!r}")
+            elif key in POSITIVE.get(kind, ()) and obj[key] <= 0:
+                errors.append(f"{where}.{key} must be > 0, got {obj[key]!r}")
 
     check(patch, "patch", "patch")
     if "name" in patch and (msg := name_error(patch["name"])):
@@ -342,6 +352,8 @@ def validate(patch):
             errors.append(f"expect.allow: unknown id {a!r}" + (f", did you mean {hint!r}?" if hint else f" (allowed: {', '.join(doctor.WARNS)})"))
     if "reverb" in patch.get("master", {}):
         check(patch["master"]["reverb"], "reverb", "master.reverb")
+        if isinstance(patch["master"]["reverb"], dict) and "decay" not in patch["master"]["reverb"]:
+            errors.append('master.reverb needs "decay" (RT60 in seconds, e.g. 0.4)')
     for i, layer in enumerate(patch.get("layers") or []):
         where = f"layers[{i}]"
         check(layer, "layer", where)
@@ -350,12 +362,20 @@ def validate(patch):
         for name in ("env", "jitter", "fm", "vibrato", "strike"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
-        for j, flt in enumerate(layer.get("filters", [])):
+        at = layer.get("at", [0])
+        if not (isinstance(at, list) and at and all(is_num(t) and t >= 0 for t in at)):
+            errors.append(f"{where}.at must be a list of start times in seconds (>= 0), e.g. [0, 0.25], got {at!r}")
+        parts = layer.get("partials", [])
+        if not (isinstance(parts, list) and all(isinstance(p, list) and len(p) in (2, 3) and all(map(is_num, p))
+                                                and p[0] > 0 for p in parts)):
+            errors.append(f"{where}.partials must be [[ratio, gain_db], ...] or [[ratio, gain_db, release_scale], ...] "
+                          f"with ratio > 0, got {parts!r}")
+        if not isinstance(layer.get("filters", []), list):
+            errors.append(f"{where}.filters must be a list of filters, e.g. [{{\"type\": \"lowpass\", \"cutoff\": 2000}}]")
+        for j, flt in enumerate(layer.get("filters", []) if isinstance(layer.get("filters", []), list) else []):
             check(flt, "filter", f"{where}.filters[{j}]")
             if isinstance(flt, dict) and flt.get("type") not in FILTERS:
                 errors.append(f"{where}.filters[{j}]: type must be one of {FILTERS}")
-            if isinstance(flt, dict) and flt.get("q", 1) <= 0:
-                errors.append(f"{where}.filters[{j}]: q must be > 0")
             if isinstance(flt, dict) and (msg := curve_error(flt.get("cutoff"), "cutoff")):
                 errors.append(f"{where}.filters[{j}]: {msg} (Hz only, no note names)")
         try:
@@ -363,6 +383,9 @@ def validate(patch):
                 errors.append(f"{where}: {msg}")
         except ValueError as ex:
             errors.append(f"{where}.freq: {ex}")
+        for name, key in (("fm", "index"), ("vibrato", "depth")):
+            if isinstance(layer.get(name), dict) and key in layer[name] and (msg := curve_error(layer[name][key], f"{name}.{key}")):
+                errors.append(f"{where}.{msg}")
         if layer.get("wave", "sine") not in WAVES + ("sample",):
             errors.append(f"{where}: wave must be one of {WAVES + ('sample',)}")
         if not isinstance(layer.get("lead", False), bool):
