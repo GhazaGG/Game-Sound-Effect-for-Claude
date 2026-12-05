@@ -853,7 +853,11 @@ def gust_signal(gust, n, rng):
     """n samples of slow random movement in [-1, 1]: value noise, a new random target every 1 / rate s, joined by
     cosine curves (smooth, no corners). A stand-in for Farnell's low-passed-noise gusts (my choice of method).
     The layer uses it as cutoff x 2^(cutoff / 2 * v) and level 10^(gain_db * (v - 1) / 40): `cutoff` octaves of total
-    swing around the written cutoff, and the level moving between -gain_db and 0 dB, both from the same gust."""
+    swing around the written cutoff, and the level moving between -gain_db and 0 dB, both from the same gust.
+    Limits (ponytail: fine for beds, upgrade to low-passed noise if they show): the knots sit on a regular grid, so the
+    gust turns every 1 / rate s exactly (no long lulls or quick squalls like real wind, one rate only where Farnell
+    sums three), and the grid starts at each layer's own start: layers sharing a gust but starting at different `at`
+    times get the same shape shifted in time, not the same moment of wind."""
     step = SR / gust.get("rate", 0.3)
     rng = random.Random(gust["seed"]) if "seed" in gust else rng  # render() sets the seed per patch seed and rate
     pts = [rng.uniform(-1, 1) for _ in range(int(n / step) + 2)]
