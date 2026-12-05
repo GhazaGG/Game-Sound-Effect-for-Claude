@@ -270,7 +270,7 @@ Each style uses one toolset. Use it for every sound in the game so they all feel
 |---|---|---|
 | **Retro / chiptune** | `square` (duty 0.125/0.25/0.5), `triangle`, `noise`; no reverb | Hard pitch steps, arpeggios, short decays |
 | **Cartoon / casual** | `sine` + `fm` (bells, bling), `partials` (wood, xylophone, marimba), `vibrato` (boing, wobble), driven sine thumps; small `reverb` (mix 0.08-0.18) | Round, soft and bouncy. Pitch overshoot and settle. No harsh noise and no square buzz. |
-| **Grounded / realistic** | **Recorded CC0 samples** in the foley pattern (impact + texture + room). Synth layers only as sweeteners (a sub thump, a filtered-noise tail) or for UI | Sounds like a material, not a synth. All-synth grounded foley was rejected by ear as toy-like, so don't ship it. |
+| **Grounded / realistic** | **Recorded CC0 samples** in the foley pattern (impact + texture + room). Synth layers only as sweeteners (a sub thump, a filtered-noise tail) or for UI | Sounds like a material, not a synth. Procedural foley built from noise and sine thumps (hooves and footsteps, like the `horse_gallop` placeholder) was rejected by ear as toy-like, so don't ship it. The exception is a struck object: `modes` synthesis (`chest_knock_wood`, `metal_drop`, `glass_clink`) passed the ear test. |
 
 ## Category recipes
 
