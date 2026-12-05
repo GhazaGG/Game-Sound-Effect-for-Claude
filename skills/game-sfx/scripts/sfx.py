@@ -676,6 +676,37 @@ def synth(layer, kind, n, pitch, rng):
     return x
 
 
+# --- Textures (v0.7): "grains" layers, "gust" modulation, render.loop crossfade -------------------------------------
+# Rain, wind, fire and water are not one sound but thousands of tiny ones over a noise floor that drifts. Sources:
+# - Rain. Audiokinetic, "Generating Rain With Pure Synthesis" (https://www.audiokinetic.com/en/generating-rain-with-pure-synthesis/):
+#   rain is millions of merging bubbles, so its spectrum is noise-like; a white-noise layer under a random-LFO EQ, plus
+#   single drops from a sine with a pitch envelope. Farnell, Designing Sound, Practical 15 "Rain" (MIT Press code,
+#   https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical15.html):
+#   dense impulse "spike rain" high-passed at 2 kHz, drops on water as entrained bubbles. A single drop lasts about
+#   10-20 ms (https://github.com/747745124/Raindrop-Generator, after the DAFx paper "Computational Real-time Sound
+#   Synthesis of Rain").
+# - Bubbles (water, rain on water). Moss et al., "Sounding Liquids" (UNC TR09-012, https://techreports.cs.unc.edu/papers/09-012.pdf),
+#   restating van den Doel 2005 (ACM TAP 2(4)): a bubble is a damped sine, A0 sin(2 pi f(t) t) e^(-beta0 t), Minnaert
+#   f0 * r0 ~ 3 m/s, beta0 = pi f0 delta_tot, and the pitch rises as it nears the surface: f(t) = f0 (1 + xi beta0 t),
+#   xi ~ 0.1 from van den Doel's listening test. delta_rad = sqrt(3 gamma p0 / (rho c^2)) = 0.0138 for air in water
+#   (gamma 1.4, p0 101325 Pa, rho 998 kg/m3, c 1497 m/s: my arithmetic). Thermal damping needs a constant the paper
+#   does not give in numbers, so it is left out: bubbles ring a little long (my simplification). At 2 kHz that gives
+#   T60 = 6.91 / beta0 = 80 ms, close to the 0.08 s decay of Farnell's bubble (Designing Sound in SuperCollider, fig 35.8,
+#   https://en.wikibooks.org/wiki/Designing_Sound_in_SuperCollider/Print_version).
+# - Running water. Same SuperCollider book, fig 36.4: random sine blips at 170 per second (Dust.kr(170)), pitches
+#   exponentially random in 800-2000 Hz, each rising.
+# - Fire. Same book, figs 34.3-34.12 (after Farnell, Practical 11 "Fire"): crackles = white-noise bursts 20-30 ms long
+#   with a linear decay, at random times; hiss = white noise high-passed at 1 kHz, its level wandering at about 1 Hz
+#   (LFNoise2.kr(1), raised to the 4th power); lapping/roar = noise band-passed at 30 Hz, driven into clipping.
+#   Mix: crackles 0.1, hiss 0.3, lapping 0.6.
+# - Wind. Farnell, Practical 18 "Wind" (https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical18.html):
+#   one wind-speed signal drives everything: a 0.1 Hz oscillator plus gusts (noise low-passed at 0.5 Hz) and squalls
+#   (noise low-passed at 3 Hz). Body: noise band-passed at 800 Hz, q 1. Doorway whistles: band-pass at 400 and 200 Hz,
+#   q 40. Wires: band-pass q 60, centre swept 600-1000 Hz by the wind speed.
+# Choices of mine (not from the sources): the event shapes below are the generic set those designs share, rates and
+# ranges in the recipes are tuned by measurement only (awaiting an ear check), the gust signal is smoothed value noise.
+
+
 def render(patch, seed=0, variant=False, index=0, lead=False):
     """`index` picks the variant's file when a sample layer lists several (round-robin).
     lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
