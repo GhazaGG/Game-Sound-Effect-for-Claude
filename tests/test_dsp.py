@@ -305,6 +305,20 @@ with tempfile.TemporaryDirectory() as tmp:
         x = sfx.render(saved)
         assert 0.8 < len(x) / (os.path.getsize(os.path.join(tmp, "s", f"laser_retro_0{i}.wav")) / 2 - 22) < 1.25
     assert run(pj, "-o", tmp, "--mutate-save").returncode == 1
+    # --mutate-save never overwrites an input patch: default -o . with the source next to the output, and a batch
+    src = os.path.join(tmp, "src")
+    os.makedirs(src)
+    for nm, stemname in (("hit", "hit"), ("hit_01", "hit")):
+        with open(os.path.join(RECIPES, "hit.json"), encoding="utf-8") as fh:
+            q = json.load(fh)
+        q["name"] = stemname
+        with open(os.path.join(src, nm + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(q, fh)
+    before = read("src", "hit_01.json")
+    r = run(os.path.join(src, "hit.json"), os.path.join(src, "hit_01.json"), "-o", src, "--variants", "2", "--mutate", "0.2", "--mutate-save")
+    assert r.returncode == 1 and "overwrite" in r.stderr and read("src", "hit_01.json") == before, r.stderr
+    r = run(os.path.join(src, "hit_01.json"), "-o", src, "--variants", "2", "--mutate", "0.2", "--mutate-save")
+    assert r.returncode == 1 and "a patch you passed in" in r.stderr and read("src", "hit_01.json") == before, r.stderr
     # bad amounts
     assert run(pj, "-o", tmp, "--mutate", "1.5").returncode == 2
     p["render"] = {"mutate": 2}

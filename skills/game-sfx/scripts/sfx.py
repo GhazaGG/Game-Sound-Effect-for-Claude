@@ -1257,6 +1257,16 @@ def run_patch(path, args, out):
             print(f"{path}: would overwrite {key}, already written by {args.written_by[key]} (rename one patch or use --mirror-dirs)",
                   file=sys.stderr)
             return None
+    if args.mutate_save:  # the saved <stem>.json must never replace a patch we were given or another file of this run
+        for stem, *_ in jobs:
+            jkey = os.path.normcase(os.path.abspath(os.path.join(out, stem + ".json")))
+            if jkey in args.inputs or jkey in args.written_by:
+                print(f"{path}: --mutate-save would overwrite {jkey}, "
+                      f"{'a patch you passed in' if jkey in args.inputs else 'already written by ' + args.written_by[jkey]} "
+                      "(use another -o folder)", file=sys.stderr)
+                return None
+        for stem, *_ in jobs:
+            args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".json")))] = path
     for stem, *_ in jobs:
         args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))] = path
     ref = None
@@ -1382,6 +1392,7 @@ def main():
             outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base or lit_base)))
     args.batch = len(paths) > 1
     args.written_by = {}
+    args.inputs = {os.path.normcase(os.path.abspath(p)) for p in paths}
     args.only_hit = set()
     if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders
         problems = []
