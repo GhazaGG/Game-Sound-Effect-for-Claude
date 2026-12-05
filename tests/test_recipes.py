@@ -68,13 +68,13 @@ except ValueError as e:
 print("ok patch validation")
 
 # the name becomes <out>/<name>.wav: no path tricks, no characters NTFS turns into streams or rejects
-for bad_name in ("coin: big", "../../escaped", "a/b", "", "  ", "tab\there", 5, "con", "NUL", "Com1.big", "lpt9"):
+for bad_name in ("coin: big", "../../escaped", "a/b", "  ", "tab\there", 5, "con", "NUL", "Com1.big", "lpt9"):
     try:
         sfx.validate({"name": bad_name, "layers": [{"wave": "sine"}]})
         raise AssertionError(f"name {bad_name!r} accepted")
     except ValueError as e:
         assert "name:" in str(e), e
-for ok_name in ("coin_big-02 v2", "coin.", "console", "com10", "v1..2"):  # .wav is always appended
+for ok_name in ("coin_big-02 v2", "coin.", "console", "com10", "v1..2", "", None):  # "" / null = the file name  # .wav is always appended
     sfx.validate({"name": ok_name, "layers": [{"wave": "sine"}]})
 print("ok patch name is a safe file name")
 

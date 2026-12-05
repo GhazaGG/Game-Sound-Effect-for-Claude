@@ -328,7 +328,7 @@ def validate(patch):
                 errors.append(f"{where}.{key} must be >= 0, got {obj[key]!r}")
 
     check(patch, "patch", "patch")
-    if "name" in patch and (msg := name_error(patch["name"])):
+    if patch.get("name") not in (None, "") and (msg := name_error(patch["name"])):  # empty or null = use the file name
         errors.append(f"name: {msg}")
     if not (isinstance(patch.get("layers"), list) and patch["layers"]):
         errors.append(f"patch: 'layers' must be a non-empty list of layer objects, got {patch.get('layers')!r}")
