@@ -769,6 +769,7 @@ def glue_ranges(argv):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # paths may hold characters a Windows console cannot print
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
     ap.add_argument("--png", action="store_true")

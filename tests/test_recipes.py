@@ -1214,3 +1214,13 @@ finally:
     os.environ.pop("FREESOUND_API_KEY") if real_key is None else os.environ.update(FREESOUND_API_KEY=real_key)
 assert not os.path.exists(os.path.join(tempfile.gettempdir(), "dl_probe.ogg"))
 print("ok freesound licenses, ids and errors")
+
+# doctor and preview survive file names a cp1252 console cannot print
+with tempfile.TemporaryDirectory() as tmp:
+    odd = os.path.join(tmp, "café ☆ コイン.wav")
+    _tone(odd)
+    r = _run("doctor.py", odd, env={"PYTHONIOENCODING": "cp1252"})
+    assert r.returncode == 0 and "Traceback" not in r.stderr, r.stderr
+    r = _run("preview.py", odd, "-o", os.path.join(tmp, "pv.wav"), env={"PYTHONIOENCODING": "cp1252"})
+    assert r.returncode == 0 and "Traceback" not in r.stderr and os.path.exists(os.path.join(tmp, "pv.wav")), r.stderr
+print("ok doctor/preview print odd file names")

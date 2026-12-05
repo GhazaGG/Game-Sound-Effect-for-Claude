@@ -54,6 +54,7 @@ def play(clips, pattern, repeat, gap):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # paths may hold characters a Windows console cannot print
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sets", nargs="+", help="one glob per set, quoted")
     ap.add_argument("--before", nargs="+", help="one glob per set: the old version, played first")
