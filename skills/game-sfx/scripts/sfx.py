@@ -592,7 +592,7 @@ def load_audio(path):
     return _audio[path]
 
 
-# --- v0.7 Package Y: per-layer effects (run after `drive`, before the envelope) ---
+# --- v0.7 Package Y: per-layer effects (run right after the oscillator: shape, ring, crush, then filters, drive, envelope) ---
 
 def fx_errors(layer, where):
     """Problems with a layer's effect keys (crush, ring, shape), as messages."""
@@ -819,6 +819,14 @@ def render_layer(layer, rng, pitch, gain_db):
     else:
         x = synth(layer, kind, n, pitch, rng)
 
+    # Package Y effects: right after the oscillator, so `filters` (and drive) tame what they add
+    if "shape" in layer:
+        x = fx_shape(x, layer["shape"])
+    if "ring" in layer:
+        x = fx_ring(x, layer["ring"], pitch)
+    if "crush" in layer:
+        x = fx_crush(x, layer["crush"])
+
     for flt in layer.get("filters", []):
         if flt.get("type") not in FILTERS:
             raise ValueError(f"unknown filter {flt.get('type')!r}, use one of {FILTERS}")
@@ -828,13 +836,6 @@ def render_layer(layer, rng, pitch, gain_db):
     if drive:
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
-
-    if "shape" in layer:
-        x = fx_shape(x, layer["shape"])
-    if "ring" in layer:
-        x = fx_ring(x, layer["ring"], pitch)
-    if "crush" in layer:
-        x = fx_crush(x, layer["crush"])
 
     g = 10 ** ((layer.get("gain_db", 0) + gain_db) / 20)
     ai, hi = a * SR, (a + h) * SR
