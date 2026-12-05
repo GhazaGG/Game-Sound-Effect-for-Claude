@@ -228,6 +228,7 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 
 | Field | Meaning |
 |---|---|
+| `name` | The output file name: `<name>.wav`, or `<name>_01.wav`... with variants (default: the patch file's name). No `/ \ : * ? " < >` or `\|`, no control characters, and not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`). |
 | `wave` | `sine` (pure, thin alone), `triangle` (soft), `square` (+`duty`, chiptune), `saw` (buzzy), `noise` (white; shape it with filters), `sample` (a recording, see `file`) |
 | `file`, `start`, `length` | Sample layers only. `file` is a path relative to the patch, or a **list** of paths: variant *i* uses entry *i* (round-robin). `start` and `length` crop it, in seconds. The pitch of a sample is its playback rate (linear interpolation), so higher also means shorter. Without `env`, the whole sample plays with 1 ms / 10 ms fades. |
 | `freq`, `cutoff` | A number, or `[[t, value], ...]` breakpoints in seconds from the layer start. Sweeps are exponential. Two points with the same `t` make an instant step (arpeggios). `freq` (not `cutoff`) also takes note names: `"C6"`, `"F#5"`, `"Bb4"`, `"A4"` = 440 Hz, mixable with Hz in one breakpoint list. |

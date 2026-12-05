@@ -290,9 +290,12 @@ def name_error(name):
     bad = sorted({c for c in name if c in '\\/:*?"<>|' or ord(c) < 32})
     if bad:
         return f"{name!r} has {' '.join(map(repr, bad))}, which a file name cannot hold (use letters, digits, _ and -)"
-    if ".." in name or name[-1] in ". ":
-        return f"{name!r} must not contain '..' or end with a dot or space (it becomes the file name)"
+    if name.split(".")[0].strip().lower() in WIN_DEVICES:
+        return f"{name!r} is a reserved device name on Windows (con, prn, aux, nul, com1-9, lpt1-9), pick another"
     return None
+
+
+WIN_DEVICES = {"con", "prn", "aux", "nul"} | {f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10)}
 
 
 def validate(patch):
