@@ -20,6 +20,7 @@ import argparse
 import cmath
 import glob
 import math
+import operator
 import os
 import struct
 import sys
@@ -98,37 +99,55 @@ def riff_pcm(path):
     return vals, sr, ch
 
 
+def to_mono(vals, ch):
+    return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals) - ch + 1, ch)] if ch > 1 else vals
+
+
 def read_wav(path):
     """Any audio file -> (mono samples, sample rate, channels). PCM and float WAV are read natively, the rest via ffmpeg."""
     got = riff_pcm(path)
     if not got:  # ADPCM WAV, OGG, MP3...
         return ffmpeg_decode(path)
-    vals, sr, ch = got
-    return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals) - ch + 1, ch)], sr, ch
+    return to_mono(got[0], got[2]), got[1], got[2]
 
 
 def resample(x, sr, to):
-    """Linear interpolation, as sample layers use for pitch. Aliases a little when going down by a lot."""
-    step = sr / to
+    """Windowed-sinc resampler (Blackman, 32 zero crossings each side, cutoff 97% of the lower Nyquist): going down
+    does not alias, going up does not leave images. Kernels are tabled per output phase, so it is exact for
+    rational ratios (48000 -> 44100 is 160:147) and fast enough for hits and loops."""
+    if not x or sr == to:
+        return list(x)
+    g = math.gcd(sr, to)
+    a, b = sr // g, to // g  # `a` input samples per `b` output samples
+    if b > 4096:  # odd rates: quantize the phase, the pitch error is below 0.01 %
+        a, b = round(sr / to * 4096), 4096
+    wc = min(1.0, b / a) * 0.97  # cutoff as a fraction of the input Nyquist
+    h = int(32 / wc) + 1
+    tables = []
+    for ph in range(b):
+        w = []
+        for j in range(-h + 1, h + 1):
+            d = j - ph / b
+            t = wc * d
+            s = wc * (math.sin(math.pi * t) / (math.pi * t) if t else 1.0)
+            w.append(s * (0.42 + 0.5 * math.cos(math.pi * d / h) + 0.08 * math.cos(2 * math.pi * d / h)) if abs(d) < h else 0.0)
+        tot = sum(w)
+        tables.append([v / tot for v in w])  # unity gain at DC
+    xp = [0.0] * h + list(x) + [0.0] * (h + 1)
     out = []
-    for i in range(int((len(x) - 1) / step) + 1 if x else 0):
-        p = i * step
-        k = int(p)
-        out.append(x[k] + (x[min(k + 1, len(x) - 1)] - x[k]) * (p - k))
+    for i in range(int((len(x) - 1) * b / a) + 1):
+        k, ph = divmod(i * a, b)
+        out.append(sum(map(operator.mul, tables[ph], xp[k + 1:k + 1 + 2 * h])))
     return out
 
 
 def read_wav_at(path, to):
-    """Mono samples at `to` Hz: ffmpeg's resampler when installed, else linear interpolation (WAV only)."""
-    x, sr, _ = read_wav(path)
-    if sr == to:
-        return x
-    try:
+    """Mono samples at `to` Hz. WAV it can read is resampled here, so a render is the same on every machine;
+    only what is not PCM/float WAV (OGG, MP3...) goes through ffmpeg."""
+    got = riff_pcm(path)
+    if got is None:
         return ffmpeg_decode(path, to)[0]
-    except AudioError:
-        if riff_pcm(path) is None:
-            raise
-        return resample(x, sr, to)
+    return resample(to_mono(got[0], got[2]), got[1], to)
 
 
 def biquad(x, b, a):

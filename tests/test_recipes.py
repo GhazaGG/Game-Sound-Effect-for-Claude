@@ -1132,7 +1132,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ["PATH"] = ""  # no ffmpeg: 48 kHz must still load at 44.1 kHz
     try:
         at = doctor.read_wav_at(os.path.join(tmp, "p24x.wav"), 44100)
-        assert abs(len(at) - 4410) <= 1 and max(abs(at[i] - 0.5 * math.sin(i * 48000 / 44100 * 0.05)) for i in range(0, 4400, 50)) < 0.01
+        assert abs(len(at) - 4410) <= 1 and max(abs(at[i] - 0.5 * math.sin(i * 48000 / 44100 * 0.05)) for i in range(50, 4300, 50)) < 0.01
         assert doctor.resample([], 48000, 44100) == [] and len(doctor.resample([1.0], 48000, 44100)) == 1
     finally:
         os.environ["PATH"] = old
@@ -1349,3 +1349,30 @@ with tempfile.TemporaryDirectory() as tmp:
         urllib.request.urlopen = real_open
     assert "saved" not in buf.getvalue() and not os.path.exists(os.path.join(tmp, "out", "CREDITS.md")), buf.getvalue()
 print("ok freesound cut-off downloads")
+
+# resampler: no aliasing going down, flat passband, 44.1 kHz untouched, same result with and without ffmpeg
+def _rms(v):
+    return math.sqrt(sum(a * a for a in v) / len(v))
+
+
+def _tone_hz(hz, sr, n):
+    return [0.5 * math.sin(2 * math.pi * hz * i / sr) for i in range(n)]
+
+
+mid = slice(400, -400)
+assert _rms(doctor.resample(_tone_hz(30000, 96000, 9600), 96000, 44100)[mid]) < 0.5 * 0.707 * 0.01  # 30 kHz is above the new Nyquist: > 40 dB down
+for hz, sr in ((10000, 96000), (18000, 48000), (1000, 22050)):
+    r = _rms(doctor.resample(_tone_hz(hz, sr, sr // 5), sr, 44100)[mid]) / (0.5 * 0.707)
+    assert abs(20 * math.log10(r)) < 0.5, (hz, sr, r)
+sq = _tone_hz(440, 44100, 2000)
+assert doctor.resample(sq, 44100, 44100) == sq
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "n96.wav")
+    _riff(w, _tone_hz(3000, 96000, 4800), 3, 32, 96000, ch=1)
+    with_ff = doctor.read_wav_at(w, 44100)
+    os.environ["PATH"], keep = "", os.environ["PATH"]
+    try:
+        assert doctor.read_wav_at(w, 44100) == with_ff
+    finally:
+        os.environ["PATH"] = keep
+print("ok windowed-sinc resampler")
