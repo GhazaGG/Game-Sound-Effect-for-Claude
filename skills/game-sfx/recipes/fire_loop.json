@@ -1,26 +1,27 @@
 {
   "name": "fire_loop",
-  "description": "Synth campfire loop, AWAITING EAR CHECK: Farnell's fire (Designing Sound; SuperCollider port figs 34.3-34.12): sparse 20-30 ms noise-burst crackles + tiny high clicks for sparks + a hiss high-passed at 1 kHz whose level wanders about once a second + a driven low noise band for the lapping roar. Balance is crackle-led, tuned by measurement: Farnell mixes lapping 0.6, hiss 0.3, crackles 0.1, so his fire is roar-first (raise the last layer if the ear check wants a bigger blaze). 4 s, crossfaded seamless loop.",
+  "description": "Synth campfire loop: Farnell's fire (Designing Sound; SuperCollider port figs 34.3-34.12): sparse soft 20-30 ms noise-burst crackles (400 Hz-3.5 kHz) + a few quiet high clicks for sparks + a hiss high-passed at 1 kHz whose level wanders about once a second + a driven low noise band for the lapping roar. v2 after ear check: crackles softened and the roar and hiss raised, so it sits closer to Farnell's roar-first mix (lapping 0.6, hiss 0.3, crackles 0.1) and no longer reads as error ticks. 4 s, crossfaded seamless loop.",
   "duration": 4,
   "render": {"loop": true},
   "layers": [
     {
       "grains": {"rate": 6, "shape": "noise", "length": [0.02, 0.03], "gain_db": 12},
       "env": {"attack": 0.002, "hold": 4.6, "release": 0.1},
-      "filters": [{"type": "highpass", "cutoff": 300}, {"type": "lowpass", "cutoff": 5000}]
+      "filters": [{"type": "highpass", "cutoff": 400}, {"type": "lowpass", "cutoff": 3500}],
+      "gain_db": -3
     },
     {
-      "grains": {"rate": 20, "shape": "click", "gain_db": 15},
+      "grains": {"rate": 10, "shape": "click", "gain_db": 15},
       "env": {"attack": 0.002, "hold": 4.6, "release": 0.1},
-      "filters": [{"type": "highpass", "cutoff": 2000}, {"type": "lowpass", "cutoff": 9000}],
-      "gain_db": -4
+      "filters": [{"type": "highpass", "cutoff": 2000}, {"type": "lowpass", "cutoff": 6000}],
+      "gain_db": -14
     },
     {
       "wave": "noise",
       "env": {"attack": 0.01, "hold": 4.6, "release": 0.1},
       "filters": [{"type": "highpass", "cutoff": 1000}, {"type": "lowpass", "cutoff": 8000}],
       "gust": {"rate": 1, "gain_db": 12},
-      "gain_db": -18
+      "gain_db": -12
     },
     {
       "wave": "noise",
@@ -28,7 +29,7 @@
       "filters": [{"type": "bandpass", "cutoff": 40, "q": 3}],
       "drive": 30,
       "gust": {"rate": 1, "gain_db": 6},
-      "gain_db": -18
+      "gain_db": -15
     }
   ],
   "master": {"lufs": -20, "peak_db": -1, "highpass": 30},
