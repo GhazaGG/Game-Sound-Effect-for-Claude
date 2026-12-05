@@ -1,0 +1,27 @@
+{
+  "name": "stream_loop",
+  "description": "Synth babbling stream loop, AWAITING EAR CHECK: dense rising bubble chirps, 170 per second at 800-2000 Hz (Farnell's running water, SuperCollider port fig 36.4; van den Doel bubble pitch rise), a sparser layer of smaller, higher bubbles, and a quiet low wash. 4 s, crossfaded seamless loop.",
+  "duration": 4,
+  "render": {"loop": true},
+  "layers": [
+    {
+      "grains": {"rate": 170, "shape": "chirp", "freq": [800, 2000], "gain_db": 10},
+      "env": {"attack": 0.002, "hold": 4.6, "release": 0.1}
+    },
+    {
+      "grains": {"rate": 50, "shape": "chirp", "freq": [2000, 4500], "gain_db": 10},
+      "env": {"attack": 0.002, "hold": 4.6, "release": 0.1},
+      "gain_db": -8
+    },
+    {
+      "wave": "noise",
+      "env": {"attack": 0.01, "hold": 4.6, "release": 0.1},
+      "filters": [{"type": "highpass", "cutoff": 150}, {"type": "lowpass", "cutoff": 900}],
+      "gust": {"rate": 0.7, "cutoff": 0.5, "gain_db": 4},
+      "gain_db": -14
+    }
+  ],
+  "master": {"lufs": -20, "peak_db": -1, "highpass": 100},
+  "vary": {"pitch": 1, "gain_db": 1},
+  "expect": {"duration": [3.9, 4.1], "centroid": [1000, 2000], "lufs": [-21, -19]}
+}

@@ -50,6 +50,12 @@ NUMBERS = {"patch": {"duration"}, "layer": {"duty", "detune_cents", "drive", "ga
            "vibrato": {"rate"}}
 POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb": {"decay"}}
 MIN_ZERO = {"layer": {"start"}}
+# v0.7 textures (code in the Textures section): render.loop = crossfade seamless loop
+SCHEMA["render"] |= {"loop"}
+SCHEMA["layer"] |= {"grains"}
+SCHEMA["grains"] = {"rate", "shape", "freq", "length", "gain_db", "rise"}
+SCHEMA["layer"] |= {"gust"}
+SCHEMA["gust"] = {"rate", "cutoff", "gain_db"}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -256,7 +262,7 @@ def key_warnings(patch):
         out.append(f"{patch.get('name', '?')}: vary.pitch {vp:g} st moves variants up to {vp * 100:.0f}c off the scale "
                    "(keep it at 0.3 or less in a keyed pack)")
     for i, layer in enumerate(patch["layers"]):
-        if layer.get("wave") in ("sample", "noise"):
+        if layer.get("wave") in ("sample", "noise") or "grains" in layer:
             continue
         for hz, secs in sorted(held_notes(layer).items()):
             if not isinstance(hz, (int, float)) or hz <= 0 or secs < 0.02:  # shorter than 20 ms is a glide, not a note
@@ -410,6 +416,7 @@ def validate(patch):
             errors.append(f"{where}: {', '.join(map(repr, crop))} only work{'s' * (len(crop) == 1)} on a sample layer, "
                           'did you mean to add "wave": "sample"?')
         errors += modes_errors(layer, where)
+    errors += texture_errors(patch)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
 
@@ -629,18 +636,26 @@ def render_layer(layer, rng, pitch, gain_db):
         r = max(0.005, n / SR - a - h)
     elif "modes" in layer:
         x = modal(bank, n, layer.get("strike", {}), rng)
+    elif "grains" in layer:
+        x = grains(layer["grains"], n, pitch, rng)
     else:
         x = synth(layer, kind, n, pitch, rng)
 
+    gust = gust_signal(layer["gust"], n, rng) if "gust" in layer else None
     for flt in layer.get("filters", []):
         if flt.get("type") not in FILTERS:
             raise ValueError(f"unknown filter {flt.get('type')!r}, use one of {FILTERS}")
-        x = svf(x, flt["type"], sample_curve(flt["cutoff"], n, pitch), flt.get("q", 0.707))
+        cut = sample_curve(flt["cutoff"], n, pitch)
+        if gust and layer["gust"].get("cutoff"):
+            cut = [c * 2 ** (0.5 * layer["gust"]["cutoff"] * v) for c, v in zip(cut, gust)]
+        x = svf(x, flt["type"], cut, flt.get("q", 0.707))
 
     drive = layer.get("drive", 0)
     if drive:
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
+    if gust and layer["gust"].get("gain_db"):
+        x = [s * 10 ** (layer["gust"]["gain_db"] * (v - 1) / 40) for s, v in zip(x, gust)]
 
     g = 10 ** ((layer.get("gain_db", 0) + gain_db) / 20)
     ai, hi = a * SR, (a + h) * SR
@@ -676,6 +691,242 @@ def synth(layer, kind, n, pitch, rng):
     return x
 
 
+# --- Textures (v0.7): "grains" layers, "gust" modulation, render.loop crossfade -------------------------------------
+# Rain, wind, fire and water are not one sound but thousands of tiny ones over a noise floor that drifts. Sources:
+# - Rain. Audiokinetic, "Generating Rain With Pure Synthesis" (https://www.audiokinetic.com/en/generating-rain-with-pure-synthesis/):
+#   rain is millions of merging bubbles, so its spectrum is noise-like; a white-noise layer under a random-LFO EQ, plus
+#   single drops from a sine with a pitch envelope. Farnell, Designing Sound, Practical 15 "Rain" (MIT Press code,
+#   https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical15.html):
+#   dense impulse "spike rain" high-passed at 2 kHz, drops on water as entrained bubbles. A single drop lasts about
+#   10-20 ms (https://github.com/747745124/Raindrop-Generator, after the DAFx paper "Computational Real-time Sound
+#   Synthesis of Rain").
+# - Bubbles (water, rain on water). Moss et al., "Sounding Liquids" (UNC TR09-012, https://techreports.cs.unc.edu/papers/09-012.pdf),
+#   restating van den Doel 2005 (ACM TAP 2(4)): a bubble is a damped sine, A0 sin(2 pi f(t) t) e^(-beta0 t), Minnaert
+#   f0 * r0 ~ 3 m/s, beta0 = pi f0 delta_tot, and the pitch rises as it nears the surface: f(t) = f0 (1 + xi beta0 t),
+#   xi ~ 0.1 from van den Doel's listening test. delta_rad = sqrt(3 gamma p0 / (rho c^2)) = 0.0138 for air in water
+#   (gamma 1.4, p0 101325 Pa, rho 998 kg/m3, c 1497 m/s: my arithmetic). Thermal damping needs a constant the paper
+#   does not give in numbers, so it is left out: bubbles ring a little long (my simplification). At 2 kHz that gives
+#   T60 = 6.91 / beta0 = 80 ms, close to the 0.08 s decay of Farnell's bubble (Designing Sound in SuperCollider, fig 35.8,
+#   https://en.wikibooks.org/wiki/Designing_Sound_in_SuperCollider/Print_version).
+# - Running water. Same SuperCollider book, fig 36.4: random sine blips at 170 per second (Dust.kr(170)), pitches
+#   exponentially random in 800-2000 Hz, each rising.
+# - Fire. Same book, figs 34.3-34.12 (after Farnell, Practical 11 "Fire"): crackles = white-noise bursts 20-30 ms long
+#   with a linear decay, at random times; hiss = white noise high-passed at 1 kHz, its level wandering at about 1 Hz
+#   (LFNoise2.kr(1), raised to the 4th power); lapping/roar = noise band-passed at 30 Hz, driven into clipping.
+#   Mix: crackles 0.1, hiss 0.3, lapping 0.6.
+# - Wind. Farnell, Practical 18 "Wind" (https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical18.html):
+#   one wind-speed signal drives everything: a 0.1 Hz oscillator plus gusts (noise low-passed at 0.5 Hz) and squalls
+#   (noise low-passed at 3 Hz). Body: noise band-passed at 800 Hz, q 1. Doorway whistles: band-pass at 400 and 200 Hz,
+#   q 40. Wires: band-pass q 60, centre swept 600-1000 Hz by the wind speed.
+# Choices of mine (not from the sources): the event shapes below are the generic set those designs share, rates and
+# ranges in the recipes are tuned by measurement only (awaiting an ear check), the gust signal is smoothed value noise.
+
+
+def loop_crossfade(patch):
+    """render.loop in samples: true = min(0.5 s, duration / 4) (my choice), a number = that many seconds, else 0."""
+    v = (patch.get("render") or {}).get("loop", False)
+    if v is False or not patch.get("duration"):
+        return 0
+    return int((min(0.5, patch["duration"] / 4) if v is True else v) * SR)
+
+
+def crossfade_loop(events, n, xf):
+    """Mix events into n + xf samples (anything later is cut), then fold the last xf samples over the first with an
+    equal-power crossfade (sin/cos: constant power for uncorrelated noise). The wrap reads sample n - 1 then what was
+    sample n, so the seam is as continuous as the texture itself; non-periodic textures loop without a click or a dip."""
+    total = n + xf
+    buf = [0.0] * total
+    for s, x in events:
+        # A long layer is a bed: it must cover 0 to duration + crossfade, or the seam dips, gaps or cuts it. One that
+        # sits wholly between the crossfade and the end never touches the seam (a one-shot swell): fine.
+        end = s + len(x)
+        if len(x) > n // 2 and not (s == 0 and end >= total) and not (s >= xf and end <= n):
+            print(f"WARN render.loop: a layer from {s / SR:.2f} s to {end / SR:.2f} s does not cover 0 to duration + "
+                  f"crossfade ({total / SR:.2f} s): the loop dips, gaps or cuts it at the seam. For a bed, start it at 0 "
+                  "and lengthen its env hold; keep a one-shot swell between the crossfade and the end", file=sys.stderr)
+        for i, v in enumerate(x[: max(0, total - s)]):
+            buf[s + i] += v
+    head, tail = buf[:n], buf[n:]
+    # Equal power keeps uncorrelated noise even, but content that lines up across the seam (a steady tone or hum in
+    # phase) would swell by up to +3 dB: above a correlation of 0.5 the fade is linear (equal gain) instead. Content in
+    # anti-phase cancels with either law; nothing a fade can fix (SKILL.md: whole periods for tones).
+    hh, tt = sum(v * v for v in head[:xf]), sum(v * v for v in tail)
+    corr = sum(a * b for a, b in zip(head, tail)) / math.sqrt(hh * tt) if hh and tt else 0.0
+    for i in range(xf):
+        if corr > 0.5:
+            a = (i + 0.5) / xf
+            head[i] = head[i] * a + tail[i] * (1 - a)
+        else:
+            a = 0.5 * math.pi * (i + 0.5) / xf
+            head[i] = head[i] * math.sin(a) + tail[i] * math.cos(a)
+    return head
+
+
+def gust_errors(gust, where):
+    import difflib
+    if not isinstance(gust, dict):
+        return [f"{where}: expected an object, got {type(gust).__name__}"]
+    out = []
+    for key in gust:
+        if key not in SCHEMA["gust"]:
+            hint = next(iter(difflib.get_close_matches(key, SCHEMA["gust"], 1)), None)
+            out.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
+                                                        f" (allowed: {', '.join(sorted(SCHEMA['gust']))})"))
+        elif not (is_num(gust[key]) and (gust[key] > 0 if key == "rate" else gust[key] >= 0)):
+            out.append(f"{where}.{key}: must be a number {'> 0' if key == 'rate' else '>= 0'}, got {gust[key]!r}")
+    return out
+
+
+GRAIN_SHAPES = ("click", "noise", "ping", "chirp")
+MAX_GRAIN_RATE = 2000  # events/s; my choice: 20000 noise bursts took 8 s per second of sound, 1e12 never finished
+DELTA_RAD = 0.0138  # bubble radiation damping, air in water (see the notes above)
+
+
+def pick(spec, rng):
+    """A number, or [lo, hi]: log-uniform between them (even spread in pitch and in duration ratios)."""
+    return spec if is_num(spec) else spec[0] * (spec[1] / spec[0]) ** rng.random()
+
+
+def grains(g, n, pitch, rng):
+    """n samples of Poisson-timed micro-events (rain drops, crackles, bubbles). Events follow the `rate` curve
+    exactly, however fast it moves (thinning, see below).
+    Shapes, each event at a random level down to -gain_db dB:
+      click  one sample, random sign: the layer's filters give it its colour (sparks, ticks)
+      noise  white-noise burst, linear decay over `length` (fire crackle, drop on a hard surface)
+      ping   decaying sine at `freq`, T60 = `length` (drip, small resonant tick)
+      chirp  van den Doel bubble: sine at `freq` rising as f (1 + rise * beta t), beta = pi f DELTA_RAD,
+             e^(-beta t) decay to -60 dB, or a faster one reaching -60 dB at `length` if that is shorter (water)
+    noise and click start at full level on purpose (a crackle's crack); ping and chirp start at 0; all end at or near 0.
+    `freq` (Hz, x the layer pitch) and `length` (s) take a number or [lo, hi] (log-uniform per event)."""
+    rate = sample_curve(g["rate"], n)
+    shape, spread, xi = g.get("shape", "noise"), g.get("gain_db", 6), g.get("rise", 0.1)
+    fspec, lspec = g.get("freq", [800, 2000]), g.get("length", 0.02)
+    out = [0.0] * n
+    rmax = max(rate, default=0)
+    if rmax <= 0:
+        return out
+    curve = not is_num(g["rate"])
+    t = 0.0
+    while True:
+        # Thinning (Lewis & Shedler 1979): candidates at the peak rate, each kept with probability rate(t) / peak, an
+        # exact Poisson process for any rate curve. A constant rate keeps every candidate and skips the extra draw.
+        t += -math.log(1.0 - rng.random()) / rmax
+        s = int(t * SR)
+        if s >= n:
+            return out
+        if curve and rng.random() * rmax >= rate[s]:
+            continue
+        amp = 10 ** (-rng.uniform(0, spread) / 20)
+        if shape == "click":
+            out[s] += amp if rng.random() < 0.5 else -amp
+        elif shape == "noise":
+            m = min(max(1, int(pick(lspec, rng) * SR)), n - s)
+            k = amp / m
+            for i in range(m):
+                out[s + i] += (amp - k * i) * rng.uniform(-1, 1)
+        elif shape == "ping":
+            w = 2 * math.pi * min(pick(fspec, rng) * pitch, 0.45 * SR) / SR
+            m = min(int(pick(lspec, rng) * SR), n - s)
+            q = math.exp(-6.91 / max(m, 1))
+            c1, c2 = 2 * q * math.cos(w), q * q
+            y1, y2 = amp * q * math.sin(w), 0.0  # y[i] = amp q^i sin(w i): starts at 0, no click
+            for i in range(1, m):
+                out[s + i] += y1
+                y1, y2 = c1 * y1 - c2 * y2, y1
+        else:  # chirp
+            # at -60 dB (beta t = 6.91) the pitch has risen to f0 (1 + 6.91 rise): keep that under 0.45 SR (no aliasing)
+            f0 = min(pick(fspec, rng) * pitch, 0.45 * SR / (1 + 6.91 * xi))
+            beta = math.pi * f0 * DELTA_RAD
+            m = int(6.91 / beta * SR)
+            kd = math.exp(-beta / SR)
+            if "length" in g:  # shorter than the ring: decay faster, so it still ends at -60 dB (no cut, no click)
+                lm = max(1, int(pick(lspec, rng) * SR))
+                if lm < m:
+                    m, kd = lm, math.exp(-6.91 / lm)
+            m = min(m, n - s)
+            ph, dec = 0.0, amp
+            dw, ddw = 2 * math.pi * f0 / SR, 2 * math.pi * f0 * xi * beta / (SR * SR)
+            for i in range(m):
+                out[s + i] += dec * math.sin(ph)
+                ph += dw + ddw * i
+                dec *= kd
+
+
+def gust_signal(gust, n, rng):
+    """n samples of slow random movement in [-1, 1]: value noise, a new random target every 1 / rate s, joined by
+    cosine curves (smooth, no corners). A stand-in for Farnell's low-passed-noise gusts (my choice of method).
+    The layer uses it as cutoff x 2^(cutoff / 2 * v) and level 10^(gain_db * (v - 1) / 40): `cutoff` octaves of total
+    swing around the written cutoff, and the level moving between -gain_db and 0 dB, both from the same gust.
+    Limits (ponytail: fine for beds, upgrade to low-passed noise if they show): the knots sit on a regular grid, so the
+    gust turns every 1 / rate s exactly (no long lulls or quick squalls like real wind, one rate only where Farnell
+    sums three), and the grid starts at each layer's own start: layers sharing a gust but starting at different `at`
+    times get the same shape shifted in time, not the same moment of wind."""
+    step = SR / gust.get("rate", 0.3)
+    rng = random.Random(gust["seed"]) if "seed" in gust else rng  # render() sets the seed per patch seed and rate
+    pts = [rng.uniform(-1, 1) for _ in range(int(n / step) + 2)]
+    out = []
+    for i in range(n):
+        k, x = divmod(i / step, 1.0)
+        a, b = pts[int(k)], pts[int(k) + 1]
+        out.append(a + (b - a) * (1 - math.cos(math.pi * x)) / 2)
+    return out
+
+
+def texture_errors(patch):
+    """Problems with the v0.7 texture keys (render.loop, grains), as messages."""
+    import difflib
+    out = []
+    for i, layer in enumerate(patch["layers"] if isinstance(patch.get("layers"), list) else []):
+        if isinstance(layer, dict) and "gust" in layer:
+            out += gust_errors(layer["gust"], f"layers[{i}].gust")
+        if not isinstance(layer, dict) or "grains" not in layer:
+            continue
+        where, g = f"layers[{i}].grains", layer["grains"]
+        if not isinstance(g, dict):
+            out.append(f"{where}: expected an object, got {type(g).__name__}")
+            continue
+        for key in g:
+            if key not in SCHEMA["grains"]:
+                hint = next(iter(difflib.get_close_matches(key, SCHEMA["grains"], 1)), None)
+                out.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
+                                                            f" (allowed: {', '.join(sorted(SCHEMA['grains']))})"))
+        if "rate" not in g:
+            out.append(f"{where}: needs \"rate\" (events per second, a number or [[t, value], ...])")
+        elif msg := curve_error(g["rate"], "rate"):
+            out.append(f"{where}.{msg}")
+        elif min([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) < 0:
+            out.append(f"{where}.rate: events per second must be >= 0, got {g['rate']!r}")
+        elif max([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) > MAX_GRAIN_RATE:
+            out.append(f"{where}.rate: at most {MAX_GRAIN_RATE} events per second (denser is plain noise, and slow to "
+                       f"render: use a noise layer), got {g['rate']!r}")
+        if g.get("shape", "noise") not in GRAIN_SHAPES:
+            hint = next(iter(difflib.get_close_matches(str(g["shape"]), GRAIN_SHAPES, 1)), None)
+            out.append(f"{where}.shape: unknown shape {g['shape']!r}" + (f", did you mean {hint!r}?" if hint else
+                                                                        f" (use: {', '.join(GRAIN_SHAPES)})"))
+        for k in ("freq", "length"):
+            v = g.get(k, 1)
+            if not ((is_num(v) and v > 0) or (isinstance(v, list) and len(v) == 2 and all(map(is_num, v)) and 0 < v[0] <= v[1])):
+                out.append(f"{where}.{k}: must be a number > 0 or a range [lo, hi] with 0 < lo <= hi, got {v!r}")
+        for k in ("gain_db", "rise"):
+            if k in g and not (is_num(g[k]) and g[k] >= 0):
+                out.append(f"{where}.{k}: must be a number >= 0, got {g[k]!r}")
+        clash = [k for k in ("wave", "freq", "partials", "fm", "vibrato", "detune_cents", "duty", "file", "modes") if k in layer]
+        if clash:
+            out.append(f"layers[{i}]: a 'grains' layer makes its own sound, remove {', '.join(map(repr, clash))} "
+                       "(grain pitch is grains.freq)")
+    r = patch.get("render")
+    loop = r.get("loop", False) if isinstance(r, dict) else False
+    if loop is not False:
+        dur = patch.get("duration")
+        if not (loop is True or (is_num(loop) and loop > 0)):
+            out.append(f"render.loop must be true (crossfade min(0.5 s, duration / 4)) or a crossfade in seconds > 0, got {loop!r}")
+        elif not is_num(dur) or dur <= 0:
+            out.append("render.loop needs a fixed patch \"duration\" (the loop length in seconds)")
+        elif is_num(loop) and loop is not True and loop > dur / 2:
+            out.append(f"render.loop crossfade {loop:g} s must be at most half the duration ({dur / 2:g} s)")
+    return out
+
+
 def render(patch, seed=0, variant=False, index=0, lead=False):
     """`index` picks the variant's file when a sample layer lists several (round-robin).
     lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
@@ -690,6 +941,8 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
             continue
         if isinstance(layer.get("file"), list):
             layer = {**layer, "file": layer["file"][index % len(layer["file"])]}
+        if "gust" in layer:  # one gust per rate (1 and 1.0 alike, via :g), like Farnell's single wind speed
+            layer = {**layer, "gust": {**layer["gust"], "seed": f"{seed}/gust/{float(layer['gust'].get('rate', 0.3)):g}"}}
         j = layer.get("jitter", {})
         for t in layer.get("at", [0]):
             # Same draw for every layer firing at the same time, so stacked layers move together.
@@ -702,10 +955,14 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
     fixed = patch.get("duration")
     rv = master.get("reverb")
     n = int(fixed * SR) if fixed else max(s + len(x) for s, x in events) + (int(rv["decay"] * SR) if rv else 0)
-    buf = [0.0] * n
-    for s, x in events:
-        for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
-            buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
+    xf = loop_crossfade(patch)
+    if xf:
+        buf = crossfade_loop(events, n, xf)
+    else:
+        buf = [0.0] * n
+        for s, x in events:
+            for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
+                buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
 
     if lead:
         return buf
