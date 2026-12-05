@@ -260,6 +260,16 @@ spread = lambda v: max(map(len, v)) - min(map(len, v))  # noqa: E731
 assert spread(xs) > 2 * spread(vs) + 100, (spread(xs), spread(vs))  # mutate moves envelope times; vary only pitch and level
 print("ok mutate (bounds, determinism, distinctness over all recipes)")
 
+# every recipe, mutated at several amounts and seeds, renders and goes through the doctor (horse_gallop at 0.15 seed 9 crashed it)
+import doctor  # noqa: E402
+for name, patch in recipes.items():
+    for amt, seed in ((0.15, 9), (0.3, 3), (0.5, 7)):
+        x = sfx.render(sfx.mutate_patch(patch, amt, seed), seed, True)
+        doctor.analyze(x, SR, patch.get("expect"), bool(patch.get("duration")))
+for seed in range(10):  # the exact reported case: all ten seeds of horse_gallop at 0.15
+    doctor.analyze(sfx.render(sfx.mutate_patch(recipes["horse_gallop"], 0.15, seed), seed, True), SR, None, True)
+print("ok mutate x doctor over every recipe")
+
 with tempfile.TemporaryDirectory() as tmp:
     def run(*a):
         return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8")
