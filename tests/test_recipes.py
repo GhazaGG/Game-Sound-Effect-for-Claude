@@ -1137,3 +1137,14 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         os.environ["PATH"] = old
 print("ok float/24-bit/extensible WAVs and resampling without ffmpeg")
+
+# doctor.py --lufs -20:-14 (negative range) works with a space and with '='
+assert doctor.glue_ranges(["a.wav", "--lufs", "-20:-14", "--png", "--duration", "0.1:0.5"]) == \
+    ["a.wav", "--lufs=-20:-14", "--png", "--duration=0.1:0.5"]
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "n.wav")
+    _tone(w)
+    for form in (["--lufs", "-60:-5"], ["--lufs=-60:-5"]):
+        r = _run("doctor.py", w, *form)
+        assert "error" not in r.stderr and "Traceback" not in r.stderr and "LUFS" in r.stdout, r.stdout + r.stderr
+print("ok doctor negative A:B ranges")

@@ -753,11 +753,25 @@ def write_png(x, sr, path, cols=400, wave_h=48, spec_h=200, size=512, ref=None):
                 + chunk_(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9)) + chunk_(b"IEND", b""))
 
 
+RANGES = ("duration", "centroid", "lufs")
+
+
+def glue_ranges(argv):
+    """`--lufs -20:-14` -> `--lufs=-20:-14`: argparse takes a value that starts with '-' for another flag."""
+    out = []
+    for i, a in enumerate(argv):
+        if i and argv[i - 1] in [f"--{k}" for k in RANGES]:
+            out[-1] += "=" + a
+        else:
+            out.append(a)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
     ap.add_argument("--png", action="store_true")
-    for key in ("duration", "centroid", "lufs"):
+    for key in RANGES:
         ap.add_argument(f"--{key}", metavar="A:B")
     ap.add_argument("--pitch", choices=PITCH_SHAPES, help="FAIL unless the pitch moves this way")
     ap.add_argument("--loop", action="store_true", help="check the wrap point (automatic for WAVs with a smpl loop)")
@@ -765,8 +779,8 @@ def main():
     ap.add_argument("--ref", metavar="FILE", help="compare against this example sound: how the files differ (brightness, low end, decay, hits), one line each")
     ap.add_argument("--ref-distance", type=float, metavar="MAX", help="with --ref: WARN (id ref) when the distance is above MAX")
     ap.add_argument("--allow", metavar="ID,ID", help=f"let these WARNs through: {', '.join(WARNS)}")
-    args = ap.parse_args()
-    expect = {k: [float(v) for v in getattr(args, k).split(":")] for k in ("duration", "centroid", "lufs") if getattr(args, k)}
+    args = ap.parse_args(glue_ranges(sys.argv[1:]))
+    expect = {k: [float(v) for v in getattr(args, k).split(":")] for k in RANGES if getattr(args, k)}
     if args.pitch:
         expect["pitch"] = args.pitch
     if args.allow:
