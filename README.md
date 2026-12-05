@@ -121,6 +121,10 @@ Listen to them in [`examples/`](examples/).
 | `ui_confirm` | any | Two soft triangle notes rising a 5th |
 | `hit` | synth placeholder | Noise snap + saturated thump + crunch. Replace with recordings for a grounded game |
 | `horse_gallop` | synth placeholder | Procedural gallop loop. It sounds toy-like next to real hooves; use only as a stand-in |
+| `rain_loop` | synth texture | Noise bed + dense drops + bubble chirps from puddles, seamless 4 s loop (awaiting ear check) |
+| `wind_loop` | synth texture | Gusting band-passed wind with a doorway whistle, seamless 5 s loop (awaiting ear check) |
+| `fire_loop` | synth texture | Campfire: crackles, spark clicks, wandering hiss, low roar, seamless 4 s loop (awaiting ear check) |
+| `stream_loop` | synth texture | Babbling brook of rising bubble chirps, seamless 4 s loop (awaiting ear check) |
 
 Styles are first-class. Tell Claude your game's look and every sound comes from the same palette (see [SKILL.md](skills/game-sfx/SKILL.md#style)).
 
