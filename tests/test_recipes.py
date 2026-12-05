@@ -33,10 +33,10 @@ with tempfile.TemporaryDirectory() as tmp:
     procs = [(p, subprocess.Popen([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
              for i, p in enumerate(recipes)]
-    for p, proc in procs:
-        out = proc.communicate()[0]
-        levels = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(("OK", "WARN", "FAIL"))]
-        assert proc.returncode == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
+    done = [(p, proc.communicate()[0], proc.returncode) for p, proc in procs]  # all finish before tmp is removed
+for p, out, rc in done:
+    levels = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(("OK", "WARN", "FAIL"))]
+    assert rc == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
 print(f"ok {len(recipes)} recipes x 8 variants")
 
 # doctor catches a classic bad sound: raw square, no envelope, clipped
@@ -158,8 +158,6 @@ sfx.validate({"layers": [{"wave": "sine", "freq": [[0, 400], [0.1, 400], [0.1, 8
 print("ok breakpoints in time order")
 
 # a sample crop that leaves nothing says so (it was "max() iterable argument is empty"); start can't be negative
-import tempfile  # noqa: E402
-
 with tempfile.TemporaryDirectory() as tmp:
     sp = os.path.join(tmp, "s.wav")
     sfx.write_wav(sp, [0.1] * 4410)
