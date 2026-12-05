@@ -7,7 +7,7 @@
 Each output is trimmed, faded, high-passed and normalized to --lufs under a --peak ceiling,
 then checked by the doctor. Without --pick, the cleanest --count hits are taken: loud, with
 little sound bleeding in just before them, and decayed before the next hit. --pick takes
-SOURCE:INDEX pairs from --list (SOURCE is the file's position on the command line).
+SOURCE:INDEX pairs from --list (SOURCE is the file's position on the command line, globs expanded).
 """
 import argparse
 import math
@@ -76,7 +76,14 @@ def main():
     ap.add_argument("--ogg", action="store_true", help="also write each hit as .ogg (Vorbis, needs ffmpeg)")
     args = ap.parse_args()
 
-    audio = [sfx.load_audio(p) for p in args.sources]
+    sources, missing = doctor.expand(args.sources)
+    if missing:
+        sys.exit("no file matches " + ", ".join(map(repr, missing)))
+    args.sources = sources
+    try:
+        audio = [sfx.load_audio(p) for p in args.sources]
+    except OSError as ex:
+        sys.exit(f"{ex.filename}: {ex.strerror or ex}")
     found = [(s, k, h) for s, x in enumerate(audio)
              for k, h in enumerate(detect(x, args.min_gap, args.max_len))]
     if args.list or not found:

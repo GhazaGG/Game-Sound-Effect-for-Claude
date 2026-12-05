@@ -1045,3 +1045,33 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run_sfx(os.path.join(tmp, "p", "c_empty.json"), "-o", os.path.join(tmp, "o3"))
     assert r.returncode == 1 and "expect.ref" in r.stderr, r.stderr
 print("ok doctor --ref round 2")
+
+# command-line robustness (package A): helpers for the checks below
+_SCR = os.path.dirname(doctor.__file__)
+
+
+def _run(script, *args, env=None):
+    e = dict(os.environ, **(env or {}))
+    return subprocess.run([sys.executable, os.path.join(_SCR, script), *args], capture_output=True, encoding="utf-8", env=e)
+
+
+def _tone(path, n=4410):
+    sfx.write_wav(path, [0.5 * math.sin(i * 0.1) * (1 - i / n) for i in range(n)])
+
+
+# doctor and slice expand globs themselves (PowerShell and quoted globs arrive unexpanded); bad paths fail cleanly
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "dir"))
+    for nm in ("s1a", "s1b"):
+        _tone(os.path.join(tmp, nm + ".wav"))
+    r = _run("doctor.py", os.path.join(tmp, "s1*.wav"))
+    assert r.returncode == 0 and r.stdout.count("s1a.wav") == 1 and "s1b.wav" in r.stdout, r.stdout + r.stderr
+    r = _run("doctor.py", os.path.join(tmp, "s1a.wav"), os.path.join(tmp, "gone.wav"), os.path.join(tmp, "dir"),
+             os.path.join(tmp, "none*.wav"), os.path.join(tmp, "s1b.wav"))
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "gone.wav" in r.stderr and "none*.wav" in r.stderr, r.stderr
+    assert "s1a.wav" in r.stdout and "s1b.wav" in r.stdout, r.stdout  # the good files are still measured
+    r = _run("slice.py", os.path.join(tmp, "s1*.wav"), "--list")
+    assert r.returncode == 0 and " hits" in r.stdout, r.stdout + r.stderr
+    r = _run("slice.py", os.path.join(tmp, "gone.wav"), "--list")
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "gone.wav" in r.stderr, r.stderr
+print("ok doctor/slice globs and bad paths")

@@ -17,6 +17,7 @@ axis (orange = this file, cyan = the ref). The ref file is only read locally.
 """
 import argparse
 import cmath
+import glob
 import math
 import os
 import struct
@@ -40,6 +41,19 @@ def ffmpeg_decode(path, sr=None):
     except (subprocess.CalledProcessError, ValueError, IndexError):
         sys.exit(f"{path}: not a readable audio file")
     return [v / 32768 for v in struct.unpack(f"<{len(raw) // 2}h", raw)], sr or src_sr, ch
+
+
+def expand(patterns):
+    """Paths and globs (incl. **) -> (files, patterns that matched nothing); Windows shells do not expand globs."""
+    out, missing = [], []
+    for pat in patterns:
+        if glob.has_magic(pat) and not os.path.exists(pat):  # boss[1].wav is a file name
+            hits = [h for h in sorted(glob.glob(pat, recursive=True)) if os.path.isfile(h)]
+            missing += [] if hits else [pat]
+        else:
+            hits = [pat]  # a missing file or a folder fails with its own message when read
+        out += [h for h in hits if h not in out]
+    return out, missing
 
 
 def read_wav(path):
@@ -711,9 +725,17 @@ def main():
         ap.error("--ref-distance needs --ref")
     if args.ref_distance is not None and args.ref_distance <= 0:
         ap.error("--ref-distance must be above 0")
-    failed, results = False, []
-    for path in args.files:
-        x, sr, ch = read_wav(path)
+    files, missing = expand(args.files)
+    for pat in missing:
+        print(f"{pat}: no file matches", file=sys.stderr)
+    failed, results = bool(missing), []
+    for path in files:
+        try:
+            x, sr, ch = read_wav(path)
+        except OSError as ex:  # missing file, a folder, no permission: say so and go on with the rest
+            print(f"{path}: {ex.strerror or ex}", file=sys.stderr)
+            failed = True
+            continue
         loop = args.loop or wav_loop(path) is not None
         m, issues = analyze(x, sr, expect, loop)
         print(report(path, m, issues) + (f"\n  INFO stereo file analyzed as mono sum" if ch > 1 else ""))
