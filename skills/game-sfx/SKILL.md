@@ -311,6 +311,7 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 - **max momentary**: the loudest 400 ms. For one-shots it is closer to how loud the sound hits than the whole-file LUFS.
 - **attack / decay**: rise time (10% to 90%) and fall to 40 dB down, for the loudest event. Impacts and clicks attack in 0-5 ms; a 30 ms attack on a hit sounds soft.
 - **hits**: how many separate events. A one-shot is 1. More than planned means a double trigger or a smeared transient; a gallop loop should show its footfalls. Limits to plan around:
+  - Anything more than 30 dB under the loudest moment never counts: ghost notes and far bounces are invisible to `expect.hits`. A click out of near-silence does count.
   - Strikes under 25 ms apart merge (a flam reads 1); 25-30 ms apart can read 2.
   - A roll or footsteps count every strike only if each ring falls before the next: a ring dying 9 dB per 20 ms needs 30 ms between strikes, 4 dB per 20 ms needs 40 ms, 1 dB per 20 ms needs 200 ms. Rings that wobble as they fall (beating modes: bells, metal) need more: 40 ms apart can read 1.
   - A strike more than 15 dB under the one before, landing in its ring, can merge. A strike on a swell reads only if it jumps 6 dB.
