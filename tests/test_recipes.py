@@ -1805,11 +1805,6 @@ for _loop, _ok in ((0.4, True), (False, False)):
     _bump = _db_rms(_y[: int(0.4 * SR)]) - _db_rms(_y[int(0.6 * SR):])
     assert (abs(_bump) < 1) == _ok, (_loop, _bump)  # the plain wrap sums 0.5 s of tail over the head: +3 dB
 assert sfx.render({**_bed, "render": {}}) == sfx.render({**_bed, "render": {"loop": False}})  # opt-in only
-# a bed shorter than duration + crossfade warns (hold 2.0: a -10 dB dip at the seam; hold 1.6: a silent gap), a long
-# enough one, a short one-shot and a layer starting after the crossfade do not
-import contextlib  # noqa: E402
-import io  # noqa: E402
-
 # a one-shot inside the crossfade is faded down with the head (SKILL.md: place one-shots after it): two identical
 # clicks at 0.1 s (sin(pi/2 * 0.25) = 0.38, -8.3 dB) and 1.0 s (untouched)
 _two = sfx.render({"duration": 2, "render": {"loop": 0.4}, "master": {"highpass": 10},
@@ -1824,11 +1819,21 @@ assert abs(_db_rms(_y[int(0.1 * SR):int(0.3 * SR)]) - _db_rms(_y[int(0.8 * SR):i
 _y = sfx.render({**_tone, "layers": [{"wave": "sine", "freq": 440.25, "env": {"hold": 2.5}}]})
 _mid = _db_rms(_y[int(0.8 * SR):int(1.6 * SR)])
 assert min(_db_rms(_y[i:i + SR // 50]) for i in range(0, int(0.4 * SR), SR // 100)) - _mid < -20
-for _hold, _warns in ((2.0, True), (1.6, True), (2.5, False)):
+# a long layer (a bed) that does not cover 0 to duration + crossfade (2.4 s here) warns: hold 2.0 ends at 2.1 s (a
+# ~10 dB dip at the seam), hold 1.6 at 1.7 s (a silent gap), at 0.5 s with hold 1.4 starts after the crossfade and
+# runs into the seam (silent head, cut tail). No WARN for hold 2.5 (covers it), short one-shots in or after the
+# crossfade, or a long one-shot swell that sits wholly between the crossfade and the end (0.45 to 1.85 s).
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+_ones = {"wave": "noise", "env": {"hold": 0.05}, "at": [0.1, 1.0]}
+_swell = {"wave": "noise", "env": {"attack": 0.5, "hold": 0.4, "release": 0.5}, "at": [0.45]}
+for _layer, _warns in (({"wave": "noise", "env": {"hold": 2.0}}, True), ({"wave": "noise", "env": {"hold": 1.6}}, True),
+                       ({"wave": "noise", "env": {"hold": 1.4}, "at": [0.5]}, True),
+                       ({"wave": "noise", "env": {"hold": 2.5}}, False), (_swell, False)):
     _err = io.StringIO()
     with contextlib.redirect_stderr(_err):
-        sfx.render({**_bed, "layers": [{"wave": "noise", "env": {"hold": _hold}},
-                                       {"wave": "noise", "env": {"hold": 0.05}, "at": [0.1, 1.0]}]})
-    assert ("WARN render.loop" in _err.getvalue()) == _warns, (_hold, _err.getvalue())
+        sfx.render({**_bed, "layers": [_layer, _ones]})
+    assert ("WARN render.loop" in _err.getvalue()) == _warns, (_layer, _err.getvalue())
 print(f"ok render.loop seam and level (rain_loop 4 s rendered in {_secs:.1f} s)")
 assert _secs < 30, f"rain_loop took {_secs:.1f} s to render"

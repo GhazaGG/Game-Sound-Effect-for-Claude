@@ -737,10 +737,13 @@ def crossfade_loop(events, n, xf):
     total = n + xf
     buf = [0.0] * total
     for s, x in events:
-        if s < xf and len(x) > n // 2 and s + len(x) < total:  # a bed that stops short leaves a dip or a gap at the seam
-            print(f"WARN render.loop: a layer starting at {s / SR:.2f} s ends at {(s + len(x)) / SR:.2f} s, before duration + "
-                  f"crossfade ({total / SR:.2f} s): the loop dips or goes silent at the seam; lengthen its env hold",
-                  file=sys.stderr)
+        # A long layer is a bed: it must cover 0 to duration + crossfade, or the seam dips, gaps or cuts it. One that
+        # sits wholly between the crossfade and the end never touches the seam (a one-shot swell): fine.
+        end = s + len(x)
+        if len(x) > n // 2 and not (s == 0 and end >= total) and not (s >= xf and end <= n):
+            print(f"WARN render.loop: a layer from {s / SR:.2f} s to {end / SR:.2f} s does not cover 0 to duration + "
+                  f"crossfade ({total / SR:.2f} s): the loop dips, gaps or cuts it at the seam. For a bed, start it at 0 "
+                  "and lengthen its env hold; keep a one-shot swell between the crossfade and the end", file=sys.stderr)
         for i, v in enumerate(x[: max(0, total - s)]):
             buf[s + i] += v
     head, tail = buf[:n], buf[n:]
