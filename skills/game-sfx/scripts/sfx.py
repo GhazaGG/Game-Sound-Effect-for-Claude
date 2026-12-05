@@ -312,6 +312,10 @@ def validate(patch):
                 hint = hint or next(iter(difflib.get_close_matches(key, SCHEMA[kind], 1)), None)
                 errors.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
                                                                 f" (allowed: {', '.join(sorted(SCHEMA[kind]))})"))
+            elif kind == "patch" and key == "duration" and obj[key] is None:
+                pass  # null = a one-shot (the SKILL.md template writes it)
+            elif kind == "patch" and key == "duration" and obj[key] == 0:
+                errors.append("patch.duration must be > 0 seconds for a loop; use null for a one-shot")
             elif key in NUMBERS.get(kind, ()) and not is_num(obj[key]):
                 errors.append(f"{where}.{key} must be a number, got {obj[key]!r}")
             elif key in POSITIVE.get(kind, ()) and obj[key] <= 0:

@@ -77,6 +77,28 @@ for bad_name in ("coin: big", "../../escaped", "a/b", "", "  ", "coin.", "coin "
 sfx.validate({"name": "coin_big-02 v2", "layers": [{"wave": "sine"}]})
 print("ok patch name is a safe file name")
 
+# every JSON patch shown in the docs validates as written (the SKILL.md template has "duration": null)
+import json  # noqa: E402
+import re  # noqa: E402
+
+_root = os.path.join(os.path.dirname(__file__), "..")
+_docs = [os.path.join(_root, "README.md")] + glob.glob(os.path.join(_root, "skills", "game-sfx", "**", "*.md"), recursive=True)
+_shown = 0
+for doc in _docs:
+    with open(doc, encoding="utf-8") as f:
+        for block in re.findall(r"```json\s*\n(.*?)```", f.read(), re.S):
+            data = json.loads(block)
+            if isinstance(data, dict) and "layers" in data:
+                sfx.validate(data)
+                _shown += 1
+assert _shown, "no JSON patch found in the docs"
+try:
+    sfx.validate({"duration": 0, "layers": [{"wave": "sine"}]})
+    raise AssertionError("duration 0 accepted")
+except ValueError as e:
+    assert "use null for a one-shot" in str(e), e
+print(f"ok {_shown} JSON patch(es) in the docs validate")
+
 # a recording's keys without "wave": "sample" used to render a 440 Hz sine and pass the doctor
 for bad_layer in ({"file": "x.wav"}, {"wave": "noise", "start": 0.1}, {"length": 0.2}):
     try:
