@@ -49,6 +49,7 @@ NUMBERS = {"patch": {"duration"}, "layer": {"duty", "detune_cents", "drive", "ga
            "reverb": SCHEMA["reverb"], "jitter": SCHEMA["jitter"], "vary": SCHEMA["vary"], "fm": {"ratio"},
            "vibrato": {"rate"}}
 POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb": {"decay"}}
+MIN_ZERO = {"layer": {"start"}}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -315,6 +316,8 @@ def validate(patch):
                 errors.append(f"{where}.{key} must be a number, got {obj[key]!r}")
             elif key in POSITIVE.get(kind, ()) and obj[key] <= 0:
                 errors.append(f"{where}.{key} must be > 0, got {obj[key]!r}")
+            elif key in MIN_ZERO.get(kind, ()) and obj[key] < 0:
+                errors.append(f"{where}.{key} must be >= 0, got {obj[key]!r}")
 
     check(patch, "patch", "patch")
     if "name" in patch and (msg := name_error(patch["name"])):
@@ -589,6 +592,9 @@ def render_layer(layer, rng, pitch, gain_db):
         src = src[int(layer.get("start", 0) * SR):]
         if "length" in layer:
             src = src[: int(layer["length"] * SR)]
+        if len(src) < 2:
+            raise ValueError(f"sample {os.path.basename(layer['file'])}: start {layer.get('start', 0)} s / length "
+                             f"{layer.get('length', '-')} leave nothing to play (the file is {len(load_audio(layer['file'])) / SR:.3f} s)")
         x = []
         for i in range(int((len(src) - 1) / pitch)):  # linear interpolation: nearest-neighbour adds audible grit
             p = i * pitch

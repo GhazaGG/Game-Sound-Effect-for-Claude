@@ -105,6 +105,24 @@ except ValueError as e:
 sfx.validate({"layers": [{"wave": "sine", "freq": [[0, 400], [0.1, 400], [0.1, 800]]}]})  # equal times = a step
 print("ok breakpoints in time order")
 
+# a sample crop that leaves nothing says so (it was "max() iterable argument is empty"); start can't be negative
+import tempfile  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    sp = os.path.join(tmp, "s.wav")
+    sfx.write_wav(sp, [0.1] * 4410)
+    try:
+        sfx.render({"layers": [{"wave": "sample", "file": sp, "start": 5}]})
+        raise AssertionError("empty crop rendered")
+    except ValueError as e:
+        assert "nothing to play" in str(e) and "0.100 s" in str(e), e
+try:
+    sfx.validate({"layers": [{"wave": "sample", "file": "s.wav", "start": -1}]})
+    raise AssertionError("negative start accepted")
+except ValueError as e:
+    assert "start must be >= 0" in str(e), e
+print("ok empty sample crop is an error")
+
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
 import math  # noqa: E402
 import time  # noqa: E402
