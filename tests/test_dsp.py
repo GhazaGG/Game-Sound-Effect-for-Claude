@@ -60,5 +60,26 @@ for bad in ({"bits": 0}, {"bits": 17}, {"bits": 4.5}, {"rate": 50}, {"rate": 480
 sfx.validate({"layers": [{"crush": {"bits": 4, "rate": 8000}}]})
 print("ok crush")
 
+# ring: a 1000 Hz tone through a 300 Hz carrier = 700 + 1300 Hz and nothing at 1000; mix 0 is the dry tone
+y = sfx.fx_ring(tone(1000), {"freq": 300}, 1.0)
+sp = spectrum(y, (700, 1000, 1300, 300))
+assert sp[700] > 0.4 and sp[1300] > 0.4 and sp[1000] < 0.02 and sp[300] < 0.02, sp
+assert abs(sp[700] - sp[1300]) < 0.02
+y = sfx.fx_ring(tone(1000), {"freq": 300, "mix": 0.5}, 1.0)  # half dry: the original is still there
+sp = spectrum(y, (700, 1000, 1300))
+assert sp[1000] > 0.3 and sp[700] > 0.15, sp
+assert sfx.fx_ring(tone(1000, 500), {"freq": 300, "mix": 0}, 1.0) == tone(1000, 500)
+# the carrier follows pitch (variants keep the sidebands in proportion); a sweeping carrier is accepted
+y = sfx.fx_ring(tone(1000), {"freq": 300}, 2.0)
+sp = spectrum(y, (400, 700, 1300, 1600))  # pitch 2: carrier 600 -> 400 and 1600, not 700 and 1300
+assert sp[400] > 0.4 and sp[1600] > 0.4 and sp[700] < 0.05 and sp[1300] < 0.05, sp
+r = sfx.render_layer(layer(ring={"freq": [[0, 200], [0.3, 800]], "mix": 0.8}), random.Random(0), 1.0, 0)
+assert abs(r[-1]) < 1e-3 and abs(r[0]) < 1e-3
+for bad in ({}, {"freq": 0}, {"freq": "x"}, {"freq": 300, "mix": 1.5}, {"freq": 300, "mix": -0.1}, {"freq": 300, "wet": 1},
+            {"freq": [[0, 300], [0.1, -5]]}):
+    rejects({"ring": bad}, "ring")
+sfx.validate({"layers": [{"ring": {"freq": "A3", "mix": 0.6}}, {"ring": {"freq": [[0, 100], [0.2, 400]]}}]})
+print("ok ring")
+
 if __name__ == "__main__":
     print("test_dsp: all ok")

@@ -52,8 +52,9 @@ POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb
 MIN_ZERO = {"layer": {"start"}}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
-SCHEMA["layer"].update({"crush"})
+SCHEMA["layer"].update({"crush", "ring"})
 SCHEMA["crush"] = {"bits", "rate"}
+SCHEMA["ring"] = {"freq", "mix"}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -376,7 +377,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush", "ring"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         at = layer.get("at", [0])
@@ -584,8 +585,22 @@ def load_audio(path):
 # --- v0.7 Package Y: per-layer effects (run after `drive`, before the envelope) ---
 
 def fx_errors(layer, where):
-    """Problems with a layer's effect keys (crush), as messages."""
+    """Problems with a layer's effect keys (crush, ring), as messages."""
     out = []
+    r = layer.get("ring")
+    if isinstance(r, dict):
+        try:
+            fh = freq_hz(r["freq"]) if "freq" in r else None
+            msg = curve_error(fh, "freq") if "freq" in r else "freq is required (the carrier, Hz or [[t, Hz], ...])"
+        except ValueError as e:
+            msg = str(e)
+        if msg:
+            out.append(f"{where}.ring: {msg}")
+        elif not all(v > 0 for v in ([fh] if is_num(fh) else [p[1] for p in fh])):
+            out.append(f"{where}.ring.freq: carrier frequencies must be > 0, got {r['freq']!r}")
+        m = r.get("mix", 1)
+        if not (is_num(m) and 0 <= m <= 1):
+            out.append(f"{where}.ring.mix: must be a number from 0 (dry) to 1 (only the sidebands), got {m!r}")
     c = layer.get("crush")
     if isinstance(c, dict):
         b = c.get("bits", 16)
@@ -613,6 +628,19 @@ def fx_crush(x, spec):
             out.append(held)
         x = out
     return [max(-m, min(m - 1, round(v / peak * m))) * peak / m for v in x]
+
+
+def fx_ring(x, spec, pitch):
+    """Ring modulation: x * sin(carrier), mixed with the dry signal. A tone at f and a carrier at c leave f - c and f + c
+    and nothing at f (mix 1): inharmonic, so robot, sci-fi, metallic. The carrier follows `pitch` like filter cutoffs do,
+    so vary/jitter keep the relationship. Carriers above 0.45 * SR fold back (aliasing, as with any ring modulator here)."""
+    mix = spec.get("mix", 1)
+    car = sample_curve(freq_hz(spec["freq"]), len(x), pitch)
+    ph, out = 0.0, []
+    for v, f in zip(x, car):
+        out.append((1 - mix) * v + mix * v * math.sin(2 * math.pi * ph))
+        ph = (ph + f / SR) % 1.0
+    return out
 
 
 def render_layer(layer, rng, pitch, gain_db):
@@ -681,6 +709,8 @@ def render_layer(layer, rng, pitch, gain_db):
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
 
+    if "ring" in layer:
+        x = fx_ring(x, layer["ring"], pitch)
     if "crush" in layer:
         x = fx_crush(x, layer["crush"])
 
