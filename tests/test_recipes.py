@@ -1158,3 +1158,59 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "pv", "sub", "z.png")), r.stdout + r.stderr
     assert os.listdir(os.path.dirname(w)) == ["z.wav"]
 print("ok doctor --png-dir")
+
+# freesound: `license` as a name or as a URL, clean errors, integer ids (stubbed: no network)
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import urllib.error  # noqa: E402
+
+CC0_URL, CC0_NAME, BY_URL = ("https://creativecommons.org/publicdomain/zero/1.0/", "Creative Commons 0",
+                             "https://creativecommons.org/licenses/by-nc/4.0/")
+assert freesound.is_cc0(CC0_URL) and freesound.is_cc0(CC0_NAME) and not freesound.is_cc0(BY_URL) and not freesound.is_cc0("Attribution")
+assert [freesound.license_label(v) for v in (CC0_URL, CC0_NAME, BY_URL, "Attribution NonCommercial")] == ["CC0", "CC0", "by-nc", "Attribution NonCommercial"]
+snd = {"id": 7, "name": "Hoof", "duration": 1.5, "avg_rating": 4.0, "num_ratings": 3, "num_downloads": 9, "tags": ["a"],
+       "username": "u", "url": "https://freesound.org/s/7/", "previews": {"preview-hq-ogg": "http://x/7.ogg"}}
+for lic in (CC0_URL, CC0_NAME, BY_URL):
+    freesound.call = lambda path, lic=lic, **p: {"results": [dict(snd, license=lic)]} if path == "/search/" else dict(snd, license=lic)
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    old_argv, sys.argv = sys.argv, ["freesound.py", "search", "hoof"]
+    with contextlib.redirect_stdout(out):
+        freesound.main()
+        out.flush()
+        shown = out.buffer.getvalue().decode()
+    sys.argv = old_argv
+    assert ("CC0" in shown) == (lic != BY_URL) and "Hoof" in shown, (lic, shown)
+    with tempfile.TemporaryDirectory() as tmp:
+        freesound.download = lambda url, path: open(path, "wb").close()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            freesound.get([7], tmp)
+        assert ("not CC0" in buf.getvalue()) == (lic == BY_URL), (lic, buf.getvalue())
+r = _run("freesound.py", "get", "abc")
+assert r.returncode == 2 and "invalid int" in r.stderr, r.stderr
+# a bad key and a dead network are one clean line, and the key is never printed (a fresh module: `call` above is stubbed)
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("freesound_real", os.path.join(_SCR, "freesound.py"))
+fs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fs)
+real_open, real_key = urllib.request.urlopen, os.environ.get("FREESOUND_API_KEY")
+os.environ["FREESOUND_API_KEY"] = "SECRETKEY123"
+try:
+    for exc, want in ((urllib.error.HTTPError("u", 401, "Unauthorized", None, None), "refused the API key"),
+                      (urllib.error.URLError("timed out"), "cannot reach Freesound: timed out")):
+        def boom(*a, exc=exc, **k):
+            raise exc
+        urllib.request.urlopen = boom
+        for fn in (lambda: fs.call("/search/"), lambda: fs.download("http://x/a.ogg", os.path.join(tempfile.gettempdir(), "dl_probe.ogg"))):
+            try:
+                fn()
+                raise AssertionError("no error")
+            except SystemExit as e:
+                assert "SECRETKEY123" not in str(e.code) and isinstance(e.code, str), e.code
+                assert want in str(e.code) or "download of" in str(e.code), e.code
+finally:
+    urllib.request.urlopen = real_open
+    os.environ.pop("FREESOUND_API_KEY") if real_key is None else os.environ.update(FREESOUND_API_KEY=real_key)
+assert not os.path.exists(os.path.join(tempfile.gettempdir(), "dl_probe.ogg"))
+print("ok freesound licenses, ids and errors")

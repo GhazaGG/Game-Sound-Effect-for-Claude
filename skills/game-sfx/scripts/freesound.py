@@ -17,7 +17,9 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -42,8 +44,38 @@ def call(path, **params):
     if not key:
         sys.exit("FREESOUND_API_KEY is not set. Get a free key at https://freesound.org/apiv2/apply")
     req = urllib.request.Request(f"{API}{path}?{urllib.parse.urlencode(params)}", headers={"Authorization": "Token " + key})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:  # the message never includes the key
+        sys.exit("Freesound refused the API key (check FREESOUND_API_KEY)" if e.code in (401, 403)
+                 else f"Freesound answered HTTP {e.code} {e.reason}")
+    except (OSError, ValueError) as e:  # no network, timeout, a reply that is not JSON
+        sys.exit(f"cannot reach Freesound: {getattr(e, 'reason', e)}")
+
+
+def is_cc0(lic):
+    """The API documents `license` as a name ("Creative Commons 0"); a URL (.../publicdomain/zero/1.0/) is accepted too."""
+    lic = lic.strip().lower()
+    return "zero" in lic or lic == "creative commons 0"
+
+
+def license_label(lic):
+    """CC0, or what is left of another license: 'by-nc' from a URL, the name itself otherwise."""
+    if is_cc0(lic):
+        return "CC0"
+    parts = lic.rstrip("/").split("/")
+    return parts[-2] if lic.startswith("http") and len(parts) > 1 else lic
+
+
+def download(url, path):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r, open(path, "wb") as f:
+            shutil.copyfileobj(r, f)
+    except OSError as e:
+        if os.path.exists(path):
+            os.remove(path)  # no half file that looks like a sound
+        sys.exit(f"download of {os.path.basename(path)} failed: {getattr(e, 'reason', e)}")
 
 
 def search(query="", n=15, max_duration=60, any_license=False, single=False, dry=False, similar_to=None):
@@ -63,11 +95,11 @@ def get(ids, out):
     paths = []
     for sid in ids:
         s = call(f"/sounds/{sid}/", fields=FIELDS)
-        if "creativecommons.org/publicdomain/zero" not in s["license"]:
+        if not is_cc0(s["license"]):
             print(f"warning: {sid} is not CC0 ({s['license']}): check the license terms before shipping it")
         slug = re.sub(r"[^A-Za-z0-9]+", "_", s["name"]).strip("_")[:40]
         path = os.path.join(out, f"{s['id']}_{slug}.ogg")
-        urllib.request.urlretrieve(s["previews"]["preview-hq-ogg"], path)
+        download(s["previews"]["preview-hq-ogg"], path)
         with open(credits, "a", encoding="utf-8") as f:
             f.write(f"- {os.path.basename(path)}: \"{s['name']}\" by {s['username']}, {s['url']} ({s['license']})\n")
         print("saved", path)
@@ -89,7 +121,7 @@ def main():
         p.add_argument("--single", action="store_true", help="only recordings of a single event")
         p.add_argument("--dry", action="store_true", help="skip reverberant recordings")
     g = sub.add_parser("get")
-    g.add_argument("ids", nargs="+")
+    g.add_argument("ids", nargs="+", type=int)
     g.add_argument("-o", "--out", default="sfx/sources")
     args = ap.parse_args()
     sys.stdout.reconfigure(errors="replace")  # titles carry emoji; Windows consoles can't print them
@@ -97,7 +129,7 @@ def main():
     if args.cmd in ("search", "similar"):
         query, like = (args.query, None) if args.cmd == "search" else ("", args.id)
         for r in search(query, args.n, args.max_duration, args.any_license, args.single, args.dry, like):
-            lic = "CC0" if "zero" in r["license"] else r["license"].rstrip("/").split("/")[-2]
+            lic = license_label(r["license"])
             print(f"{r['id']:>7}  {r['duration']:6.1f}s  {r['avg_rating']:.1f}*({r['num_ratings']})  {r['num_downloads']:>6}dl  {lic:<6} "
                   f"{r['name'][:55]}  [{', '.join(r['tags'][:6])}]")
     else:
