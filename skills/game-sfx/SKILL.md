@@ -101,6 +101,8 @@ Proven in review rounds by ear:
 
 You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch plays a WAV. It can be pitched, filtered, enveloped and stacked with synth layers or other samples.
 
+**Weather and water beds are the middle case**: rain, wind, a campfire or a stream heard as a steady loop under the game can come from the synth's texture layers (measured, awaiting an ear check). See [Textures](#textures-rain-wind-fire-water-synth-awaiting-ear-check).
+
 ### Struck objects: modes, partials or samples
 
 | Use | When |
@@ -124,6 +126,53 @@ You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch play
 **Don't trust the doctor's pitch on `modes` layers**, and don't set `expect.pitch` or `lead` on them. Modes are inharmonic: the tracker locks onto whatever pair of modes looks like harmonics, and that changes as the high modes die. `wood_plate` (1, 1.47, 2.09) looks like harmonics 2, 3, 4 of half the fundamental, so a plain knock reads "rising +12 st"; two glasses read "falling". Judge modal sounds by decay, centroid and hits.
 
 With a material, ring time scales with 1 / frequency: a lower `freq` or a bigger `size` rings longer, as real objects do. Your own `[[ratio, gain_db, t60_s]]` list keeps its T60s whatever the pitch. Ratios come from a list John Bower compiled for the Csound manual; glass and metal damping come from a material-perception study (metal extrapolated past its stimuli); the wood, ceramic and plastic damping values are hand-picked, and the ceramic and plastic ratios are borrowed (sources in `sfx.py`, `MATERIALS`).
+
+### Textures: rain, wind, fire, water (synth, awaiting ear check)
+
+Ambience textures are thousands of tiny events over a drifting noise floor, which a synth can build: a `grains` layer fires micro-events at random (Poisson) times, `gust` makes filters and levels drift, and `render.loop` makes the loop seamless. The four texture recipes are **measured, not yet approved by ear**: say so when you hand one over, and keep the sample path ready.
+
+| Use a **texture recipe** | Use **samples** |
+|---|---|
+| A steady bed under gameplay: rain, wind, campfire, stream | A hero moment the player listens to: thunder, a roaring blaze, a waterfall close up |
+| Retro, cartoon, stylized games; prototypes | Grounded games, once the user says the synth texture sounds fake |
+| You need variants or a loop of any length cheaply | Cloth, footsteps in water, splashes, creatures (no texture recipe for those) |
+
+| Recipe | What it is | Starts from |
+|---|---|---|
+| `rain_loop` | Darker noise bed (200 Hz-2 kHz) + 300 short noise-burst drops a second high-passed at 2 kHz + 25 rising bubble chirps a second | Audiokinetic's pure-synthesis rain, Farnell's spike rain, van den Doel bubbles |
+| `wind_loop` | Noise band-passed at 800 Hz (q 1) whose cutoff and level gust together + a doorway whistle at 400 Hz (q 40) | Farnell, Designing Sound, Practical 18 |
+| `fire_loop` | 6 crackles a second (20-30 ms noise bursts) + 20 tiny spark clicks + hiss above 1 kHz wandering once a second + a driven low roar | Farnell's fire (SuperCollider port) |
+| `stream_loop` | 170 rising bubble chirps a second at 800-2000 Hz + 50 smaller ones at 2-4.5 kHz + a quiet low wash | Farnell's running water, van den Doel bubbles |
+
+Texture keys (sources and the formulas in `sfx.py`, section "Textures"):
+
+| Key | Meaning |
+|---|---|
+| `grains` | Replaces `wave`: micro-events at random times. `rate` events per second (a number, or `[[t, value], ...]` for a one-shot that builds or dies away; keep it constant in a loop, or the seam jumps in density). `shape`: `click` (one sample; the layer's `filters` colour it: sparks, ticks), `noise` (white-noise burst fading linearly over `length`: crackles, drops on a hard surface), `ping` (decaying sine at `freq`, T60 = `length`: drips), `chirp` (a bubble: sine at `freq` rising as it rings, decay from the bubble's physics, cut at `length` if given: water, drops in puddles). `freq` (Hz, default [800, 2000]) and `length` (s, default 0.02) take a number or `[lo, hi]`, picked per event (log-uniform). `gain_db` (default 6): each event lands up to that many dB quieter. `rise` (default 0.1, the value van den Doel's listeners preferred): how far a chirp climbs. The layer's `env`, `filters`, `drive`, `gain_db`, `at` and `jitter` work as usual; `freq`, `wave`, `fm`, `partials`, `modes` are errors on it. |
+| `gust` | On any layer: slow random drift shared by its filters and level. `rate` (Hz, default 0.3): how often it heads somewhere new (wind 0.5, fire hiss 1). `cutoff`: octaves of total swing around every filter's cutoff. `gain_db`: the level moves between that many dB down and full. Layers with the same gust `rate` in one patch move together (one wind drives the body and the whistle); give a layer another rate to move it on its own. |
+| `render.loop` | `true` or a crossfade in seconds, with a fixed `duration`. Renders duration + crossfade and folds the tail over the head with an equal-power crossfade, so a non-periodic texture loops with no click and no level dip. `true` = min(0.5 s, duration / 4). Anything past duration + crossfade is cut. Without it, a loop wraps its tails onto the start as before (right for gallops; a noise bed longer than the loop would double up). |
+
+Rules for textures:
+- **Make every continuous layer last at least duration + crossfade**: `"env": {"hold": <duration + 0.6>}`. A shorter bed fades in from silence across the crossfade.
+- **No `expect.hits`** on textures: the count depends on the seed. Set `centroid`, `lufs` and `duration`, and check them over `--variants 8`.
+- Loops sit at -18 to -20 LUFS. Watch `harsh`: flat white noise between 300 Hz and 5 kHz puts half its energy in 2-5 kHz; darken the bed (low-pass 2 kHz) and keep the bright detail in the sparse events.
+- Read the spectrogram: drops and crackles are thin vertical lines, bubble chirps short rising strokes, gusts slow swells in the top strip.
+
+```json
+{
+  "name": "drizzle_loop",
+  "duration": 4,
+  "render": {"loop": true},
+  "layers": [
+    {"wave": "noise", "env": {"hold": 4.6}, "filters": [{"type": "lowpass", "cutoff": 2000}],
+     "gust": {"rate": 0.3, "cutoff": 0.5, "gain_db": 4}},
+    {"grains": {"rate": 80, "shape": "noise", "length": [0.005, 0.015], "gain_db": 12},
+     "env": {"hold": 4.6}, "filters": [{"type": "highpass", "cutoff": 2000}, {"type": "lowpass", "cutoff": 8000}]}
+  ],
+  "master": {"lufs": -20},
+  "expect": {"duration": [3.9, 4.1], "lufs": [-21, -19]}
+}
+```
 
 ### The foley pattern (proven by ear)
 
@@ -250,6 +299,7 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `jitter` | Per-hit humanizing: ±seconds, ±semitones, ±dB. Layers firing at the same `at` time share the same draw, so stacked layers move together. |
 | `lead` | `true` on the melody layer(s). The doctor tracks pitch on those layers rendered alone, so a louder body or pad under the melody can't decide the direction. Set it whenever the patch stacks notes. Only `sfx.py` can use it: `doctor.py` on the exported WAV tracks the mix, so a re-audit can read differently. |
 | `duration` | Fixed length in seconds, for loops. Leave it null for one-shots: the tail is trimmed at -60 dB. |
+| `grains`, `gust`, `render.loop` | Texture keys: random micro-events, slow filter and level drift, crossfaded seamless loops. See [Textures](#textures-rain-wind-fire-water-synth-awaiting-ear-check). |
 | `master` | Final high-pass (Hz, default 20), loudness target (`lufs`), peak ceiling (`peak_db`, default -1) and `limit_db` (default 6). With `lufs` the sound is set to the target (louder sounds are turned down), but raised at most `limit_db` past the gain that puts its peak on the ceiling; that extra is limited, so no peak passes `peak_db`. A sharp transient that still can't reach the target lands quieter (peak-bound): set `expect.lufs` to what it renders. Without `lufs`, the peak is normalized to `peak_db`. `reverb`: `{"mix": 0.1, "decay": 0.4}` adds a small room (`decay`, the RT60 in seconds, is required). Loops wrap their reverb tail seamlessly. |
 | `vary` | Variant spread: ±semitones for the whole sound, and up to -dB. Only used with `--variants`. |
 | `expect` | What the doctor enforces as FAIL. `pitch`: `rising`, `falling` or `steady` (the net move, ±1 semitone). Ranges `[lo, hi]` for any metric: `duration`, `centroid`, `lufs`, `mmax`, `true_peak_db`, `attack_ms`, `decay_ms`, `hits`, `lead_ms`, `tail_ms`. Always set `pitch` when the sound has a direction, so a wrong sweep can't pass; a chord or stacked notes reads `polyphonic` and isn't checked, so mark the melody `lead`. `allow`: WARNs that are the design, e.g. `["harsh"]` for a bright glint (ids below). |
@@ -271,7 +321,7 @@ Each style uses one toolset. Use it for every sound in the game so they all feel
 |---|---|---|
 | **Retro / chiptune** | `square` (duty 0.125/0.25/0.5), `triangle`, `noise`; no reverb | Hard pitch steps, arpeggios, short decays |
 | **Cartoon / casual** | `sine` + `fm` (bells, bling), `partials` (wood, xylophone, marimba), `vibrato` (boing, wobble), driven sine thumps; small `reverb` (mix 0.08-0.18) | Round, soft and bouncy. Pitch overshoot and settle. No harsh noise and no square buzz. |
-| **Grounded / realistic** | **Recorded CC0 samples** in the foley pattern (impact + texture + room). Synth layers only as sweeteners (a sub thump, a filtered-noise tail) or for UI | Sounds like a material, not a synth. Procedural foley built from noise and sine thumps (hooves and footsteps, like the `horse_gallop` placeholder) was rejected by ear as toy-like, so don't ship it. The exception is a struck object: `modes` synthesis (`chest_knock_wood`, `metal_drop`, `glass_clink`) passed the ear test. |
+| **Grounded / realistic** | **Recorded CC0 samples** in the foley pattern (impact + texture + room). Synth layers only as sweeteners (a sub thump, a filtered-noise tail) or for UI | Sounds like a material, not a synth. Procedural foley built from noise and sine thumps (hooves and footsteps, like the `horse_gallop` placeholder) was rejected by ear as toy-like, so don't ship it. The exception is a struck object: `modes` synthesis (`chest_knock_wood`, `metal_drop`, `glass_clink`) passed the ear test. Weather and water beds (`rain_loop`, `wind_loop`, `fire_loop`, `stream_loop`) are synth textures that measure right but have **not** had an ear check yet: offer them as beds, say so, and switch to samples if the user hears them as synthetic. |
 
 ## Category recipes
 
