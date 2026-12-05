@@ -1468,3 +1468,14 @@ with tempfile.TemporaryDirectory() as tmp:
         finally:
             sys.argv = old_argv
 print("ok main with a captured stdout")
+
+# review.measure: an undecodable file is "not measured", not a crash
+import review  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    bad_ogg = os.path.join(tmp, "bad.ogg")
+    with open(bad_ogg, "wb") as f:
+        f.write(b"OggS" + b"\x00" * 20)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert review.measure(bad_ogg, False) == ("not measured", None)
+print("ok review.measure on an undecodable file")
