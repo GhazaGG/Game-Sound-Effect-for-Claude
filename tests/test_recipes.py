@@ -1409,3 +1409,31 @@ with tempfile.TemporaryDirectory() as tmp:
         assert r.returncode == 1 and "is a folder, pass a glob like" in r.stderr + r.stdout and "/*.wav" in r.stderr, (script, r.stderr)
         assert "Permission" not in r.stderr and "Traceback" not in r.stderr, r.stderr
 print("ok folder argument message")
+
+# riff_pcm: RF64 data size from ds64, a foreign extensible GUID goes to ffmpeg, sample rate 0 is a clean error
+with tempfile.TemporaryDirectory() as tmp:
+    pcm = struct.pack("<8h", 0, 1000, -1000, 2000, -2000, 3000, -3000, 0)
+    fmt16 = struct.pack("<HHIIHH", 1, 1, 44100, 88200, 2, 16)
+    p = os.path.join(tmp, "rf64.wav")
+    with open(p, "wb") as f:
+        f.write(b"RF64" + struct.pack("<I", 0xFFFFFFFF) + b"WAVE" + b"ds64" + struct.pack("<IQQQI", 28, 0, len(pcm), 8, 0)
+                + b"fmt " + struct.pack("<I", 16) + fmt16 + b"data" + struct.pack("<I", 0xFFFFFFFF) + pcm)
+    got = doctor.riff_pcm(p)
+    assert got and len(got[0]) == 8 and got[1:] == (44100, 1), got
+    p = os.path.join(tmp, "guid.wav")
+    _riff(p, [0.1] * 8, 1, 16, 44100, extensible=True)
+    raw = bytearray(open(p, "rb").read())
+    assert doctor.riff_pcm(p)
+    raw[raw.index(b"\x10\x00\x80\x00\x00\xaa") + 1] = 0x11  # not the standard sub-format GUID
+    open(p, "wb").write(bytes(raw))
+    assert doctor.riff_pcm(p) is None
+    p = os.path.join(tmp, "sr0.wav")
+    _riff(p, [0.1] * 8, 1, 16, 0)
+    try:
+        doctor.riff_pcm(p)
+        raise AssertionError("sample rate 0 accepted")
+    except doctor.AudioError as e:
+        assert "sample rate 0" in str(e), e
+    r = _run("doctor.py", p)
+    assert r.returncode == 1 and "sample rate 0" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok riff_pcm RF64, GUID, sample rate 0")

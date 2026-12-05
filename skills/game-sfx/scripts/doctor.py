@@ -76,30 +76,43 @@ def no_match(pat):
                                        if "[" in pat else "")
 
 
+_GUID_TAIL = b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"  # after the 2-byte format code
+
+
 def riff_pcm(path):
-    """PCM (8/16/24/32-bit) or float (32/64) WAV, also with a WAVE_FORMAT_EXTENSIBLE header -> (interleaved floats,
-    sr, channels), or None for anything else (ADPCM, MP3 in a WAV, not RIFF...). Python 3.8-3.11's wave module
-    rejects the 24-bit and float files most editors export."""
+    """PCM (8/16/24/32-bit) or float (32/64) WAV, also with a WAVE_FORMAT_EXTENSIBLE header or RF64 sizes ->
+    (interleaved floats, sr, channels), or None for anything else (ADPCM, MP3 in a WAV, not RIFF...).
+    Python 3.8-3.11's wave module rejects the 24-bit and float files most editors export."""
     with open(path, "rb") as f:
+        head = f.read(12)
+        if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+            return None  # OGG, MP3...: do not read the whole file just to say no
         buf = f.read()
-    if buf[:4] not in (b"RIFF", b"RF64") or buf[8:12] != b"WAVE":
-        return None
-    pos, fmt, data = 12, None, None
+    pos, fmt, data, ds64 = 0, None, None, None
     while pos + 8 <= len(buf) and data is None:
         tag, size = buf[pos:pos + 4], struct.unpack("<I", buf[pos + 4:pos + 8])[0]
+        if tag == b"data" and size == 0xFFFFFFFF and ds64:
+            size = ds64  # RF64: the real data size lives in ds64
         body = buf[pos + 8:pos + 8 + size]  # a cut-off file keeps what is there
         if tag == b"fmt " and len(body) >= 16:
             fmt = struct.unpack("<HHIIHH", body[:16])
-            if fmt[0] == 0xFFFE and len(body) >= 26:  # extensible: the real format tag opens the sub-format
+            if fmt[0] == 0xFFFE:  # extensible: the real format code opens the sub-format GUID
+                if len(body) < 40 or body[26:40] != _GUID_TAIL:
+                    return None
                 fmt = (struct.unpack("<H", body[24:26])[0],) + fmt[1:]
+        elif tag == b"ds64" and len(body) >= 16:
+            ds64 = struct.unpack("<Q", body[8:16])[0]
         elif tag == b"data":
             data = body
         pos += 8 + size + (size & 1)
     if not fmt or data is None or fmt[1] < 1:
         return None
     kind, ch, sr, bits = fmt[0], fmt[1], fmt[2], fmt[5]
+    if sr < 1:
+        raise AudioError(f"{path}: the WAV header says sample rate {sr}")
     w = bits // 8
-    data = data[:len(data) // w * w] if w else b""
+    if w and len(data) % w:
+        data = data[:len(data) // w * w]
     if kind == 1 and bits in (8, 16, 24, 32):
         if w == 1:
             vals = [(b - 128) / 128 for b in data]
