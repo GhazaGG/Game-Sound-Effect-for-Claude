@@ -65,6 +65,12 @@ def expand(patterns):
     return out, missing
 
 
+def folder_hint(path):
+    """A folder passed where a file belongs (Windows says 'Permission denied' for it): say what to pass instead."""
+    if os.path.isdir(path):
+        return f"{path} is a folder, pass a glob like {path.rstrip('/' + os.sep)}/*.wav"
+
+
 def no_match(pat):
     return f"{pat}: no file matches" + ("\n  [ ] in a glob is a character set: write a literal [ as [[] (e.g. \"take[[]2]/*.wav\")"
                                        if "[" in pat else "")
@@ -849,6 +855,8 @@ def main():
             labels = {p: os.path.abspath(p).replace(":", "").lstrip("\\/") for p in files}
     for path in files:
         try:
+            if folder_hint(path):
+                raise AudioError(folder_hint(path))
             x, sr, ch = read_wav(path)
         except (OSError, AudioError) as ex:  # missing file, a folder, needs ffmpeg: say so and go on with the rest
             print(ex if isinstance(ex, AudioError) else f"{path}: {ex.strerror or ex}", file=sys.stderr)

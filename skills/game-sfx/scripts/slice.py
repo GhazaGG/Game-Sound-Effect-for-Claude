@@ -82,6 +82,9 @@ def main():
     if missing:
         sys.exit("\n".join(map(doctor.no_match, missing)))
     args.sources = sources
+    for p in sources:
+        if doctor.folder_hint(p):
+            sys.exit(doctor.folder_hint(p))
     try:
         audio = [sfx.load_audio(p) for p in args.sources]
     except doctor.AudioError as ex:

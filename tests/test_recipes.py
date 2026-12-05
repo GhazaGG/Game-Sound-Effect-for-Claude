@@ -1400,3 +1400,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(os.path.exists(os.path.join(tmp, "pv", s, "hit.png")) for s in "ab"), os.listdir(os.path.join(tmp, "pv"))
     assert os.path.join("a", "hit.wav") in r.stdout and os.path.join("b", "hit.wav") in r.stdout, r.stdout
 print("ok doctor png-dir with clashing names")
+
+# a folder where a file belongs: "is a folder, pass a glob", not "Permission denied"
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "adir"))
+    for script in ("doctor.py", "slice.py"):
+        r = _run(script, os.path.join(tmp, "adir"))
+        assert r.returncode == 1 and "is a folder, pass a glob like" in r.stderr + r.stdout and "/*.wav" in r.stderr, (script, r.stderr)
+        assert "Permission" not in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok folder argument message")
