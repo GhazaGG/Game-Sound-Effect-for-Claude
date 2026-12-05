@@ -869,6 +869,14 @@ def main():
             labels = {p: os.path.relpath(os.path.abspath(p), root) for p in files}
         except ValueError:  # different drives
             labels = {p: os.path.abspath(p).replace(":", "").lstrip("\\/") for p in files}
+    def png_path(p, keep_ext=False):
+        name = labels.get(p) or os.path.basename(p)  # folders mirrored when names clash
+        if args.png_dir:
+            return os.path.join(args.png_dir, (name if keep_ext else os.path.splitext(name)[0]) + ".png")
+        return (p if keep_ext else os.path.splitext(p)[0]) + ".png"
+
+    want = [os.path.normcase(os.path.abspath(png_path(p))) for p in files] if args.png or args.png_dir else []
+    pngs = {p: png_path(p, want.count(w) > 1) for p, w in zip(files, want)}  # hit.wav + hit.ogg: hit.wav.png, hit.ogg.png
     for path in files:
         try:
             if folder_hint(path):
@@ -882,9 +890,8 @@ def main():
         m, issues = analyze(x, sr, expect, loop)
         print(report(path, m, issues, labels.get(path)) + (f"\n  INFO {'stereo' if ch == 2 else f'{ch}-channel'} file analyzed as mono sum" if ch > 1 else ""))
         if (args.png or args.png_dir) and x:  # no samples, nothing to draw
-            png = os.path.splitext(path)[0] + ".png"
-            if args.png_dir:  # mirrors the folders when names clash, so no PNG overwrites another
-                png = os.path.join(args.png_dir, os.path.splitext(labels.get(path) or os.path.basename(path))[0] + ".png")
+            png = pngs[path]
+            if args.png_dir:
                 os.makedirs(os.path.dirname(png), exist_ok=True)
             write_png(x, sr, png, ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
         failed |= any(lv == "FAIL" for lv, _ in issues)

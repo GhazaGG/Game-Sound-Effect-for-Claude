@@ -1532,3 +1532,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 1 and "x.ogg" in r.stderr and "Traceback" not in r.stderr and len(r.stderr.strip().splitlines()) == 1, r.stderr
     assert not os.path.exists(os.path.join(tmp, "o.wav"))
 print("ok preview undecodable input")
+
+# hit.wav and hit.ogg in one folder: two PNGs that keep their extension, for --png and --png-dir
+with tempfile.TemporaryDirectory() as tmp:
+    d = os.path.join(tmp, "au")
+    os.makedirs(d)
+    _tone(os.path.join(d, "hit.wav"))
+    subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(d, "hit.wav"), os.path.join(d, "hit.ogg")], check=False)
+    if os.path.exists(os.path.join(d, "hit.ogg")):
+        r = _run("doctor.py", os.path.join(d, "hit.*"), "--png")
+        assert r.returncode == 0 and {"hit.wav.png", "hit.ogg.png"} <= set(os.listdir(d)) and "hit.png" not in os.listdir(d), (os.listdir(d), r.stderr)
+        r = _run("doctor.py", os.path.join(d, "hit.*"), "--png-dir", os.path.join(tmp, "pv"))
+        assert sorted(os.listdir(os.path.join(tmp, "pv"))) == ["hit.ogg.png", "hit.wav.png"], os.listdir(os.path.join(tmp, "pv"))
+    _tone(os.path.join(d, "solo.wav"))
+    _run("doctor.py", os.path.join(d, "solo.wav"), "--png")
+    assert "solo.png" in os.listdir(d)  # no clash: the usual name
+print("ok png names when stems clash")
