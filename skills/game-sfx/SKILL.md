@@ -254,6 +254,56 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `vary` | Variant spread: ±semitones for the whole sound, and up to -dB. Only used with `--variants`. |
 | `expect` | What the doctor enforces as FAIL. `pitch`: `rising`, `falling` or `steady` (the net move, ±1 semitone). Ranges `[lo, hi]` for any metric: `duration`, `centroid`, `lufs`, `mmax`, `true_peak_db`, `attack_ms`, `decay_ms`, `hits`, `lead_ms`, `tail_ms`. Always set `pitch` when the sound has a direction, so a wrong sweep can't pass; a chord or stacked notes reads `polyphonic` and isn't checked, so mark the melody `lead`. `allow`: WARNs that are the design, e.g. `["harsh"]` for a bright glint (ids below). |
 
+## Effects, pluck and mutate (v0.7)
+
+Cheap DSP blocks for lo-fi, robot, sci-fi and plucked-string sounds, and `--mutate` for packs of related sounds. All are per layer, all keys are validated like the rest (typos get "did you mean").
+
+**Order inside a layer:** oscillator (or sample, modes, pluck) -> `shape` -> `ring` -> `crush` -> `filters` -> `drive` -> envelope and `gain_db`. The effects come before the filters on purpose: a folder, ring modulator or crusher adds high harmonics and aliasing, and your `lowpass` is what tames them. On a `partials` layer each partial is processed on its own, the same as `drive` and `filters`.
+
+| Key | Meaning |
+|---|---|
+| `crush` | `{"bits": 1-16, "rate": Hz}`. Bitcrusher plus sample-rate reducer for retro and lo-fi. `bits` quantizes to 2^bits levels relative to the layer's own peak (4 = gritty, 8 = mild); `rate` (100 to 44100) holds each value for 44100 / rate samples (11025 = 4 samples, 8000 = very crunchy). **Aliasing is the point**: nothing band-limits the hold, so it folds back as inharmonic grit, and the doctor's `harsh` or `air` WARN will often fire; say so in `expect.allow` and the description, or lowpass the layer to soften it. Silence stays silent and the layer still ends at zero, so there are no clicks. |
+| `ring` | `{"freq": Hz, note or [[t, Hz], ...], "mix": 0-1}`. Ring modulation: a tone at f and a carrier at c become two sidebands at f - c and f + c, with nothing left at f (at `mix` 1). Inharmonic, so robot, sci-fi, metallic; a low carrier (50-150 Hz) buzzes, a high one (1-2 kHz) sounds like a bell. The carrier follows pitch variation like a cutoff does. `mix` 0.5-0.7 keeps part of the note, which also keeps the doctor's pitch tracker working (at `mix` 1 it reads the sidebands as a chord: put `lead` on an unmodulated layer). Default `mix` 1. |
+| `shape` | `{"type": "fold" or "hard" or "asym", "amount": 0+}`. Waveshaper, beyond the plain tanh of `drive`. The layer is scaled to +-(1 + amount) of its own peak and bent: `fold` = triangle wavefolder (the peak folds back instead of clipping: bright, metallic, FM-like, odd harmonics); `hard` = clip at +-1 (a corner, so harsher than `drive` at the same amount); `asym` = tanh on the positive half, half-height tanh on the negative (even harmonics: warm to fuzzy). The output is scaled back to the input's peak, so `gain_db` means what it did, and the mean is removed (asymmetric curves would otherwise leave DC). Default `amount` 1; 3+ is extreme. `drive` is still the right tool for warmth. |
+| `wave: "pluck"` | Karplus-Strong string (a plucked guitar, harp, kalimba-like tick). `freq` is one pitch (Hz or note name, 30 to 8000, no sweep). Settings in `pluck`: `decay` (seconds for the fundamental to fall 60 dB, default 0.6, 0.02-5), `brightness` (0-1, default 0.5: how much of the high end survives each trip round the string; 0 is the classic soft KS, 1 keeps the noise burst's brightness), `position` (0-0.5, default 0 = off: where the string is plucked, as a fraction of its length; 0.5 removes the even harmonics, hollow; small values sound thin and nasal). The default `env` only guards the ends (hold 70% of `decay`, fade the last 30%), the string decays by itself; an `env` key you set replaces just that key. The tuning uses a fractional delay, measured within 1 cent from C3 to C7, so notes stay in `key`. No `fm`, `vibrato`, `detune_cents`, `duty`. |
+
+```json
+{
+  "name": "pluck_demo",
+  "layers": [
+    {"wave": "pluck", "freq": "G4", "pluck": {"decay": 0.8, "brightness": 0.4, "position": 0.2}},
+    {"wave": "saw", "freq": "G4", "env": {"attack": 0.002, "release": 0.12},
+     "ring": {"freq": 90, "mix": 0.5}, "shape": {"type": "asym", "amount": 2},
+     "crush": {"bits": 5, "rate": 11025}, "filters": [{"type": "lowpass", "cutoff": 3000}], "gain_db": -12}
+  ],
+  "master": {"lufs": -20, "peak_db": -1}
+}
+```
+
+### Mutate: a family of related sounds from one patch
+
+`sfx.py patch.json --variants 8 --mutate 0.15` (or `"render": {"mutate": 0.15}` in the patch; the flag overrides it, `--mutate 0` switches it off). For each variant it nudges the patch's own numbers by up to +-15% before rendering, deterministically per seed (`--seed`), like ChipTone's Mutate. A footstep, hit or UI pack from one patch: eight sounds that are clearly cousins, none of them the same.
+
+| | `vary` | `jitter` | `mutate` |
+|---|---|---|---|
+| What moves | the finished sound: pitch (+-semitones) and level (-dB) | each hit of a layer: time, pitch, level | the patch's numbers: freqs and sweep targets, cutoffs, q, envelope times and curve, fm index, vibrato, drive, detune, duty, partial and mode gains, size, damping, strike, pluck, crush, ring, shape settings, layer gains, `at` times |
+| Timbre changes | no | no | yes (brighter, longer, a different sweep) |
+| Length changes | no | a little (hit times) | yes (envelope times) |
+| Needs | `--variants` | `at` list | `--mutate` |
+
+Use both: mutate for the character of each variant, `vary` for a last small pitch and level shift. Details that matter:
+
+- **Scale.** Frequencies, times, cutoffs, q, rates and sizes are multiplied by a factor from 1 / (1 + amount) to (1 + amount) (0.15 = -13% to +15%, never negative). Gains move by up to amount x 12 dB (0.15 = 1.8 dB). 0-1 values (duty, mix, hardness, position, brightness) move by up to amount x 0.5, clamped. Cutoffs stay between 20 Hz and 19.8 kHz, notes between 1 Hz and 19.8 kHz (pluck 30-8000). Envelopes still end at zero.
+- **Related, not random.** Times share one patch-wide factor (60%) plus a small per-value one, and a sweep's points share a factor (60%), so stacked layers and a layer's own glide keep their relationship. `at` times scale together for all layers (they stay in sync) and not at all in a loop (`duration`).
+- **Never changed:** `wave`, the layer count, partial and mode ratios, fm ratio, sample files, `master`, `vary`, `expect`, `key`, `jitter`. A layer that would turn invalid (every mode above Nyquist) keeps its original values.
+- **Pick the amount by ear and by doctor.** 0.05-0.1 = subtle (a pack that still sounds like one object), 0.15-0.25 = clearly different takes, 0.5+ = another sound. Your `expect` ranges and `key` still describe the original, so a large amount can fail them (a sweep that turns into a steady note, a note off the scale): in a keyed pack keep it near 0.03, and widen `expect` for the rest. Read the doctor lines of all variants.
+- **Keep a good one:** `--mutate-save` also writes each variant's patch as `<name>_01.json` beside `<name>_01.wav`. It is a normal one-shot patch (no `vary`, sample paths relative to the output folder), so you can edit it or add it to the project; its pitch and level can differ from the WAV by up to `vary.pitch` and `vary.gain_db`, since that random shift is not part of the patch.
+
+```bash
+# six cousins of the wood knock, with the patch of every one kept
+python <skill>/scripts/sfx.py skills/game-sfx/recipes/chest_knock_wood.json -o sfx/knock --variants 6 --mutate 0.12 --mutate-save
+```
+
 ## Rules that make SFX sound good
 
 - **Layer it.** One oscillator sounds like a test tone. Build **transient** (0-30 ms, noise or click, high-passed above 1-2 kHz) + **body** (30-200 ms, tonal, 100-1000 Hz) + **tail** (filtered noise or a decaying tone) + an optional **sweetener** (sparkle, debris). Give each layer its own frequency lane.
