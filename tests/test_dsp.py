@@ -42,7 +42,11 @@ def rejects(layer_spec, what):
 # crush: bits=4 leaves at most 16 distinct levels; bits=1 at most 2; a layer still ends at zero
 for bits in (1, 2, 4, 8):
     y = sfx.fx_crush(tone(440), {"bits": bits})
-    assert len(set(y)) <= 2 ** bits, (bits, len(set(y)))
+    assert len(set(y)) <= max(3, 2 ** bits - 1), (bits, len(set(y)))  # 2^bits - 1 levels (1 bit: -peak, 0, +peak)
+    assert abs(max(y) + min(y)) < 1e-12 and abs(max(y) - 0.9) < 1e-5, (bits, max(y), min(y))  # symmetric: top = -bottom = peak
+    assert abs(sum(y) / len(y)) < 1e-3, (bits, "DC")  # a sine stays free of DC at any bit depth
+assert set(map(abs, sfx.fx_crush(tone(440), {"bits": 1}))) <= {0.0, max(map(abs, tone(440)))}  # 1 bit = sign
+assert len(set(sfx.fx_crush(tone(440), {"bits": 2}))) == 3  # -peak, 0, +peak
 assert len(set(sfx.fx_crush(tone(440), {"bits": 4}))) >= 8  # and it really uses them
 r = sfx.render_layer(layer(crush={"bits": 3}), random.Random(0), 1.0, 0)
 assert abs(r[-1]) < 1e-3 and abs(r[0]) < 1e-3

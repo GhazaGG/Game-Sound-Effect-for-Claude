@@ -653,11 +653,12 @@ def fx_errors(layer, where):
 def fx_crush(x, spec):
     """Bitcrusher + sample-rate reducer. Aliasing is the point: nothing band-limits the hold, so it folds back as
     inharmonic grit (that is the lo-fi sound; the doctor's `harsh` WARN will often say so, allow it in expect).
-    bits: mid-tread quantizer relative to the layer's own peak, 2^bits levels (0 is a level, so silence stays silent
-    and the layer still ends at zero). rate: hold each value for SR / rate samples (fractional steps average out)."""
+    bits: symmetric mid-tread quantizer relative to the layer's own peak: 2^bits - 1 levels from -peak to +peak (0 is a
+    level, so silence stays silent and the layer still ends at zero; the top and bottom levels match, no DC is added).
+    1 bit is the sign: a square wave at the layer's peak (0 stays 0). rate: hold each value for SR / rate samples (fractional steps average out)."""
     bits, rate = int(spec.get("bits", 16)), spec.get("rate", SR)
     peak = max(map(abs, x), default=0) or 1.0
-    m = 2 ** (bits - 1)  # levels -m .. m-1, step peak / m
+    q = 2 ** (bits - 1) - 1  # levels -q .. q, step peak / q (bits 1: sign, below)
     if rate < SR:
         step, nxt, held, out = SR / rate, 0.0, 0.0, []
         for i, v in enumerate(x):
@@ -665,7 +666,9 @@ def fx_crush(x, spec):
                 held, nxt = v, nxt + step
             out.append(held)
         x = out
-    return [max(-m, min(m - 1, round(v / peak * m))) * peak / m for v in x]
+    if q == 0:
+        return [math.copysign(peak, v) if v else 0.0 for v in x]
+    return [round(v / peak * q) * peak / q for v in x]
 
 
 PLUCK_HZ = (30, 8000)  # below 30 Hz the delay line is 1500+ samples of rumble; above 8 kHz it is under 6 samples long
