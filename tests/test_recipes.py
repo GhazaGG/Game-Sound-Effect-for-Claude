@@ -1684,3 +1684,83 @@ with tempfile.TemporaryDirectory() as tmp:
     _run("doctor.py", os.path.join(d, "solo.wav"), "--png")
     assert "solo.png" in os.listdir(d)  # no clash: the usual name
 print("ok png names when stems clash")
+
+# v0.7 textures: grains (Poisson micro-events), gust, render.loop crossfade
+import time  # noqa: E402
+
+
+def _db_rms(v):
+    return 10 * math.log10(sum(s * s for s in v) / len(v) + 1e-20)
+
+
+_g = {"rate": 100, "shape": "click", "gain_db": 0}
+_a = sfx.grains(_g, 10 * SR, 1.0, random.Random(1))
+assert _a == sfx.grains(_g, 10 * SR, 1.0, random.Random(1)), "grains not deterministic per seed"
+assert _a != sfx.grains(_g, 10 * SR, 1.0, random.Random(2)), "grains ignore the seed"
+_hits = sum(1 for v in _a if v)
+assert 1000 - 100 < _hits < 1000 + 100, _hits  # Poisson: 1000 expected, sd ~32
+_c = sfx.grains({**_g, "rate": [[0, 0], [5, 0], [5, 200], [10, 200]]}, 10 * SR, 1.0, random.Random(3))
+assert not any(_c[: 5 * SR]) and 1000 - 100 < sum(1 for v in _c[5 * SR:] if v) < 1000 + 100, "rate curve not followed"
+for _shape in ("noise", "ping", "chirp"):  # every shape sounds, starts quiet enough not to click, stays finite
+    _x = sfx.grains({"rate": 20, "shape": _shape, "length": 0.02}, SR, 1.0, random.Random(4))
+    assert any(_x) and all(abs(v) < 20 for v in _x), _shape
+# a chirp rises: the zero crossings of one bubble get closer together (van den Doel: f0 (1 + 0.1 beta t))
+_b = sfx.grains({"rate": 0.5, "shape": "chirp", "freq": 1000, "gain_db": 0}, 4 * SR, 1.0, random.Random(5))
+_s = next(i for i, v in enumerate(_b) if v)
+_z = [i for i in range(_s + 1, _s + int(0.15 * SR)) if (_b[i - 1] < 0) != (_b[i] < 0)]
+_early, _late = (_z[10] - _z[0]) / 10, (_z[-1] - _z[-11]) / 10
+assert _late < _early * 0.92, (_early, _late)
+print("ok grains: deterministic, rate and rate curve, shapes, rising chirp")
+
+# gust: layers with the same rate share one gust (one wind speed), the level really moves, cutoff validated
+_w = {"duration": 4, "layers": [{"wave": "noise", "env": {"hold": 4}, "gust": {"rate": 1, "gain_db": 20}}]}
+_x = sfx.render(_w)
+_win = [_db_rms(_x[i:i + SR // 4]) for i in range(0, 4 * SR - SR // 4, SR // 4)]
+assert max(_win) - min(_win) > 6, _win
+_flat = sfx.render({**_w, "layers": [{"wave": "noise", "env": {"hold": 4}}]})
+_win = [_db_rms(_flat[i:i + SR // 4]) for i in range(0, 4 * SR - SR // 4, SR // 4)]
+assert max(_win) - min(_win) < 1.5, _win
+_two = {"duration": 2, "layers": [{"wave": "noise", "env": {"hold": 2}, "gust": {"rate": 2, "gain_db": 20}}] * 2}
+_l1 = sfx.render_layer({**_two["layers"][0], "gust": {"rate": 2, "gain_db": 20, "seed": "0/gust/2"}}, random.Random(1), 1, 0)
+_l2 = sfx.render_layer({**_two["layers"][0], "gust": {"rate": 2, "gain_db": 20, "seed": "0/gust/2"}}, random.Random(2), 1, 0)
+_e1 = [_db_rms(_l1[i:i + SR // 10]) for i in range(0, 2 * SR - SR // 10, SR // 10)]
+_e2 = [_db_rms(_l2[i:i + SR // 10]) for i in range(0, 2 * SR - SR // 10, SR // 10)]
+assert max(abs(a - b) for a, b in zip(_e1, _e2)) < 2.5, "same gust rate, different gusts"
+print("ok gust: level moves, shared per rate")
+
+for _bad, _want in (({"layers": [{"grains": {"rate": 5, "shap": "click"}}]}, "did you mean 'shape'"),
+                    ({"layers": [{"grains": {"rate": 5, "shape": "pong"}}]}, "did you mean 'ping'"),
+                    ({"layers": [{"grains": {"shape": "click"}}]}, 'needs "rate"'),
+                    ({"layers": [{"grains": {"rate": [[0, 5], [1, -1]]}}]}, "must be >= 0"),
+                    ({"layers": [{"grains": {"rate": 5, "length": [0.2, 0.1]}}]}, "grains.length"),
+                    ({"layers": [{"grains": {"rate": 5}, "wave": "noise"}]}, "remove 'wave'"),
+                    ({"layers": [{"wave": "noise", "gust": {"rate": 1, "gain": 3}}]}, "did you mean 'gain_db'"),
+                    ({"layers": [{"wave": "noise", "gust": {"rate": 0}}]}, "gust.rate: must be a number > 0"),
+                    ({"render": {"loop": True}, "layers": [{"wave": "noise"}]}, 'needs a fixed patch "duration"'),
+                    ({"duration": 2, "render": {"loop": 1.5}, "layers": [{"wave": "noise"}]}, "at most half"),
+                    ({"duration": 2, "render": {"loop": "yes"}, "layers": [{"wave": "noise"}]}, "render.loop must be")):
+    try:
+        sfx.validate(_bad)
+        raise AssertionError(f"accepted {_bad}")
+    except ValueError as e:
+        assert _want in str(e), (_want, str(e))
+print("ok texture validation")
+
+# render.loop: no click at the wrap (the steps across it look like the steps inside), no level bump or dip in the
+# crossfade, and a noise bed that the plain wrap doubles up stays even
+_rain = sfx.load_patch(os.path.join(RDIR, "rain_loop.json"))
+_t = time.time()
+_x = sfx.render(_rain)
+_secs = time.time() - _t
+_steps = [abs(_x[i + 1] - _x[i]) for i in range(len(_x) - 1)]
+_typ = sorted(_steps)[int(0.99 * len(_steps))]
+assert all(abs(b - a) <= _typ for a, b in zip((_x[-3:] + _x[:3])[:-1], (_x[-3:] + _x[:3])[1:])), "step at the loop seam"
+assert doctor.loop_seam(_x) < 1, doctor.loop_seam(_x)
+_bed = {"duration": 2, "render": {"loop": 0.4}, "layers": [{"wave": "noise", "env": {"hold": 2.5}}]}
+for _loop, _ok in ((0.4, True), (False, False)):
+    _y = sfx.render({**_bed, "render": {"loop": _loop}})
+    _bump = _db_rms(_y[: int(0.4 * SR)]) - _db_rms(_y[int(0.6 * SR):])
+    assert (abs(_bump) < 1) == _ok, (_loop, _bump)  # the plain wrap sums 0.5 s of tail over the head: +3 dB
+assert sfx.render({**_bed, "render": {}}) == sfx.render({**_bed, "render": {"loop": False}})  # opt-in only
+print(f"ok render.loop seam and level (rain_loop 4 s rendered in {_secs:.1f} s)")
+assert _secs < 30, f"rain_loop took {_secs:.1f} s to render"
