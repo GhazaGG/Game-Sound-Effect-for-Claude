@@ -42,6 +42,7 @@ Same request, "a coin pickup sound". The doctor report and spectrogram are what 
 - **Review page.** `review.py` writes one self-contained HTML page with every sound: Keep/Redo, a 1-10 score, ★ Best, notes, and **Copy results** to paste back to Claude. `--snapshot` keeps each round, so the next page shows old versions next to your own earlier comments.
 - **Typo-proof patches.** An unknown key fails with "did you mean 'filters'?" instead of silently producing a wrong sound.
 - **Whole packs in one command.** `sfx.py "sfx/patches/**/*.json" -o assets/sfx --mirror-dirs` renders every sound with its own variant count and prints one summary line per sound. Notes can be written as `"C6"`, and a patch `"key"` warns about notes outside the scale, so a pack stays in one key.
+- **Cheap DSP + Mutate (v0.7).** Per-layer `crush` (bitcrush and sample-rate reduction), `ring` (ring modulation), `shape` (fold, hard, asym waveshapers) and a tuned Karplus-Strong `pluck` string. `--mutate 0.15` nudges a patch's numbers per variant, so one patch gives a pack of related sounds (`--mutate-save` keeps each as its own patch). See [SKILL.md](skills/game-sfx/SKILL.md#effects-pluck-and-mutate-v07).
 
 The synth is **pure Python stdlib**: no pip install, no API key, works offline. For realistic foley (hooves, footsteps, water) the **sample pipeline** finds CC0 recordings on Freesound, cuts out the cleanest hits and makes them game-ready (needs a free Freesound key + ffmpeg). Output is game-ready WAV for Godot, Unity, Unreal, Phaser and anything else.
 
@@ -116,6 +117,10 @@ Listen to them in [`examples/`](examples/).
 | `laser_retro` | retro | Square zap diving 1500 → 300 Hz with a tick |
 | `powerup_retro` | retro | Fast rising square arpeggio, two octaves up |
 | `explosion_retro` | retro | Noise crack, closing rumble, driven sub drop |
+| `coin_8bit` | retro | Two-note pickup through a **bitcrusher** (5 bits, 12 kHz); the grit is aliasing, on purpose (awaiting ear check) |
+| `robot_blip` | sci-fi | Saw beep pair with **ring modulation**, a metallic robot "ack" (awaiting ear check) |
+| `pluck_harp` | any | **Karplus-Strong** strings, a C-E-G-C harp run in a small room (awaiting ear check) |
+| `zap_fold` | sci-fi | Sine dive through a **wavefolder**: metallic harmonics that sweep with it (awaiting ear check) |
 | `ui_error` | retro | Two muted squares falling, a gentle "no" |
 | `ui_click` | any | Tiny tick + blip |
 | `ui_confirm` | any | Two soft triangle notes rising a 5th |
