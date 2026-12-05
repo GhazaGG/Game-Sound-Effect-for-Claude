@@ -3,10 +3,12 @@
 
   python sfx.py patch.json|"dir/**/*.json" ... [-o OUT_DIR] [--variants N] [--seed S] [--png]
                            [--target mobile|console] [--ogg] [--godot] [--mirror-dirs] [--only a,b]
+                           [--mutate AMOUNT [--mutate-save]]   (variants only: nudge the patch's numbers per variant)
 
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
 import argparse
+import cmath
 import glob
 import json
 import math
@@ -50,6 +52,23 @@ NUMBERS = {"patch": {"duration"}, "layer": {"duty", "detune_cents", "drive", "ga
            "vibrato": {"rate"}}
 POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb": {"decay"}}
 MIN_ZERO = {"layer": {"start"}}
+# v0.7 textures (code in the Textures section): render.loop = crossfade seamless loop
+SCHEMA["render"] |= {"loop"}
+SCHEMA["layer"] |= {"grains"}
+SCHEMA["grains"] = {"rate", "shape", "freq", "length", "gain_db", "rise"}
+SCHEMA["layer"] |= {"gust"}
+SCHEMA["gust"] = {"rate", "cutoff", "gain_db"}
+
+# --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
+WAVES = WAVES + ("pluck",)  # Karplus-Strong string; its own keys are in `pluck`
+SCHEMA["render"].add("mutate")
+SCHEMA["layer"].update({"pluck"})
+SCHEMA["pluck"] = {"decay", "brightness", "position"}
+SCHEMA["layer"].update({"crush", "ring", "shape"})
+SCHEMA["crush"] = {"bits", "rate"}
+SCHEMA["ring"] = {"freq", "mix"}
+SCHEMA["shape"] = {"type", "amount"}
+SHAPES = ("fold", "hard", "asym")
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -256,7 +275,7 @@ def key_warnings(patch):
         out.append(f"{patch.get('name', '?')}: vary.pitch {vp:g} st moves variants up to {vp * 100:.0f}c off the scale "
                    "(keep it at 0.3 or less in a keyed pack)")
     for i, layer in enumerate(patch["layers"]):
-        if layer.get("wave") in ("sample", "noise"):
+        if layer.get("wave") in ("sample", "noise") or "grains" in layer:
             continue
         for hz, secs in sorted(held_notes(layer).items()):
             if not isinstance(hz, (int, float)) or hz <= 0 or secs < 0.02:  # shorter than 20 ms is a glide, not a note
@@ -338,6 +357,9 @@ def validate(patch):
     n = (patch.get("render") or {}).get("variants", 0) if isinstance(patch.get("render"), dict) else 0
     if isinstance(n, bool) or not isinstance(n, int) or n < 0:
         errors.append(f"render.variants must be an integer >= 0, got {n!r}")
+    mu = patch["render"].get("mutate", 0) if isinstance(patch.get("render"), dict) else 0
+    if not (is_num(mu) and 0 <= mu <= 1):
+        errors.append(f"render.mutate must be a number from 0 to 1 (0.1-0.2 is a family, 0.5+ is a different sound), got {mu!r}")
     if "key" in patch:
         try:
             parse_key(patch["key"])
@@ -372,7 +394,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato", "strike"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush", "ring", "shape", "pluck"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         at = layer.get("at", [0])
@@ -410,6 +432,8 @@ def validate(patch):
             errors.append(f"{where}: {', '.join(map(repr, crop))} only work{'s' * (len(crop) == 1)} on a sample layer, "
                           'did you mean to add "wave": "sample"?')
         errors += modes_errors(layer, where)
+        errors += fx_errors(layer, where)
+    errors += texture_errors(patch)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
 
@@ -576,6 +600,202 @@ def load_audio(path):
     return _audio[path]
 
 
+# --- v0.7 Package Y: per-layer effects (run right after the oscillator: shape, ring, crush, then filters, drive, envelope) ---
+
+def fx_errors(layer, where):
+    """Problems with a layer's effect keys (crush, ring, shape), as messages."""
+    import difflib
+    out = []
+    pl = layer.get("pluck")
+    if pl is not None and layer.get("wave") != "pluck":
+        out.append(f'{where}: "pluck" settings only work on a pluck layer, add "wave": "pluck"')
+    if layer.get("wave") == "pluck":
+        clash = [k for k in ("fm", "vibrato", "detune_cents", "duty", "modes", "file") if k in layer]
+        if clash:
+            out.append(f"{where}: a pluck layer makes its own sound, remove {', '.join(map(repr, clash))}")
+        try:
+            f = freq_hz(layer.get("freq", 440))
+        except ValueError:
+            f = None  # already reported by the freq check
+        if f is not None and not (is_num(f) and PLUCK_HZ[0] <= f <= PLUCK_HZ[1]):
+            out.append(f"{where}.freq: a pluck layer needs one pitch from {PLUCK_HZ[0]} to {PLUCK_HZ[1]} Hz (a number or a note "
+                       f"name, no sweep), got {f!r}")
+    if isinstance(pl, dict):
+        for k, lo, hi in (("decay", 0.02, 5.0), ("brightness", 0.0, 1.0), ("position", 0.0, 0.5)):
+            v = pl.get(k, lo if k == "position" else 0.5)
+            if not (is_num(v) and lo <= v <= hi):
+                out.append(f"{where}.pluck.{k}: must be a number from {lo:g} to {hi:g}, got {v!r}")
+    sh = layer.get("shape")
+    if isinstance(sh, dict):
+        if sh.get("type") not in SHAPES:
+            hint = next(iter(difflib.get_close_matches(str(sh.get("type")), SHAPES, 1)), None)
+            out.append(f"{where}.shape.type: must be one of {SHAPES}, got {sh.get('type')!r}" + (f", did you mean {hint!r}?" if hint else ""))
+        a = sh.get("amount", 1)
+        if not (is_num(a) and a >= 0):
+            out.append(f"{where}.shape.amount: must be a number >= 0 (0 = no change, 1 = default, 5+ = extreme), got {a!r}")
+    r = layer.get("ring")
+    if isinstance(r, dict):
+        try:
+            fh = freq_hz(r["freq"]) if "freq" in r else None
+            msg = curve_error(fh, "freq") if "freq" in r else "freq is required (the carrier, Hz or [[t, Hz], ...])"
+        except ValueError as e:
+            msg = str(e)
+        if msg:
+            out.append(f"{where}.ring: {msg}")
+        elif not all(v > 0 for v in ([fh] if is_num(fh) else [p[1] for p in fh])):
+            out.append(f"{where}.ring.freq: carrier frequencies must be > 0, got {r['freq']!r}")
+        m = r.get("mix", 1)
+        if not (is_num(m) and 0 <= m <= 1):
+            out.append(f"{where}.ring.mix: must be a number from 0 (dry) to 1 (only the sidebands), got {m!r}")
+    c = layer.get("crush")
+    if isinstance(c, dict):
+        b = c.get("bits", 16)
+        if not (is_num(b) and 1 <= b <= 16 and b == int(b)):
+            out.append(f"{where}.crush.bits: must be a whole number from 1 to 16, got {b!r}")
+        r = c.get("rate", SR)
+        if not (is_num(r) and 100 <= r <= SR):
+            out.append(f"{where}.crush.rate: must be a number from 100 to {SR} Hz (the sample rate it holds each value at), got {r!r}")
+    return out
+
+
+def fx_crush(x, spec):
+    """Bitcrusher + sample-rate reducer. Aliasing is the point: nothing band-limits the hold, so it folds back as
+    inharmonic grit (that is the lo-fi sound; the doctor's `harsh` WARN will often say so, allow it in expect).
+    bits: symmetric mid-tread quantizer relative to the layer's own peak: 2^bits - 1 levels from -peak to +peak (0 is a
+    level, so silence stays silent and the layer still ends at zero; the top and bottom levels match, no DC is added).
+    1 bit is the sign: a square wave at the layer's peak (0 stays 0). rate: hold each value for SR / rate samples (fractional steps average out)."""
+    bits, rate = int(spec.get("bits", 16)), spec.get("rate", SR)
+    peak = max(map(abs, x), default=0) or 1.0
+    q = 2 ** (bits - 1) - 1  # levels -q .. q, step peak / q (bits 1: sign, below)
+    if rate < SR:
+        step, nxt, held, out = SR / rate, 0.0, 0.0, []
+        for i, v in enumerate(x):
+            if i >= nxt:
+                held, nxt = v, nxt + step
+            out.append(held)
+        x = out
+    if q == 0:
+        return [math.copysign(peak, v) if v else 0.0 for v in x]
+    return [round(v / peak * q) * peak / q for v in x]
+
+
+PLUCK_HZ = (30, 8000)  # below 30 Hz the delay line is 1500+ samples of rumble; above 8 kHz it is under 6 samples long
+
+
+def _ap_delay(w, eta):
+    """Phase delay in samples at w rad/sample of the first-order allpass (eta + z^-1) / (1 + eta z^-1)."""
+    z = cmath.exp(-1j * w)
+    return -cmath.phase((eta + z) / (1 + eta * z)) / w
+
+
+def pluck(layer, n, pitch, rng):
+    """Karplus-Strong string, tuned: a delay line of N samples recirculating through a damping filter and a first-order
+    allpass. The loop must last SR / f samples exactly; a plain integer delay is off by up to half a sample, which at
+    C7 (21 samples) is +-24 cents. So N = whole samples, the damping filter's own delay is computed at f, and the allpass
+    coefficient is bisected until the allpass phase delay at f makes up the remaining 0.5-1.5 samples, which gets the
+    fundamental on pitch to a fraction of a cent.
+    decay: seconds for the fundamental to fall 60 dB (the loop gain makes up what the damping filter takes from the
+    fundamental, capped at 0.9999 so the loop stays below 1; when the filter alone would cost more than `decay` allows,
+    which happens for dark high notes, the damping is eased just enough, so brightness is a minimum and a high note
+    rings as long as asked, only brighter). brightness 0-1: the damping filter y = a x[n] + (1 - a) x[n-1], a = 0.5 + 0.5 b;
+    0 is the classic KS two-point average (soft, high harmonics die first), 1 is no filter (the noise burst rings as is).
+    position 0-0.5: where the string is plucked, as a fraction of its length; the excitation is combed so harmonics at
+    multiples of 1/position vanish (0.5 = no even harmonics, hollow; small = thin, nasal). 0 = no comb.
+    Excitation: white noise from `rng` (so it is deterministic per seed), mean removed. Output peak is 1."""
+    spec = layer.get("pluck", {})
+    f = min(max(freq_hz(layer.get("freq", 440)) * pitch, PLUCK_HZ[0]), PLUCK_HZ[1])
+    decay, bright, pos = spec.get("decay", 0.6), spec.get("brightness", 0.5), spec.get("position", 0.0)
+    a = 0.5 + 0.5 * bright
+    w = 2 * math.pi * f / SR
+    # The loop gain g stays under 1 (0.9999), so the damping filter alone must not cost the fundamental more than the
+    # whole round-trip loss that `decay` asks for (10^(-3 / (f decay))): at 4 kHz a soft filter loses ~5% a trip and the
+    # note died in 50 ms whatever `decay` said. Raise `a` (less damping) just far enough: brightness is a minimum.
+    need = 10 ** (-3 / (f * decay)) / 0.9999
+    mag = lambda a_: math.sqrt(a_ * a_ + (1 - a_) ** 2 + 2 * a_ * (1 - a_) * math.cos(w))  # noqa: E731
+    if mag(a) < need:
+        lo_a, hi_a = a, 1.0
+        for _ in range(50):
+            mid_a = (lo_a + hi_a) / 2
+            lo_a, hi_a = (mid_a, hi_a) if mag(mid_a) < need else (lo_a, mid_a)
+        a = hi_a
+    z = a + (1 - a) * cmath.exp(-1j * w)
+    tau_fir = -cmath.phase(z) / w
+    want = SR / f - tau_fir  # samples the delay line + allpass must supply
+    size = int(want - 0.5)
+    lo, hi = -0.9, 0.9  # allpass delay falls as eta rises
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _ap_delay(w, mid) > want - size else (lo, mid)
+    eta = (lo + hi) / 2
+    g = min(0.9999, 10 ** (-3 / (f * decay)) / abs(z))
+    line = [rng.uniform(-1, 1) for _ in range(size)]
+    mean = sum(line) / size
+    line = [v - mean for v in line]
+    # A one-period noise burst has a random fundamental (about 23 dB between seeds), so some takes were loud and bright
+    # and others quiet and thin. Replace the burst's fundamental by one of fixed size (the burst's rms) and random phase.
+    re_ = sum(v * math.cos(2 * math.pi * i / size) for i, v in enumerate(line)) * 2 / size
+    im_ = sum(v * math.sin(2 * math.pi * i / size) for i, v in enumerate(line)) * 2 / size
+    rms = math.sqrt(sum(v * v for v in line) / size)
+    ph = rng.uniform(0, 2 * math.pi)
+    line = [v - re_ * math.cos(2 * math.pi * i / size) - im_ * math.sin(2 * math.pi * i / size)
+            + rms * math.cos(2 * math.pi * i / size + ph) for i, v in enumerate(line)]
+    k = round(pos * size)
+    if k:
+        line = [line[i] - line[i - k] for i in range(size)]
+    out, i, fir_prev, ap_in, ap_out = [], 0, 0.0, 0.0, 0.0
+    for _ in range(n):
+        y = line[i]
+        out.append(y)
+        fir = a * y + (1 - a) * fir_prev
+        fir_prev = y
+        ap_out = eta * fir + ap_in - eta * ap_out
+        ap_in = fir
+        line[i] = g * ap_out
+        i = i + 1 if i + 1 < size else 0
+    peak = max(map(abs, out), default=0) or 1.0
+    return [v / peak for v in out]
+
+
+def fx_shape(x, spec):
+    """Waveshaper, relative to the layer's own peak: the signal is scaled to +-(1 + amount) and run through a curve that
+    stays inside +-1. fold: triangle wavefolder, the peak folds back instead of clipping (bright, metallic, FM-like; odd
+    harmonics only); hard: clip at +-1 (like `drive` but a corner, not a tanh: harsher, more harmonics at the same
+    amount); asym: tanh on the positive half, a half-height tanh on the negative one (even harmonics, warm to fuzzy).
+    DC (asym, and fold of an off-centre wave, make it) is removed by a one-pole blocker, about 7 Hz, not by subtracting the
+    mean: a mean taken over a decaying source leaves an offset over the tail and a step at the start. The blocker is not
+    free of that either: a decaying source with asym 3 carries a smooth DC bump for about 23 ms. The result is scaled
+    back to the input's peak, so `gain_db` means what it does on an unshaped layer. For a source without DC and above
+    ~100 Hz, amount 0 leaves fold and hard unchanged to within a few percent (a DC input is blocked, like any DC); asym still rounds the peaks
+    (tanh at +-1 is 0.76). `drive` stays the plain tanh."""
+    kind, k = spec["type"], 1 + spec.get("amount", 1)
+    peak = max(map(abs, x), default=0) or 1.0
+    if kind == "fold":
+        y = [2 / math.pi * math.asin(math.sin(math.pi / 2 * v / peak * k)) for v in x]
+    elif kind == "hard":
+        y = [max(-1.0, min(1.0, v / peak * k)) for v in x]
+    else:
+        y = [math.tanh(v / peak * k) if v >= 0 else 0.5 * math.tanh(2 * v / peak * k) for v in x]
+    prev_in = prev_out = 0.0
+    for i, v in enumerate(y):  # y[n] = x[n] - x[n-1] + R y[n-1]
+        prev_out = v - prev_in + 0.999 * prev_out
+        prev_in, y[i] = v, prev_out
+    top = max(map(abs, y), default=0) or 1.0
+    return [v * peak / top for v in y]
+
+
+def fx_ring(x, spec, pitch):
+    """Ring modulation: x * sin(carrier), mixed with the dry signal. A tone at f and a carrier at c leave f - c and f + c
+    and nothing at f (mix 1): inharmonic, so robot, sci-fi, metallic. The carrier follows `pitch` like filter cutoffs do,
+    so vary/jitter keep the relationship. Carriers above 0.45 * SR fold back (aliasing, as with any ring modulator here)."""
+    mix = spec.get("mix", 1)
+    car = sample_curve(freq_hz(spec["freq"]), len(x), pitch)
+    ph, out = 0.0, []
+    for v, f in zip(x, car):
+        out.append((1 - mix) * v + mix * v * math.sin(2 * math.pi * ph))
+        ph = (ph + f / SR) % 1.0
+    return out
+
+
 def render_layer(layer, rng, pitch, gain_db):
     partials = layer.get("partials")
     if partials:  # [[ratio, gain_db, release_scale?], ...]: additive/modal timbres (wood, bell, metal)
@@ -616,6 +836,9 @@ def render_layer(layer, rng, pitch, gain_db):
                   f"{0.45 * SR:.0f} Hz, the layer is silent", file=sys.stderr)
         ring = max((t for _, _, t in bank), default=0.05)
         env = {"attack": 0.0005, "hold": 0.75 * ring, "release": 0.25 * ring, "curve": 1, **layer.get("env", {})}
+    elif kind == "pluck":  # the loop decays by itself; the env only guards the ends: hold 70% of `decay`, fade the last 30%
+        t60 = layer.get("pluck", {}).get("decay", 0.6)
+        env = {"attack": 0.0005, "hold": 0.7 * t60, "release": 0.3 * t60, "curve": 1, **layer.get("env", {})}
     else:
         env = layer.get("env", {})
     a = max(env.get("attack", 0.002), 0.0005)  # floor = no start click
@@ -629,18 +852,34 @@ def render_layer(layer, rng, pitch, gain_db):
         r = max(0.005, n / SR - a - h)
     elif "modes" in layer:
         x = modal(bank, n, layer.get("strike", {}), rng)
+    elif "grains" in layer:
+        x = grains(layer["grains"], n, pitch, rng)
     else:
         x = synth(layer, kind, n, pitch, rng)
 
+    # Package Y effects: right after the oscillator, so `filters` (and drive) tame what they add
+    if "shape" in layer:
+        x = fx_shape(x, layer["shape"])
+    if "ring" in layer:
+        x = fx_ring(x, layer["ring"], pitch)
+    if "crush" in layer:
+        x = fx_crush(x, layer["crush"])
+
+    gust = gust_signal(layer["gust"], n, rng) if "gust" in layer else None
     for flt in layer.get("filters", []):
         if flt.get("type") not in FILTERS:
             raise ValueError(f"unknown filter {flt.get('type')!r}, use one of {FILTERS}")
-        x = svf(x, flt["type"], sample_curve(flt["cutoff"], n, pitch), flt.get("q", 0.707))
+        cut = sample_curve(flt["cutoff"], n, pitch)
+        if gust and layer["gust"].get("cutoff"):
+            cut = [c * 2 ** (0.5 * layer["gust"]["cutoff"] * v) for c, v in zip(cut, gust)]
+        x = svf(x, flt["type"], cut, flt.get("q", 0.707))
 
     drive = layer.get("drive", 0)
     if drive:
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
+    if gust and layer["gust"].get("gain_db"):
+        x = [s * 10 ** (layer["gust"]["gain_db"] * (v - 1) / 40) for s, v in zip(x, gust)]
 
     g = 10 ** ((layer.get("gain_db", 0) + gain_db) / 20)
     ai, hi = a * SR, (a + h) * SR
@@ -657,6 +896,8 @@ def render_layer(layer, rng, pitch, gain_db):
 
 
 def synth(layer, kind, n, pitch, rng):
+    if kind == "pluck":
+        return pluck(layer, n, pitch, rng)
     freqs = sample_curve(layer.get("freq", 440), n, pitch)
     vib = layer.get("vibrato")
     if vib:
@@ -676,6 +917,393 @@ def synth(layer, kind, n, pitch, rng):
     return x
 
 
+# --- Textures (v0.7): "grains" layers, "gust" modulation, render.loop crossfade -------------------------------------
+# Rain, wind, fire and water are not one sound but thousands of tiny ones over a noise floor that drifts. Sources:
+# - Rain. Audiokinetic, "Generating Rain With Pure Synthesis" (https://www.audiokinetic.com/en/generating-rain-with-pure-synthesis/):
+#   rain is millions of merging bubbles, so its spectrum is noise-like; a white-noise layer under a random-LFO EQ, plus
+#   single drops from a sine with a pitch envelope. Farnell, Designing Sound, Practical 15 "Rain" (MIT Press code,
+#   https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical15.html):
+#   dense impulse "spike rain" high-passed at 2 kHz, drops on water as entrained bubbles. A single drop lasts about
+#   10-20 ms (https://github.com/747745124/Raindrop-Generator, after the DAFx paper "Computational Real-time Sound
+#   Synthesis of Rain").
+# - Bubbles (water, rain on water). Moss et al., "Sounding Liquids" (UNC TR09-012, https://techreports.cs.unc.edu/papers/09-012.pdf),
+#   restating van den Doel 2005 (ACM TAP 2(4)): a bubble is a damped sine, A0 sin(2 pi f(t) t) e^(-beta0 t), Minnaert
+#   f0 * r0 ~ 3 m/s, beta0 = pi f0 delta_tot, and the pitch rises as it nears the surface: f(t) = f0 (1 + xi beta0 t),
+#   xi ~ 0.1 from van den Doel's listening test. delta_rad = sqrt(3 gamma p0 / (rho c^2)) = 0.0138 for air in water
+#   (gamma 1.4, p0 101325 Pa, rho 998 kg/m3, c 1497 m/s: my arithmetic). Thermal damping needs a constant the paper
+#   does not give in numbers, so it is left out: bubbles ring a little long (my simplification). At 2 kHz that gives
+#   T60 = 6.91 / beta0 = 80 ms, close to the 0.08 s decay of Farnell's bubble (Designing Sound in SuperCollider, fig 35.8,
+#   https://en.wikibooks.org/wiki/Designing_Sound_in_SuperCollider/Print_version).
+# - Running water. Same SuperCollider book, fig 36.4: random sine blips at 170 per second (Dust.kr(170)), pitches
+#   exponentially random in 800-2000 Hz, each rising.
+# - Fire. Same book, figs 34.3-34.12 (after Farnell, Practical 11 "Fire"): crackles = white-noise bursts 20-30 ms long
+#   with a linear decay, at random times; hiss = white noise high-passed at 1 kHz, its level wandering at about 1 Hz
+#   (LFNoise2.kr(1), raised to the 4th power); lapping/roar = noise band-passed at 30 Hz, driven into clipping.
+#   Mix: crackles 0.1, hiss 0.3, lapping 0.6.
+# - Wind. Farnell, Practical 18 "Wind" (https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical18.html):
+#   one wind-speed signal drives everything: a 0.1 Hz oscillator plus gusts (noise low-passed at 0.5 Hz) and squalls
+#   (noise low-passed at 3 Hz). Body: noise band-passed at 800 Hz, q 1. Doorway whistles: band-pass at 400 and 200 Hz,
+#   q 40. Wires: band-pass q 60, centre swept 600-1000 Hz by the wind speed.
+# Choices of mine (not from the sources): the event shapes below are the generic set those designs share, rates and
+# ranges in the recipes are tuned by measurement only (awaiting an ear check), the gust signal is smoothed value noise.
+
+
+def loop_crossfade(patch):
+    """render.loop in samples: true = min(0.5 s, duration / 4) (my choice), a number = that many seconds, else 0."""
+    v = (patch.get("render") or {}).get("loop", False)
+    if v is False or not patch.get("duration"):
+        return 0
+    return int((min(0.5, patch["duration"] / 4) if v is True else v) * SR)
+
+
+def crossfade_loop(events, n, xf):
+    """Mix events into n + xf samples (anything later is cut), then fold the last xf samples over the first with an
+    equal-power crossfade (sin/cos: constant power for uncorrelated noise). The wrap reads sample n - 1 then what was
+    sample n, so the seam is as continuous as the texture itself; non-periodic textures loop without a click or a dip."""
+    total = n + xf
+    buf = [0.0] * total
+    for s, x in events:
+        # A long layer is a bed: it must cover 0 to duration + crossfade, or the seam dips, gaps or cuts it. One that
+        # sits wholly between the crossfade and the end never touches the seam (a one-shot swell): fine.
+        end = s + len(x)
+        if len(x) > n // 2 and not (s == 0 and end >= total) and not (s >= xf and end <= n):
+            print(f"WARN render.loop: a layer from {s / SR:.2f} s to {end / SR:.2f} s does not cover 0 to duration + "
+                  f"crossfade ({total / SR:.2f} s): the loop dips, gaps or cuts it at the seam. For a bed, start it at 0 "
+                  "and lengthen its env hold; keep a one-shot swell between the crossfade and the end", file=sys.stderr)
+        for i, v in enumerate(x[: max(0, total - s)]):
+            buf[s + i] += v
+    head, tail = buf[:n], buf[n:]
+    # Equal power keeps uncorrelated noise even, but content that lines up across the seam (a steady tone or hum in
+    # phase) would swell by up to +3 dB: above a correlation of 0.5 the fade is linear (equal gain) instead. Content in
+    # anti-phase cancels with either law; nothing a fade can fix (SKILL.md: whole periods for tones).
+    hh, tt = sum(v * v for v in head[:xf]), sum(v * v for v in tail)
+    corr = sum(a * b for a, b in zip(head, tail)) / math.sqrt(hh * tt) if hh and tt else 0.0
+    for i in range(xf):
+        if corr > 0.5:
+            a = (i + 0.5) / xf
+            head[i] = head[i] * a + tail[i] * (1 - a)
+        else:
+            a = 0.5 * math.pi * (i + 0.5) / xf
+            head[i] = head[i] * math.sin(a) + tail[i] * math.cos(a)
+    return head
+
+
+def gust_errors(gust, where):
+    import difflib
+    if not isinstance(gust, dict):
+        return [f"{where}: expected an object, got {type(gust).__name__}"]
+    out = []
+    for key in gust:
+        if key not in SCHEMA["gust"]:
+            hint = next(iter(difflib.get_close_matches(key, SCHEMA["gust"], 1)), None)
+            out.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
+                                                        f" (allowed: {', '.join(sorted(SCHEMA['gust']))})"))
+        elif not (is_num(gust[key]) and (gust[key] > 0 if key == "rate" else gust[key] >= 0)):
+            out.append(f"{where}.{key}: must be a number {'> 0' if key == 'rate' else '>= 0'}, got {gust[key]!r}")
+    return out
+
+
+GRAIN_SHAPES = ("click", "noise", "ping", "chirp")
+MAX_GRAIN_RATE = 2000  # events/s; my choice: 20000 noise bursts took 8 s per second of sound, 1e12 never finished
+DELTA_RAD = 0.0138  # bubble radiation damping, air in water (see the notes above)
+
+
+def pick(spec, rng):
+    """A number, or [lo, hi]: log-uniform between them (even spread in pitch and in duration ratios)."""
+    return spec if is_num(spec) else spec[0] * (spec[1] / spec[0]) ** rng.random()
+
+
+def grains(g, n, pitch, rng):
+    """n samples of Poisson-timed micro-events (rain drops, crackles, bubbles). Events follow the `rate` curve
+    exactly, however fast it moves (thinning, see below).
+    Shapes, each event at a random level down to -gain_db dB:
+      click  one sample, random sign: the layer's filters give it its colour (sparks, ticks)
+      noise  white-noise burst, linear decay over `length` (fire crackle, drop on a hard surface)
+      ping   decaying sine at `freq`, T60 = `length` (drip, small resonant tick)
+      chirp  van den Doel bubble: sine at `freq` rising as f (1 + rise * beta t), beta = pi f DELTA_RAD,
+             e^(-beta t) decay to -60 dB, or a faster one reaching -60 dB at `length` if that is shorter (water)
+    noise and click start at full level on purpose (a crackle's crack); ping and chirp start at 0; all end at or near 0.
+    `freq` (Hz, x the layer pitch) and `length` (s) take a number or [lo, hi] (log-uniform per event)."""
+    rate = sample_curve(g["rate"], n)
+    shape, spread, xi = g.get("shape", "noise"), g.get("gain_db", 6), g.get("rise", 0.1)
+    fspec, lspec = g.get("freq", [800, 2000]), g.get("length", 0.02)
+    out = [0.0] * n
+    rmax = max(rate, default=0)
+    if rmax <= 0:
+        return out
+    curve = not is_num(g["rate"])
+    t = 0.0
+    while True:
+        # Thinning (Lewis & Shedler 1979): candidates at the peak rate, each kept with probability rate(t) / peak, an
+        # exact Poisson process for any rate curve. A constant rate keeps every candidate and skips the extra draw.
+        t += -math.log(1.0 - rng.random()) / rmax
+        s = int(t * SR)
+        if s >= n:
+            return out
+        if curve and rng.random() * rmax >= rate[s]:
+            continue
+        amp = 10 ** (-rng.uniform(0, spread) / 20)
+        if shape == "click":
+            out[s] += amp if rng.random() < 0.5 else -amp
+        elif shape == "noise":
+            m = min(max(1, int(pick(lspec, rng) * SR)), n - s)
+            k = amp / m
+            for i in range(m):
+                out[s + i] += (amp - k * i) * rng.uniform(-1, 1)
+        elif shape == "ping":
+            w = 2 * math.pi * min(pick(fspec, rng) * pitch, 0.45 * SR) / SR
+            m = min(int(pick(lspec, rng) * SR), n - s)
+            q = math.exp(-6.91 / max(m, 1))
+            c1, c2 = 2 * q * math.cos(w), q * q
+            y1, y2 = amp * q * math.sin(w), 0.0  # y[i] = amp q^i sin(w i): starts at 0, no click
+            for i in range(1, m):
+                out[s + i] += y1
+                y1, y2 = c1 * y1 - c2 * y2, y1
+        else:  # chirp
+            # at -60 dB (beta t = 6.91) the pitch has risen to f0 (1 + 6.91 rise): keep that under 0.45 SR (no aliasing)
+            f0 = min(pick(fspec, rng) * pitch, 0.45 * SR / (1 + 6.91 * xi))
+            beta = math.pi * f0 * DELTA_RAD
+            m = int(6.91 / beta * SR)
+            kd = math.exp(-beta / SR)
+            if "length" in g:  # shorter than the ring: decay faster, so it still ends at -60 dB (no cut, no click)
+                lm = max(1, int(pick(lspec, rng) * SR))
+                if lm < m:
+                    m, kd = lm, math.exp(-6.91 / lm)
+            m = min(m, n - s)
+            ph, dec = 0.0, amp
+            dw, ddw = 2 * math.pi * f0 / SR, 2 * math.pi * f0 * xi * beta / (SR * SR)
+            for i in range(m):
+                out[s + i] += dec * math.sin(ph)
+                ph += dw + ddw * i
+                dec *= kd
+
+
+def gust_signal(gust, n, rng):
+    """n samples of slow random movement in [-1, 1]: value noise, a new random target every 1 / rate s, joined by
+    cosine curves (smooth, no corners). A stand-in for Farnell's low-passed-noise gusts (my choice of method).
+    The layer uses it as cutoff x 2^(cutoff / 2 * v) and level 10^(gain_db * (v - 1) / 40): `cutoff` octaves of total
+    swing around the written cutoff, and the level moving between -gain_db and 0 dB, both from the same gust.
+    Limits (ponytail: fine for beds, upgrade to low-passed noise if they show): the knots sit on a regular grid, so the
+    gust turns every 1 / rate s exactly (no long lulls or quick squalls like real wind, one rate only where Farnell
+    sums three), and the grid starts at each layer's own start: layers sharing a gust but starting at different `at`
+    times get the same shape shifted in time, not the same moment of wind."""
+    step = SR / gust.get("rate", 0.3)
+    rng = random.Random(gust["seed"]) if "seed" in gust else rng  # render() sets the seed per patch seed and rate
+    pts = [rng.uniform(-1, 1) for _ in range(int(n / step) + 2)]
+    out = []
+    for i in range(n):
+        k, x = divmod(i / step, 1.0)
+        a, b = pts[int(k)], pts[int(k) + 1]
+        out.append(a + (b - a) * (1 - math.cos(math.pi * x)) / 2)
+    return out
+
+
+def texture_errors(patch):
+    """Problems with the v0.7 texture keys (render.loop, grains), as messages."""
+    import difflib
+    out = []
+    for i, layer in enumerate(patch["layers"] if isinstance(patch.get("layers"), list) else []):
+        if isinstance(layer, dict) and "gust" in layer:
+            out += gust_errors(layer["gust"], f"layers[{i}].gust")
+        if not isinstance(layer, dict) or "grains" not in layer:
+            continue
+        where, g = f"layers[{i}].grains", layer["grains"]
+        if not isinstance(g, dict):
+            out.append(f"{where}: expected an object, got {type(g).__name__}")
+            continue
+        for key in g:
+            if key not in SCHEMA["grains"]:
+                hint = next(iter(difflib.get_close_matches(key, SCHEMA["grains"], 1)), None)
+                out.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
+                                                            f" (allowed: {', '.join(sorted(SCHEMA['grains']))})"))
+        if "rate" not in g:
+            out.append(f"{where}: needs \"rate\" (events per second, a number or [[t, value], ...])")
+        elif msg := curve_error(g["rate"], "rate"):
+            out.append(f"{where}.{msg}")
+        elif min([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) < 0:
+            out.append(f"{where}.rate: events per second must be >= 0, got {g['rate']!r}")
+        elif max([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) > MAX_GRAIN_RATE:
+            out.append(f"{where}.rate: at most {MAX_GRAIN_RATE} events per second (denser is plain noise, and slow to "
+                       f"render: use a noise layer), got {g['rate']!r}")
+        if g.get("shape", "noise") not in GRAIN_SHAPES:
+            hint = next(iter(difflib.get_close_matches(str(g["shape"]), GRAIN_SHAPES, 1)), None)
+            out.append(f"{where}.shape: unknown shape {g['shape']!r}" + (f", did you mean {hint!r}?" if hint else
+                                                                        f" (use: {', '.join(GRAIN_SHAPES)})"))
+        for k in ("freq", "length"):
+            v = g.get(k, 1)
+            if not ((is_num(v) and v > 0) or (isinstance(v, list) and len(v) == 2 and all(map(is_num, v)) and 0 < v[0] <= v[1])):
+                out.append(f"{where}.{k}: must be a number > 0 or a range [lo, hi] with 0 < lo <= hi, got {v!r}")
+        for k in ("gain_db", "rise"):
+            if k in g and not (is_num(g[k]) and g[k] >= 0):
+                out.append(f"{where}.{k}: must be a number >= 0, got {g[k]!r}")
+        clash = [k for k in ("wave", "freq", "partials", "fm", "vibrato", "detune_cents", "duty", "file", "modes") if k in layer]
+        if clash:
+            out.append(f"layers[{i}]: a 'grains' layer makes its own sound, remove {', '.join(map(repr, clash))} "
+                       "(grain pitch is grains.freq)")
+    r = patch.get("render")
+    loop = r.get("loop", False) if isinstance(r, dict) else False
+    if loop is not False:
+        dur = patch.get("duration")
+        if not (loop is True or (is_num(loop) and loop > 0)):
+            out.append(f"render.loop must be true (crossfade min(0.5 s, duration / 4)) or a crossfade in seconds > 0, got {loop!r}")
+        elif not is_num(dur) or dur <= 0:
+            out.append("render.loop needs a fixed patch \"duration\" (the loop length in seconds)")
+        elif is_num(loop) and loop is not True and loop > dur / 2:
+            out.append(f"render.loop crossfade {loop:g} s must be at most half the duration ({dur / 2:g} s)")
+    return out
+
+
+# --- v0.7 Package Y: mutate ---
+MUTATE_GAIN_DB = 12  # gains move by up to amount * 12 dB: 0.15 -> +-1.8 dB
+
+
+def mutate_patch(patch, amount, seed):
+    """A copy of `patch` with its numbers nudged by up to +-`amount` (ChipTone's Mutate), the same for the same seed.
+
+    How it differs from `vary` and `jitter`: those only move the pitch (+-semitones), the level (dB) and, for jitter,
+    the hit times of the finished sound; the timbre never changes. Mutate rewrites the patch itself before it is
+    rendered: frequencies and sweep targets, filter cutoffs and q, envelope times and curve, fm index, vibrato, drive,
+    detune, duty, partial and mode gains and decays, mode size and damping, strike hardness and position, pluck, crush,
+    ring and shape settings, layer gains and the `at` times. So variants differ in how they sound (brighter, longer, a
+    different sweep), not just how high or loud. Use both: mutate for the character, vary for the final pitch/level.
+
+    Scales: frequencies, times, cutoffs, q, rates and sizes are multiplied by a factor in [1 / (1 + amount), 1 + amount]
+    (log scale, so 0.15 is -13%..+15%, never negative); gains move by +-amount * 12 dB; 0..1 values (duty, mix, hardness,
+    position, brightness) by +-amount * 0.5 (duty by +-amount * 0.4), clamped. Times share a patch-wide factor (60%) with
+    a per-value one (40%). Frequencies (notes, sweep points, ring carriers) share a patch-wide factor (70%) and add 30%
+    that depends only on the value's pitch class: equal values and octaves of one another on different layers move
+    together exactly (stacked layers stay in unison or octaves, `lead` stays on its note), and equal breakpoints inside
+    a sweep stay equal (a held note is not turned into a glide). Other curves (cutoff, fm index, vibrato depth) also keep
+    equal values equal. `at` times scale together, patch-wide, and not at all in a loop (patch.duration), so layers stay
+    in sync and a loop's seam stays put (a loop layer's own breakpoint times do scale).
+
+    Never changed: wave, layer count, which keys exist, partial and mode ratios, fm ratio, sample files, strike counts,
+    `at` order, `duration`, `master`, `vary`, `expect`, `key`, `render`, per-layer `jitter`. Frequencies stay in 1 Hz..0.45 * SR
+    (pluck: 30..8000, cutoffs 20 Hz..0.45 * SR); envelopes still end at zero because the renderer ends every layer at 0.
+    A layer that would become invalid (e.g. every mode above Nyquist) keeps its original values. A patch with a `key`
+    keeps every frequency as written (notes, sweeps, ring carriers, a modes layer's `size`): the rest still mutates, so a keyed pack stays in key.
+    crush bits and shape type are not mutated (only crush rate and shape amount are); crush acts as a gate on decaying
+    sources, see SKILL.md."""
+    import copy
+    rng = random.Random(f"mutate/{seed}")
+    lg = math.log(1 + amount)
+    tg = rng.uniform(-1, 1)  # one draw for every time in the patch
+
+    def mul(shared=None, share=0.6):  # factor in [1/(1+amount), 1+amount]
+        u = rng.uniform(-1, 1)
+        return math.exp(lg * (u if shared is None else share * shared + (1 - share) * u))
+
+    def tmul():
+        return math.exp(lg * (0.6 * tg + 0.4 * rng.uniform(-1, 1)))
+
+    def add(v, scale, lo, hi):
+        return min(hi, max(lo, v + rng.uniform(-1, 1) * amount * scale))
+
+    def curve(spec, lo=-math.inf, hi=math.inf, factor=None):
+        """A number or [[t, value], ...]. Equal values get equal factors (a held note stays held, not a slide); `factor(v)`
+        overrides how a value is scaled (frequencies, see fmul)."""
+        if is_num(spec):
+            return min(hi, max(lo, spec * (factor(spec) if factor else mul())))
+        shared, memo = rng.uniform(-1, 1), {}
+        ts = tuple(t for t, _ in spec)  # the same breakpoint times scale the same on every layer (stacked layers stay in step)
+        if ts not in tmemo:
+            tmemo[ts] = tmul()
+        tf = tmemo[ts]
+        if factor is None:
+            factor = lambda v: memo.setdefault(v, mul(shared))  # noqa: E731
+        return [[t * tf, min(hi, max(lo, v * factor(v)))] for t, v in spec]
+
+    tmemo = {}
+    fphase = rng.uniform(0, 2 * math.pi)
+    fg = rng.uniform(-1, 1)  # one frequency draw for every note in the patch
+
+    def fmul(v):
+        """Frequency factor: 70% patch-wide, 30% a smooth function of the value's pitch class (so the same value, or an octave of it, on
+        another layer or segment moves exactly with it: stacked layers stay unison/octave, held notes stay held).
+        A keyed patch keeps its notes: no frequency moves."""
+        if keyed or v <= 0:
+            return 1.0
+        return math.exp(lg * (0.7 * fg + 0.3 * math.sin(2 * math.pi * (math.log2(v) % 1) + fphase)))
+
+    keyed = "key" in patch
+    out = copy.deepcopy(patch)
+    loop = bool(out.get("duration"))
+    at_scale = math.exp(math.log(1 + amount / 2) * tg)
+    for i, layer in enumerate(out["layers"]):
+        orig = copy.deepcopy(layer)
+        if "freq" in layer:
+            hz = freq_hz(layer["freq"])
+            lo, hi = (PLUCK_HZ if layer.get("wave") == "pluck" else (1.0, 0.45 * SR))
+            layer["freq"] = curve(hz, lo, hi, fmul)
+        layer["gain_db"] = layer.get("gain_db", 0) + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
+        env = layer.get("env")
+        if env:
+            for k in ("attack", "hold", "release"):
+                if k in env:
+                    env[k] = env[k] * tmul()
+            if "curve" in env:
+                env["curve"] = min(8.0, max(0.3, env["curve"] * mul()))
+        for flt in layer.get("filters", []):
+            flt["cutoff"] = curve(flt["cutoff"], 20.0, 0.45 * SR)
+            if "q" in flt:
+                flt["q"] = min(max(flt["q"], 30.0), max(min(flt["q"], 0.3), flt["q"] * mul()))  # stays in 0.3..30 (or where it was)
+        for k in ("drive", "detune_cents"):
+            if k in layer:
+                layer[k] = layer[k] * mul()
+        if "duty" in layer:
+            layer["duty"] = add(layer["duty"], 0.4, 0.05, 0.95)
+        if isinstance(layer.get("fm"), dict) and "index" in layer["fm"]:
+            layer["fm"]["index"] = curve(layer["fm"]["index"])
+        vib = layer.get("vibrato")
+        if isinstance(vib, dict):
+            if "rate" in vib:
+                vib["rate"] = vib["rate"] * mul()
+            if "depth" in vib:
+                vib["depth"] = curve(vib["depth"])
+        for p in layer.get("partials", []):
+            p[1] = p[1] + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
+            if len(p) > 2:
+                p[2] = p[2] * mul()
+        if "modes" in layer:
+            for k in ("size", "damping"):  # size moves the fundamental (freq / size): a keyed patch keeps it
+                if k in layer and not (keyed and k == "size"):
+                    layer[k] = layer[k] * mul()
+            if isinstance(layer["modes"], list):
+                for m in layer["modes"]:
+                    m[1] = m[1] + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
+                    m[2] = m[2] * mul()
+            st = layer.get("strike")
+            if isinstance(st, dict):
+                if "hardness" in st:
+                    st["hardness"] = add(st["hardness"], 0.5, 0.0, 1.0)
+                if "position" in st:
+                    st["position"] = add(st["position"], 0.5, 0.05, 0.95)
+        pl = layer.get("pluck")
+        if isinstance(pl, dict):
+            if "decay" in pl:
+                pl["decay"] = min(5.0, max(0.02, pl["decay"] * mul()))
+            if "brightness" in pl:
+                pl["brightness"] = add(pl["brightness"], 0.5, 0.0, 1.0)
+            if pl.get("position"):
+                pl["position"] = add(pl["position"], 0.5, 0.01, 0.5)
+        if isinstance(layer.get("crush"), dict) and "rate" in layer["crush"]:
+            layer["crush"]["rate"] = min(SR, max(100.0, layer["crush"]["rate"] * mul()))
+        if isinstance(layer.get("ring"), dict):
+            layer["ring"]["freq"] = curve(freq_hz(layer["ring"]["freq"]), 1.0, 0.45 * SR, fmul)
+            if "mix" in layer["ring"]:
+                layer["ring"]["mix"] = add(layer["ring"]["mix"], 0.5, 0.0, 1.0)
+        if isinstance(layer.get("shape"), dict) and "amount" in layer["shape"]:
+            layer["shape"]["amount"] = layer["shape"]["amount"] * mul()
+        at = layer.get("at")
+        if at and not loop and at == sorted(at):
+            layer["at"] = [t * at_scale for t in at]
+        try:
+            validate({"layers": [layer]})
+        except ValueError:  # e.g. a mode bank pushed over Nyquist: keep this layer as written
+            out["layers"][i] = orig
+    return out
+
+
 def render(patch, seed=0, variant=False, index=0, lead=False):
     """`index` picks the variant's file when a sample layer lists several (round-robin).
     lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
@@ -690,6 +1318,8 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
             continue
         if isinstance(layer.get("file"), list):
             layer = {**layer, "file": layer["file"][index % len(layer["file"])]}
+        if "gust" in layer:  # one gust per rate (1 and 1.0 alike, via :g), like Farnell's single wind speed
+            layer = {**layer, "gust": {**layer["gust"], "seed": f"{seed}/gust/{float(layer['gust'].get('rate', 0.3)):g}"}}
         j = layer.get("jitter", {})
         for t in layer.get("at", [0]):
             # Same draw for every layer firing at the same time, so stacked layers move together.
@@ -702,10 +1332,14 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
     fixed = patch.get("duration")
     rv = master.get("reverb")
     n = int(fixed * SR) if fixed else max(s + len(x) for s, x in events) + (int(rv["decay"] * SR) if rv else 0)
-    buf = [0.0] * n
-    for s, x in events:
-        for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
-            buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
+    xf = loop_crossfade(patch)
+    if xf:
+        buf = crossfade_loop(events, n, xf)
+    else:
+        buf = [0.0] * n
+        for s, x in events:
+            for i, v in enumerate(x if fixed else x[: max(0, n - s)]):
+                buf[(s + i) % n] += v  # fixed duration = loop: tails wrap to the start
 
     if lead:
         return buf
@@ -910,6 +1544,14 @@ def run_patch(path, args, out):
         return None
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
+    mut = args.mutate if args.mutate is not None else patch.get("render", {}).get("mutate", 0)
+    if mut and not nvar:  # mutate makes variants; the patch as written is the one-shot, so it is never mutated
+        if args.mutate is not None:
+            print(f"WARN {name}: --mutate ignored, a one-shot patch is rendered as written (add --variants N)")
+        mut = 0
+    if args.mutate_save and not mut:
+        print(f"{path}: --mutate-save needs --mutate AMOUNT and variants (--variants N, or render.variants in the patch)", file=sys.stderr)
+        return None
     key_warn = key_warnings(patch) + modal_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
@@ -931,6 +1573,26 @@ def run_patch(path, args, out):
             print(f"{path}: would overwrite {key}, already written by {args.written_by[key]} (rename one patch or use --mirror-dirs)",
                   file=sys.stderr)
             return None
+    if args.mutate_save:  # the saved <stem>.json must never replace a patch we were given or another file of this run
+        for stem, *_ in jobs:
+            jkey = os.path.normcase(os.path.abspath(os.path.join(out, stem + ".json")))
+            if jkey in args.inputs or jkey in args.written_by:
+                print(f"{path}: --mutate-save would overwrite {jkey}, "
+                      f"{'a patch you passed in' if jkey in args.inputs else 'already written by ' + args.written_by[jkey]} "
+                      "(use another -o folder)", file=sys.stderr)
+                return None
+        saved = {}  # what would be written; an existing different file is somebody's edit, never replaced
+        for stem, seed, _, index in jobs:
+            saved[stem] = mutated_text(mutate_patch(patch, mut, seed), patch, stem, out, mut, seed, index)
+            target = os.path.join(out, stem + ".json")
+            if os.path.exists(target):
+                with open(target, encoding="utf-8", newline="") as f:
+                    if f.read() != saved[stem]:
+                        print(f"{path}: --mutate-save would replace {target}, which differs from what would be written "
+                              "(move or delete it, or use another -o folder)", file=sys.stderr)
+                        return None
+        for stem, *_ in jobs:
+            args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".json")))] = path
     for stem, *_ in jobs:
         args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))] = path
     ref = None
@@ -947,8 +1609,17 @@ def run_patch(path, args, out):
     res["counts"]["WARN"] += len(key_warn)
     written = []
     for stem, seed, variant, index in jobs:
-        x = render(patch, seed, variant, index)
+        vp = mutate_patch(patch, mut, seed) if mut else patch  # only the numbers change: duration, expect, leads and modes do not
+        if mut:  # a mutated note can drift off the scale: say so per variant (only what the original did not already say)
+            for w in key_warnings(vp):
+                if w not in key_warn:
+                    print(f"WARN {stem}: {w}")
+                    res["counts"]["WARN"] += 1
+        x = render(vp, seed, variant, index)
         wav = os.path.join(out, stem + ".wav")
+        if args.mutate_save:
+            with open(os.path.join(out, stem + ".json"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(saved[stem])
         loop = bool(patch.get("duration"))
         write_wav(wav, x, loop)
         written.append((args.ogg and write_ogg(wav, loop)) or wav)
@@ -958,7 +1629,7 @@ def run_patch(path, args, out):
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
             expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
-        lead = render(patch, seed, variant, index, lead=True) if any(ly.get("lead") for ly in patch["layers"]) else None
+        lead = render(vp, seed, variant, index, lead=True) if any(ly.get("lead") for ly in patch["layers"]) else None
         metrics, issues = doctor.analyze(x, SR, expect, loop, pitch_x=lead)
         print(doctor.report(wav, metrics, issues))
         if args.png:
@@ -976,6 +1647,32 @@ def run_patch(path, args, out):
             print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
         write_godot(out, name, written)
     return res
+
+
+def mutated_text(mutated, original, stem, out, amount, seed, index=0):
+    """The text of <stem>.json (written next to <stem>.wav): the mutated patch, so a variant you like can be kept and edited. It renders the same
+    timbre, but one-shot and without `vary` (the variant's random pitch/level shift is not part of the patch), so its
+    pitch and level can differ from the WAV by up to vary.pitch / vary.gain_db. Sample paths are written relative to `out`;
+    a round-robin list keeps only this variant's file (`index`). Noise, pluck excitation and jitter come from the seed, so
+    render the saved patch with `--seed <seed>` (in its description) to get the same sound."""
+    import copy
+    p = copy.deepcopy(mutated)
+    p["name"] = stem
+    p["description"] = f"{original.get('description', original.get('name', ''))} (mutate {amount:g}, seed {seed}: render with --seed {seed})".strip()
+    p.pop("vary", None)
+    p["render"] = {k: v for k, v in (p.get("render") or {}).items() if k not in ("variants", "mutate")}
+    if not p["render"]:
+        del p["render"]
+    for layer in p["layers"]:
+        if "file" in layer:
+            files = layer["file"] if isinstance(layer["file"], list) else [layer["file"]]
+            files = [files[index % len(files)]]
+            try:
+                files = [os.path.relpath(f, out).replace(os.sep, "/") for f in files]
+            except ValueError:  # another drive: keep the absolute path
+                pass
+            layer["file"] = files[0] if len(files) == 1 else files
+    return json.dumps(p, indent=2) + "\n"
 
 
 def summary(results):
@@ -1002,6 +1699,9 @@ def main():
     ap.add_argument("-o", "--out", default=".")
     ap.add_argument("--variants", type=lambda s: int(s) if int(s) >= 0 else ap.error("--variants must be 0 or more"), help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mutate", type=lambda s: float(s) if 0 <= float(s) <= 1 else ap.error("--mutate must be from 0 to 1"),
+                    metavar="AMOUNT", help="per variant, nudge the patch's numbers by up to +-AMOUNT (0.1-0.2 = a family of related sounds); overrides render.mutate")
+    ap.add_argument("--mutate-save", action="store_true", help="with --mutate: also write each mutated patch as <name>_NN.json next to its WAV")
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
@@ -1025,6 +1725,7 @@ def main():
             outs[path] = os.path.normpath(os.path.join(args.out, os.path.relpath(os.path.dirname(os.path.abspath(path)), base or lit_base)))
     args.batch = len(paths) > 1
     args.written_by = {}
+    args.inputs = {os.path.normcase(os.path.abspath(p)) for p in paths}
     args.only_hit = set()
     if args.godot and args.batch:  # every output folder must sit in a Godot project, checked before anything renders
         problems = []

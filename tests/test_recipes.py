@@ -6,38 +6,60 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts"))
 import doctor  # noqa: E402
 import sfx  # noqa: E402
+import tempfile  # noqa: E402
+import test_dsp  # noqa: E402,F401  (Package Y: effects, pluck, mutate; also runs alone)
 
 recipes = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "recipes", "*.json")))
 assert recipes, "no recipes found"
+_seed0 = {}  # seed-0 WAV bytes, for the byte-identical check below (which also proves determinism)
 for path in recipes:
     patch = sfx.load_patch(path)
     x = sfx.render(patch)
-    m, issues = doctor.analyze(x, sfx.SR, patch.get("expect"))
+    with tempfile.TemporaryDirectory() as _d:  # removed even when an assertion below fails
+        sfx.write_wav(os.path.join(_d, "x.wav"), x, bool(patch.get("duration")))
+        with open(os.path.join(_d, "x.wav"), "rb") as f:
+            _seed0[path] = f.read()
+    m, issues = doctor.analyze(x, sfx.SR, patch.get("expect"), loop=bool(patch.get("duration")))
     bad = [msg for lv, msg in issues if lv != "OK"]
     assert not bad, f"{os.path.basename(path)}: {bad}"
-    if patch.get("duration"):  # loop: the wrap point must be continuous
+    if patch.get("render", {}).get("loop"):  # crossfaded noise texture: no bigger step at the wrap than inside it
+        assert m["seam"] < 1, f"{path}: loop seam {m['seam']:.2f}"
+    elif patch.get("duration"):  # loop: the wrap point must be continuous
         assert abs(x[-1] - x[0]) < 0.02, f"{path}: click at loop point"
     else:
         assert abs(x[0]) < 1e-3 and abs(x[-1]) < 1e-3, f"{path}: click at boundary"
-    assert x == sfx.render(patch), f"{path}: not deterministic"
     assert sfx.render(patch, 1, True) != sfx.render(patch, 2, True), f"{path}: variants identical"
     print("ok", os.path.basename(path))
 
 # 8 variants of every recipe pass their own expect (seed 0 alone hid coin_cartoon reading falling at seed 7), through
-# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, in parallel, ~15 s.
+# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, at most 4 running (texture renders
+# hold big pure-Python lists; every recipe at once ran a machine low on memory).
 import subprocess  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 import tempfile  # noqa: E402
 
 with tempfile.TemporaryDirectory() as tmp:
     _sfx = os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts", "sfx.py")
-    procs = [(p, subprocess.Popen([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
-             for i, p in enumerate(recipes)]
-    done = [(p, proc.communicate()[0], proc.returncode) for p, proc in procs]  # all finish before tmp is removed
+    def _variants(job):
+        i, p = job
+        r = subprocess.run([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+        return p, r.stdout, r.returncode
+
+    with ThreadPoolExecutor(4) as pool:  # all finish before tmp is removed
+        done = list(pool.map(_variants, enumerate(recipes)))
 for p, out, rc in done:
     levels = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(("OK", "WARN", "FAIL"))]
     assert rc == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
 print(f"ok {len(recipes)} recipes x 8 variants")
+
+# examples/<name>.wav is each recipe at seed 0, byte for byte: a new engine feature must not move an old sound
+_ex = os.path.join(os.path.dirname(__file__), "..", "examples")
+for path in recipes:
+    name = os.path.splitext(os.path.basename(path))[0]
+    with open(os.path.join(_ex, name + ".wav"), "rb") as b:
+        assert _seed0[path] == b.read(), f"{name}: render differs from examples/{name}.wav"
+print(f"ok {len(recipes)} recipes byte-identical to examples/")
 
 # doctor catches a classic bad sound: raw square, no envelope, clipped
 bad = [1.0 if (i // 50) % 2 else -1.0 for i in range(4410)]
@@ -344,7 +366,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pj = os.path.join(tmp, "item.json")
     with open(pj, "w") as f:
         json.dump(item, f)
-    out = subprocess.run([sys.executable, sfx.__file__, pj, "-o", tmp], capture_output=True, text=True)
+    out = subprocess.run([sys.executable, sfx.__file__, pj, "-o", tmp], capture_output=True, encoding="utf-8", errors="replace")
     assert out.returncode == 0 and "(lead)" in out.stdout, out.stdout + out.stderr
 try:
     sfx.validate({"layers": [{"wave": "sine", "lead": "yes"}]})
@@ -379,9 +401,9 @@ with tempfile.TemporaryDirectory() as tmp:
     w = os.path.join(tmp, "glint.wav")
     sfx.write_wav(w, sfx.render({"layers": by_design["harsh"], "master": {"lufs": -18}}))
     cli = [sys.executable, doctor.__file__, w, "--allow"]
-    out = subprocess.run(cli + ["harsh, flat"], capture_output=True, text=True)
+    out = subprocess.run(cli + ["harsh, flat"], capture_output=True, encoding="utf-8", errors="replace")
     assert out.returncode == 0 and "OK (allowed: harsh)" in out.stdout, out.stdout + out.stderr
-    assert subprocess.run(cli + ["hrsh"], capture_output=True, text=True).returncode == 2
+    assert subprocess.run(cli + ["hrsh"], capture_output=True, encoding="utf-8", errors="replace").returncode == 2
 print("ok expect.allow")
 
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
@@ -571,7 +593,7 @@ RDIR = os.path.dirname(recipes[0])
 
 
 def run_sfx(*a):
-    return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8")
+    return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8", errors="replace")
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -790,7 +812,7 @@ with tempfile.TemporaryDirectory() as tmp:
         json.dump({"name": "coin", "description": "bright <pickup>", "layers": []}, f)
     page = os.path.join(tmp, "r.html")
     r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "**", "*.wav"), "--patches", os.path.join(tmp, "*.json"),
-                        "--title", "Round test", "-o", page], capture_output=True, text=True)
+                        "--title", "Round test", "-o", page], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r
     text = open(page, encoding="utf-8").read()
     assert "http" not in text.replace("http-equiv", ""), "page must not reference the network"
@@ -815,7 +837,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert review.snapshot(review.expand([os.path.join(src, "*.wav")]), root) == "v3"
     assert sorted(os.listdir(os.path.join(root, "v3"))) == ["coin_01.wav", "coin_02.wav", "jump.wav"]
     os.remove(os.path.join(src, "jump.wav"))
-    r = subprocess.run([sys.executable, REVIEW, os.path.join(src, "*.wav"), "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(src, "*.wav"), "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0 and "v4" in r.stdout, r
     with open(os.path.join(root, "rounds.json"), "w", encoding="utf-8") as f:
         json.dump({"v3": {"verdicts": {"coin": {"line": "redo 4/10 (too thin: the end)"}}},
@@ -823,7 +845,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sounds, label = review.round_sounds(root, {})
     assert label == "v4" and [s["name"] for s in sounds] == ["coin"], sounds  # jump left the latest round
     assert [r["label"] for r in sounds[0]["rounds"]] == ["v4", "v3"] and sounds[0]["rounds"][1]["verdict"] == "redo 4/10 (too thin: the end)"
-    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, encoding="utf-8", errors="replace")
     text = open(os.path.join(root, "review.html"), encoding="utf-8").read()
     assert r.returncode == 0 and "too thin: the end" in text and "added a triangle an octave below" in text, r
 print("ok review rounds")
@@ -837,7 +859,7 @@ with tempfile.TemporaryDirectory() as tmp:
     src = os.path.join(tmp, "results.txt")
     with open(src, "w", encoding="utf-8") as f:
         f.write(pasted)
-    r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v2", src], capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v2", src], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0 and "WARN explosion" in r.stdout and "WARN these results" not in r.stdout, r
     got = json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v2"]["verdicts"]
     for name, verdict, score, best, notes in cases:
@@ -893,7 +915,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sounds, _ = review.round_sounds(root, {})
     assert [s["name"] for s in sounds] == ["grass/step", "rock/step"] and len(sounds[1]["rounds"][0]["files"]) == 2
     r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "out", "grass", "*.wav"), os.path.join(tmp, "out", "rock", "*.wav"),
-                        "-o", os.path.join(tmp, "p.html")], capture_output=True, text=True)
+                        "-o", os.path.join(tmp, "p.html")], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "step_01" in r.stderr and "Traceback" not in r.stderr, r
 print("ok review sub-folders")
 
@@ -904,7 +926,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root = os.path.join(tmp, "take[2]", "rounds")
     review.snapshot(review.expand([src]), root)
     assert [s["name"] for s in review.round_sounds(root, {})[0]] == ["coin"]
-    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "take[2]", "rounds", "v1", "*.wav")], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "take[2]", "rounds", "v1", "*.wav")], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "[[]" in r.stderr, r
 print("ok review brackets")
 
@@ -915,11 +937,11 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(odd, "wb") as f:
         f.write(b"RIFF" + bytes(40))
     root = os.path.join(tmp, "rounds")
-    r = subprocess.run([sys.executable, REVIEW, good, odd, "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, good, odd, "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0 and "not measured" in open(os.path.join(root, "review.html"), encoding="utf-8").read(), r
     with open(junk, "w") as f:
         f.write("not audio")
-    r = subprocess.run([sys.executable, REVIEW, good, junk, "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, good, junk, "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "junk.wav: not a WAV" in r.stderr and review.round_dirs(root)[-1][0] == 1, r
 print("ok review bad files")
 
@@ -955,12 +977,12 @@ with tempfile.TemporaryDirectory() as tmp:
     sfx.write_wav(os.path.join(root, "v007", "coin.wav"), blip)
     assert review.round_sounds(root, {})[1] == "v007"
     open(os.path.join(root, "v8"), "w").close()
-    r = subprocess.run([sys.executable, REVIEW, src, "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, src, "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "not a round folder" in r.stderr, r
     os.remove(os.path.join(root, "v8"))
     with open(os.path.join(root, "rounds.json"), "w") as f:
         json.dump({"v007": {"changes": "louder"}}, f)
-    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "v007.changes" in r.stderr and "Traceback" not in r.stderr, r
     os.remove(os.path.join(root, "rounds.json"))
     subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, check=True)
@@ -1042,12 +1064,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "3 hits vs 1" in line, line
     dark = wav("dark.wav", _noise(0.05, lp=True))
     r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--png"],
-                       capture_output=True, encoding="utf-8")
+                       capture_output=True, encoding="utf-8", errors="replace")
     assert "ref: " in r.stdout and "over the limit" in r.stdout and os.path.getsize(os.path.join(tmp, "dark.png")) > 0, r.stdout + r.stderr
     r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--allow", "ref"],
-                       capture_output=True, encoding="utf-8")
+                       capture_output=True, encoding="utf-8", errors="replace")
     assert "over the limit" not in r.stdout and "ref: " in r.stdout, r.stdout
-    r = subprocess.run([sys.executable, _DOCTOR, ref, "--ref", os.path.join(tmp, "nope.wav")], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, ref, "--ref", os.path.join(tmp, "nope.wav")], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "not found" in r.stderr and "Traceback" not in r.stderr, r.stderr
 
     os.makedirs(os.path.join(tmp, "p", "refs"))
@@ -1146,12 +1168,12 @@ with tempfile.TemporaryDirectory() as tmp:
     _write_sr(rp, _burst(0.05, sr=22050), 22050)
     op = os.path.join(tmp, "o.wav")
     sfx.write_wav(op, _base)
-    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--png"], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--png"], capture_output=True, encoding="utf-8", errors="replace")
     with open(os.path.join(tmp, "o.png"), "rb") as f:
         assert int.from_bytes(f.read(24)[16:20], "big") == 520, r.stdout + r.stderr  # 400 columns + 120 strip
-    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref-distance", "2"], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref-distance", "2"], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 2 and "--ref" in r.stderr, r.stderr
-    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--ref-distance", "-1"], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--ref-distance", "-1"], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 2, r.stderr
     # one patch has a missing ref, the other renders anyway
     os.makedirs(os.path.join(tmp, "p"))
@@ -1174,7 +1196,7 @@ _SCR = os.path.dirname(doctor.__file__)
 
 def _run(script, *args, env=None):
     e = dict(os.environ, **(env or {}))
-    return subprocess.run([sys.executable, os.path.join(_SCR, script), *args], capture_output=True, encoding="utf-8", env=e)
+    return subprocess.run([sys.executable, os.path.join(_SCR, script), *args], capture_output=True, encoding="utf-8", errors="replace", env=e)
 
 
 def _tone(path, n=4410):
@@ -1670,3 +1692,150 @@ with tempfile.TemporaryDirectory() as tmp:
     _run("doctor.py", os.path.join(d, "solo.wav"), "--png")
     assert "solo.png" in os.listdir(d)  # no clash: the usual name
 print("ok png names when stems clash")
+
+# v0.7 textures: grains (Poisson micro-events), gust, render.loop crossfade
+import time  # noqa: E402
+
+
+def _db_rms(v):
+    return 10 * math.log10(sum(s * s for s in v) / len(v) + 1e-20)
+
+
+_g = {"rate": 100, "shape": "click", "gain_db": 0}
+_a = sfx.grains(_g, 10 * SR, 1.0, random.Random(1))
+assert _a == sfx.grains(_g, 10 * SR, 1.0, random.Random(1)), "grains not deterministic per seed"
+assert _a != sfx.grains(_g, 10 * SR, 1.0, random.Random(2)), "grains ignore the seed"
+_hits = sum(1 for v in _a if v)
+assert 1000 - 100 < _hits < 1000 + 100, _hits  # Poisson: 1000 expected, sd ~32
+_c = sfx.grains({**_g, "rate": [[0, 0], [5, 0], [5, 200], [10, 200]]}, 10 * SR, 1.0, random.Random(3))
+assert not any(_c[: 5 * SR]) and 1000 - 100 < sum(1 for v in _c[5 * SR:] if v) < 1000 + 100, "rate curve not followed"
+# a curve that starts near 0 still follows the curve (gaps were once drawn at the rate of the previous event: a
+# 0.2/s start meant a ~5 s first gap, so 0-30 events here instead of ~229). Expected: integral of the log-interpolated
+# curve, 0.2 * 999 / ln(1000) = 28.9 in the first second, + 200 in the second.
+_ramp = {**_g, "rate": [[0, 0.2], [1, 200], [2, 200]]}
+_counts = [sum(1 for v in sfx.grains(_ramp, 2 * SR, 1.0, random.Random(k)) if v) for k in range(10)]
+assert all(229 - 60 < c < 229 + 60 for c in _counts) and abs(sum(_counts) / 10 - 229) < 20, _counts
+for _shape in ("noise", "ping", "chirp"):  # every shape sounds, starts quiet enough not to click, stays finite
+    _x = sfx.grains({"rate": 20, "shape": _shape, "length": 0.02}, SR, 1.0, random.Random(4))
+    assert any(_x) and all(abs(v) < 20 for v in _x), _shape
+# one event of each shape, alone: ping and chirp start at 0, every shape ends at or below -50 dB of its own peak (a
+# chirp with a `length` shorter than its ring was cut mid-ring: last sample 0.35, then 0, a click per bubble)
+for _shape, _extra in (("noise", {}), ("ping", {}), ("chirp", {}), ("chirp", {"length": 0.02}), ("chirp", {"length": [0.005, 0.03]})):
+    _x = sfx.grains({"rate": 5, "shape": _shape, "freq": 1000, "gain_db": 0, **_extra}, 4 * SR, 1.0, random.Random(7))
+    _pk = max(map(abs, _x))
+    _ends = [i for i in range(1, len(_x) - 10) if _x[i - 1] and not any(_x[i:i + 10])]  # last sample before silence
+    _starts = [i for i in range(10, len(_x)) if _x[i] and not any(_x[i - 10:i])]  # first sample after silence
+    assert len(_ends) > 5 and all(abs(_x[i - 1]) < 2e-3 * _pk for i in _ends), (_shape, _extra, max(abs(_x[i - 1]) for i in _ends) / _pk)
+    if _shape != "noise":  # noise bursts crack in on purpose (Farnell's crackle: full level, linear decay)
+        assert all(abs(_x[i]) < 0.2 * _pk for i in _starts), (_shape, _extra)
+# a huge rise keeps the whole sweep under 0.45 SR (freq 8000, rise 5 once swept to ~284 kHz and aliased): zero
+# crossings per 10 ms climb steadily and never pass 0.9 per sample
+_x = sfx.grains({"rate": 0.5, "shape": "chirp", "freq": 8000, "rise": 5, "gain_db": 0}, 4 * SR, 1.0, random.Random(1))
+_s = next(i for i, v in enumerate(_x) if v)
+_ev = _x[_s:_s + SR // 2]
+_end = max(i for i, v in enumerate(_ev) if abs(v) > 0.01 * max(map(abs, _ev)))
+_zc = [sum(1 for i in range(k + 1, k + 441) if (_ev[i - 1] < 0) != (_ev[i] < 0)) for k in range(0, _end - 441, 441)]
+assert len(_zc) > 5 and all(b >= a for a, b in zip(_zc, _zc[1:])) and max(_zc) <= 0.9 * 441, _zc
+# a chirp rises: the zero crossings of one bubble get closer together (van den Doel: f0 (1 + 0.1 beta t))
+_b = sfx.grains({"rate": 0.5, "shape": "chirp", "freq": 1000, "gain_db": 0}, 4 * SR, 1.0, random.Random(5))
+_s = next(i for i, v in enumerate(_b) if v)
+_z = [i for i in range(_s + 1, _s + int(0.15 * SR)) if (_b[i - 1] < 0) != (_b[i] < 0)]
+_early, _late = (_z[10] - _z[0]) / 10, (_z[-1] - _z[-11]) / 10
+assert _late < _early * 0.92, (_early, _late)
+print("ok grains: deterministic, rate and rate curve, shapes, rising chirp")
+
+# gust: layers with the same rate share one gust (one wind speed), the level really moves, cutoff validated
+_w = {"duration": 4, "layers": [{"wave": "noise", "env": {"hold": 4}, "gust": {"rate": 1, "gain_db": 20}}]}
+_x = sfx.render(_w)
+_win = [_db_rms(_x[i:i + SR // 4]) for i in range(0, 4 * SR - SR // 4, SR // 4)]
+assert max(_win) - min(_win) > 6, _win
+_flat = sfx.render({**_w, "layers": [{"wave": "noise", "env": {"hold": 4}}]})
+_win = [_db_rms(_flat[i:i + SR // 4]) for i in range(0, 4 * SR - SR // 4, SR // 4)]
+assert max(_win) - min(_win) < 1.5, _win
+
+
+def _gust_gap(rate2):
+    """Two layers in one render, a low band and a high band, each gusting 20 dB: the largest gap (dB, means removed)
+    between their 100 ms level curves, read back from the mix by splitting it into the two bands."""
+    y = sfx.render({"duration": 2, "layers": [
+        {"wave": "noise", "env": {"hold": 2}, "filters": [{"type": "lowpass", "cutoff": 300}], "gust": {"rate": 2, "gain_db": 20}},
+        {"wave": "noise", "env": {"hold": 2}, "filters": [{"type": "highpass", "cutoff": 6000}], "gust": {"rate": rate2, "gain_db": 20}}]})
+    w = SR // 10
+    lo, hi = sfx.svf(y, "lowpass", [600] * len(y), 0.707), sfx.svf(y, "highpass", [3000] * len(y), 0.707)
+    a = [_db_rms(lo[i:i + w]) for i in range(w, 2 * SR - w, w)]
+    b = [_db_rms(hi[i:i + w]) for i in range(w, 2 * SR - w, w)]
+    return max(abs((x - sum(a) / len(a)) - (z - sum(b) / len(b))) for x, z in zip(a, b))
+
+
+# the same rate moves both layers together, written 2 or 2.0 (the seed once used the raw text); another rate does not
+assert _gust_gap(2) < 3 and _gust_gap(2.0) < 3 and _gust_gap(2.1) > 5, (_gust_gap(2.0), _gust_gap(2.1))
+print("ok gust: level moves, shared per rate")
+
+for _bad, _want in (({"layers": [{"grains": {"rate": 5, "shap": "click"}}]}, "did you mean 'shape'"),
+                    ({"layers": [{"grains": {"rate": 5, "shape": "pong"}}]}, "did you mean 'ping'"),
+                    ({"layers": [{"grains": {"shape": "click"}}]}, 'needs "rate"'),
+                    ({"layers": [{"grains": {"rate": [[0, 5], [1, -1]]}}]}, "must be >= 0"),
+                    ({"layers": [{"grains": {"rate": 1e12}}]}, "at most 2000 events per second"),
+                    ({"layers": [{"grains": {"rate": [[0, 5], [1, 3000]]}}]}, "at most 2000 events per second"),
+                    ({"layers": [{"grains": {"rate": 5, "length": [0.2, 0.1]}}]}, "grains.length"),
+                    ({"layers": [{"grains": {"rate": 5}, "wave": "noise"}]}, "remove 'wave'"),
+                    ({"layers": [{"wave": "noise", "gust": {"rate": 1, "gain": 3}}]}, "did you mean 'gain_db'"),
+                    ({"layers": [{"wave": "noise", "gust": {"rate": 0}}]}, "gust.rate: must be a number > 0"),
+                    ({"render": {"loop": True}, "layers": [{"wave": "noise"}]}, 'needs a fixed patch "duration"'),
+                    ({"duration": 2, "render": {"loop": 1.5}, "layers": [{"wave": "noise"}]}, "at most half"),
+                    ({"duration": 2, "render": {"loop": "yes"}, "layers": [{"wave": "noise"}]}, "render.loop must be")):
+    try:
+        sfx.validate(_bad)
+        raise AssertionError(f"accepted {_bad}")
+    except ValueError as e:
+        assert _want in str(e), (_want, str(e))
+print("ok texture validation")
+
+# render.loop: no click at the wrap (the steps across it look like the steps inside), no level bump or dip in the
+# crossfade, and a noise bed that the plain wrap doubles up stays even
+_rain = sfx.load_patch(os.path.join(RDIR, "rain_loop.json"))
+_t = time.time()
+_x = sfx.render(_rain)
+_secs = time.time() - _t
+_steps = [abs(_x[i + 1] - _x[i]) for i in range(len(_x) - 1)]
+_typ = sorted(_steps)[int(0.99 * len(_steps))]
+assert all(abs(b - a) <= _typ for a, b in zip((_x[-3:] + _x[:3])[:-1], (_x[-3:] + _x[:3])[1:])), "step at the loop seam"
+assert doctor.loop_seam(_x) < 1, doctor.loop_seam(_x)
+_bed = {"duration": 2, "render": {"loop": 0.4}, "layers": [{"wave": "noise", "env": {"hold": 2.5}}]}
+for _loop, _ok in ((0.4, True), (False, False)):
+    _y = sfx.render({**_bed, "render": {"loop": _loop}})
+    _bump = _db_rms(_y[: int(0.4 * SR)]) - _db_rms(_y[int(0.6 * SR):])
+    assert (abs(_bump) < 1) == _ok, (_loop, _bump)  # the plain wrap sums 0.5 s of tail over the head: +3 dB
+assert sfx.render({**_bed, "render": {}}) == sfx.render({**_bed, "render": {"loop": False}})  # opt-in only
+# a one-shot inside the crossfade is faded down with the head (SKILL.md: place one-shots after it): two identical
+# clicks at 0.1 s (sin(pi/2 * 0.25) = 0.38, -8.3 dB) and 1.0 s (untouched)
+_two = sfx.render({"duration": 2, "render": {"loop": 0.4}, "master": {"highpass": 10},
+                   "layers": [{"wave": "sine", "freq": 1000, "env": {"attack": 0.001, "release": 0.02}, "at": [0.1, 1.0]}]})
+_p1, _p2 = max(map(abs, _two[: int(0.5 * SR)])), max(map(abs, _two[int(0.9 * SR):int(1.2 * SR)]))
+assert abs(20 * math.log10(_p1 / _p2) + 8.3) < 0.5, 20 * math.log10(_p1 / _p2)
+# a steady tone across the seam: in phase (441 Hz, whole periods in 2 s) the fade is linear, no +3 dB swell
+_tone = {"duration": 2, "render": {"loop": 0.4}, "layers": [{"wave": "sine", "freq": 441, "env": {"hold": 2.5}}]}
+_y = sfx.render(_tone)
+assert abs(_db_rms(_y[int(0.1 * SR):int(0.3 * SR)]) - _db_rms(_y[int(0.8 * SR):int(1.6 * SR)])) < 0.5
+# half a period off (440.25 Hz: 880.5 periods) it cancels almost to silence mid-crossfade, as SKILL.md warns
+_y = sfx.render({**_tone, "layers": [{"wave": "sine", "freq": 440.25, "env": {"hold": 2.5}}]})
+_mid = _db_rms(_y[int(0.8 * SR):int(1.6 * SR)])
+assert min(_db_rms(_y[i:i + SR // 50]) for i in range(0, int(0.4 * SR), SR // 100)) - _mid < -20
+# a long layer (a bed) that does not cover 0 to duration + crossfade (2.4 s here) warns: hold 2.0 ends at 2.1 s (a
+# ~10 dB dip at the seam), hold 1.6 at 1.7 s (a silent gap), at 0.5 s with hold 1.4 starts after the crossfade and
+# runs into the seam (silent head, cut tail). No WARN for hold 2.5 (covers it), short one-shots in or after the
+# crossfade, or a long one-shot swell that sits wholly between the crossfade and the end (0.45 to 1.85 s).
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+_ones = {"wave": "noise", "env": {"hold": 0.05}, "at": [0.1, 1.0]}
+_swell = {"wave": "noise", "env": {"attack": 0.5, "hold": 0.4, "release": 0.5}, "at": [0.45]}
+for _layer, _warns in (({"wave": "noise", "env": {"hold": 2.0}}, True), ({"wave": "noise", "env": {"hold": 1.6}}, True),
+                       ({"wave": "noise", "env": {"hold": 1.4}, "at": [0.5]}, True),
+                       ({"wave": "noise", "env": {"hold": 2.5}}, False), (_swell, False)):
+    _err = io.StringIO()
+    with contextlib.redirect_stderr(_err):
+        sfx.render({**_bed, "layers": [_layer, _ones]})
+    assert ("WARN render.loop" in _err.getvalue()) == _warns, (_layer, _err.getvalue())
+print(f"ok render.loop seam and level (rain_loop 4 s rendered in {_secs:.1f} s)")
+assert _secs < 30, f"rain_loop took {_secs:.1f} s to render"

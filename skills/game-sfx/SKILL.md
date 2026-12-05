@@ -101,6 +101,8 @@ Proven in review rounds by ear:
 
 You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch plays a WAV. It can be pitched, filtered, enveloped and stacked with synth layers or other samples.
 
+**Weather and water beds are the middle case**: rain, wind, a campfire or a stream heard as a steady loop under the game can come from the synth's texture layers (measured, awaiting an ear check). See [Textures](#textures-rain-wind-fire-water-synth-awaiting-ear-check).
+
 ### Struck objects: modes, partials or samples
 
 | Use | When |
@@ -124,6 +126,54 @@ You can also go **hybrid**: a `"wave": "sample"` layer inside a synth patch play
 **Don't trust the doctor's pitch on `modes` layers**, and don't set `expect.pitch` or `lead` on them. Modes are inharmonic: the tracker locks onto whatever pair of modes looks like harmonics, and that changes as the high modes die. `wood_plate` (1, 1.47, 2.09) looks like harmonics 2, 3, 4 of half the fundamental, so a plain knock reads "rising +12 st"; two glasses read "falling". Judge modal sounds by decay, centroid and hits.
 
 With a material, ring time scales with 1 / frequency: a lower `freq` or a bigger `size` rings longer, as real objects do. Your own `[[ratio, gain_db, t60_s]]` list keeps its T60s whatever the pitch. Ratios come from a list John Bower compiled for the Csound manual; glass and metal damping come from a material-perception study (metal extrapolated past its stimuli); the wood, ceramic and plastic damping values are hand-picked, and the ceramic and plastic ratios are borrowed (sources in `sfx.py`, `MATERIALS`).
+
+### Textures: rain, wind, fire, water (synth, approved by ear)
+
+Ambience textures are thousands of tiny events over a drifting noise floor, which a synth can build: a `grains` layer fires micro-events at random (Poisson) times, `gust` makes filters and levels drift, and `render.loop` makes the loop seamless. The four texture recipes are **measured, not yet approved by ear**: say so when you hand one over, and keep the sample path ready.
+
+| Use a **texture recipe** | Use **samples** |
+|---|---|
+| A steady bed under gameplay: rain, wind, campfire, stream | A hero moment the player listens to: thunder, a roaring blaze, a waterfall close up |
+| Retro, cartoon, stylized games; prototypes | Grounded games, once the user says the synth texture sounds fake |
+| You need variants or a loop of any length cheaply | Cloth, footsteps in water, splashes, creatures (no texture recipe for those) |
+
+| Recipe | What it is | Starts from |
+|---|---|---|
+| `rain_loop` | Broad noise wash (150 Hz-5 kHz) + 900 soft, very short noise drops a second (1.2-6 kHz) that merge into a patter + 4 low, quiet bubble plinks a second. Version 1 (300 sharp drops above 2 kHz, 25 chirps at 1-3 kHz a second) read as a glitch by ear: keep drops dense and soft, chirps rare and low | Audiokinetic's pure-synthesis rain, Farnell's spike rain, van den Doel bubbles |
+| `wind_loop` | Noise band-passed at 800 Hz (q 1) whose cutoff and level gust together + a doorway whistle at 400 Hz (q 40) | Farnell, Designing Sound, Practical 18 |
+| `fire_loop` | 6 soft crackles a second (20-30 ms noise bursts, 400 Hz-3.5 kHz) + 10 quiet spark clicks + hiss above 1 kHz wandering once a second + a driven low roar, closer to Farnell's roar-first mix (lapping 0.6, hiss 0.3, crackles 0.1). Loud, bright crackles read as error ticks by ear | Farnell's fire (SuperCollider port) |
+| `stream_loop` | 170 rising bubble chirps a second at 800-2000 Hz + 50 smaller ones at 2-4.5 kHz + a quiet low wash | Farnell's running water, van den Doel bubbles |
+
+Texture keys (sources and the formulas in `sfx.py`, section "Textures"):
+
+| Key | Meaning |
+|---|---|
+| `grains` | Replaces `wave`: micro-events at random times. `rate` events per second, at most 2000 (a number, or `[[t, value], ...]` for a one-shot that builds or dies away; keep it constant in a loop, or the seam jumps in density). `shape`: `click` (one sample; the layer's `filters` colour it: sparks, ticks), `noise` (white-noise burst fading linearly over `length`: crackles, drops on a hard surface), `ping` (decaying sine at `freq`, T60 = `length`: drips), `chirp` (a bubble: sine at `freq` rising as it rings, decay from the bubble's physics, or a faster one that still dies out by `length` if that is shorter: water, drops in puddles). `freq` (Hz, default [800, 2000]) and `length` (s, default 0.02) take a number or `[lo, hi]`, picked per event (log-uniform). `gain_db` (default 6): each event lands up to that many dB quieter. `rise` (default 0.1, the value van den Doel's listeners preferred): how far a chirp climbs (its start is lowered if needed so the whole sweep stays under 19.8 kHz). The layer's `env`, `filters`, `drive`, `gain_db`, `at` and `jitter` work as usual; `freq`, `wave`, `fm`, `partials`, `modes` are errors on it. |
+| `gust` | On any layer: slow random drift shared by its filters and level. `rate` (Hz, default 0.3): how often it heads somewhere new (wind 0.5, fire hiss 1). `cutoff`: octaves of total swing around every filter's cutoff. `gain_db`: the level moves between that many dB down and full. Layers with the same gust `rate` in one patch move together (one wind drives the body and the whistle); give a layer another rate to move it on its own. |
+| `render.loop` | `true` or a crossfade in seconds, with a fixed `duration`. Renders duration + crossfade and folds the tail over the head with an equal-power crossfade, so noise and grains loop with no click and no level dip. A steady tone or hum (a drone under the wind) must fit the loop in whole periods: it is then crossfaded linearly, with no swell; otherwise it beats or cancels at the seam (a tone half a period off cancels almost to silence in the middle of the crossfade). `true` = min(0.5 s, duration / 4). Anything past duration + crossfade is cut. Without it, a loop wraps its tails onto the start as before (right for gallops; a noise bed longer than the loop would double up). |
+
+Rules for textures:
+- **Make every continuous layer last at least duration + crossfade**: `"env": {"hold": <duration + 0.6>}`. A shorter bed fades in from silence across the crossfade, and `sfx.py` WARNs (`WARN render.loop`).
+- **Place one-shot events after the crossfade** (`at` later than its length): a thunder clap or a log pop inside the first crossfade seconds is faded down with the head (at 0.1 s of a 0.4 s crossfade, about 8 dB quieter).
+- **No `expect.hits`** on textures: the count depends on the seed. Set `centroid`, `lufs` and `duration`, and check them over `--variants 8`.
+- Loops sit at -18 to -20 LUFS. Watch `harsh`: flat white noise between 300 Hz and 5 kHz puts half its energy in 2-5 kHz; darken the bed (low-pass 2 kHz) and keep the bright detail in the sparse events.
+- Read the spectrogram: drops and crackles are thin vertical lines, bubble chirps short rising strokes, gusts slow swells in the top strip.
+
+```json
+{
+  "name": "drizzle_loop",
+  "duration": 4,
+  "render": {"loop": true},
+  "layers": [
+    {"wave": "noise", "env": {"hold": 4.6}, "filters": [{"type": "lowpass", "cutoff": 2000}],
+     "gust": {"rate": 0.3, "cutoff": 0.5, "gain_db": 4}},
+    {"grains": {"rate": 80, "shape": "noise", "length": [0.005, 0.015], "gain_db": 12},
+     "env": {"hold": 4.6}, "filters": [{"type": "highpass", "cutoff": 2000}, {"type": "lowpass", "cutoff": 8000}]}
+  ],
+  "master": {"lufs": -20},
+  "expect": {"duration": [3.9, 4.1], "lufs": [-21, -19]}
+}
+```
 
 ### The foley pattern (proven by ear)
 
@@ -229,7 +279,7 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | Field | Meaning |
 |---|---|
 | `name` | The output file name: `<name>.wav`, or `<name>_01.wav`... with variants (default: the patch file's name). No `/ \ : * ? " < >` or `\|`, no control characters, and not a Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`). |
-| `wave` | `sine` (pure, thin alone), `triangle` (soft), `square` (+`duty`, chiptune), `saw` (buzzy), `noise` (white; shape it with filters), `sample` (a recording, see `file`) |
+| `wave` | `sine` (pure, thin alone), `triangle` (soft), `square` (+`duty`, chiptune), `saw` (buzzy), `noise` (white; shape it with filters), `pluck` (a Karplus-Strong string, see `pluck` below), `sample` (a recording, see `file`) |
 | `file`, `start`, `length` | Sample layers only. `file` is a path relative to the patch, or a **list** of paths: variant *i* uses entry *i* (round-robin). `start` and `length` crop it, in seconds. The pitch of a sample is its playback rate (linear interpolation), so higher also means shorter. Without `env`, the whole sample plays with 1 ms / 10 ms fades. |
 | `freq`, `cutoff` | A number, or `[[t, value], ...]` breakpoints in seconds from the layer start. Sweeps are exponential. Two points with the same `t` make an instant step (arpeggios). `freq` (not `cutoff`) also takes note names: `"C6"`, `"F#5"`, `"Bb4"`, `"A4"` = 440 Hz, mixable with Hz in one breakpoint list. |
 | `key` | `"<tonic> <scale>"`: `major`, `minor`, `major pentatonic`, `minor pentatonic`, `chromatic`. Short forms: `"C pentatonic"` = major pentatonic, `"Am"` = A minor, `"F#m pentatonic"`. Copy it from `SOUND_STYLE.md` into every patch: `sfx.py` WARNs for each held `freq` note (a scalar, a repeated breakpoint value, or a step target; not sweep ends, partials or fm; a `modes` layer counts as holding `freq` / `size`) more than 30 cents from the scale (held = 20 ms or more, counting the last point to the layer's end). It also WARNs when `vary.pitch` is above 0.3 st, because variants would drift off the scale. |
@@ -250,9 +300,61 @@ Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/
 | `jitter` | Per-hit humanizing: ±seconds, ±semitones, ±dB. Layers firing at the same `at` time share the same draw, so stacked layers move together. |
 | `lead` | `true` on the melody layer(s). The doctor tracks pitch on those layers rendered alone, so a louder body or pad under the melody can't decide the direction. Set it whenever the patch stacks notes. Only `sfx.py` can use it: `doctor.py` on the exported WAV tracks the mix, so a re-audit can read differently. |
 | `duration` | Fixed length in seconds, for loops. Leave it null for one-shots: the tail is trimmed at -60 dB. |
+| `grains`, `gust`, `render.loop` | Texture keys: random micro-events, slow filter and level drift, crossfaded seamless loops. See [Textures](#textures-rain-wind-fire-water-synth-awaiting-ear-check). |
 | `master` | Final high-pass (Hz, default 20), loudness target (`lufs`), peak ceiling (`peak_db`, default -1) and `limit_db` (default 6). With `lufs` the sound is set to the target (louder sounds are turned down), but raised at most `limit_db` past the gain that puts its peak on the ceiling; that extra is limited, so no peak passes `peak_db`. A sharp transient that still can't reach the target lands quieter (peak-bound): set `expect.lufs` to what it renders. Without `lufs`, the peak is normalized to `peak_db`. `reverb`: `{"mix": 0.1, "decay": 0.4}` adds a small room (`decay`, the RT60 in seconds, is required). Loops wrap their reverb tail seamlessly. |
 | `vary` | Variant spread: ±semitones for the whole sound, and up to -dB. Only used with `--variants`. |
 | `expect` | What the doctor enforces as FAIL. `pitch`: `rising`, `falling` or `steady` (the net move, ±1 semitone). Ranges `[lo, hi]` for any metric: `duration`, `centroid`, `lufs`, `mmax`, `true_peak_db`, `attack_ms`, `decay_ms`, `hits`, `lead_ms`, `tail_ms`. Always set `pitch` when the sound has a direction, so a wrong sweep can't pass; a chord or stacked notes reads `polyphonic` and isn't checked, so mark the melody `lead`. `allow`: WARNs that are the design, e.g. `["harsh"]` for a bright glint (ids below). |
+
+## Effects, pluck and mutate (v0.7)
+
+Cheap DSP blocks for lo-fi, robot, sci-fi and plucked-string sounds, and `--mutate` for packs of related sounds. All are per layer, all keys are validated like the rest (typos get "did you mean").
+
+**Order inside a layer:** oscillator (or sample, modes, pluck) -> `shape` -> `ring` -> `crush` -> `filters` -> `drive` -> envelope and `gain_db`. The effects come before the filters on purpose: a folder, ring modulator or crusher adds high harmonics and aliasing, and your `lowpass` is what tames them. On a `partials` layer each partial is processed on its own, the same as `drive` and `filters`.
+
+| Key | Meaning |
+|---|---|
+| `crush` | `{"bits": 1-16, "rate": Hz}`. Bitcrusher plus sample-rate reducer for retro and lo-fi. `bits` quantizes to 2^bits - 1 evenly spaced levels from -peak to +peak, relative to the layer's own peak (4 = gritty, 8 = mild; 1 bit is the sign, a square wave); `rate` (100 to 44100) holds each value for 44100 / rate samples (11025 = 4 samples, 8000 = very crunchy). **Aliasing is the point**: nothing band-limits the hold, so it folds back as inharmonic grit, and the doctor's `harsh` or `air` WARN will often fire; say so in `expect.allow` and the description, or lowpass the layer to soften it. Silence stays silent and the layer still ends at zero, so there are no clicks. On a **decaying** source the quantizer is also a gate: once the layer falls below about one level (roughly -6 dB per bit under its own peak, so -24 dB at 4 bits) it goes silent, which shortens a ring-out; use more bits or a sustaining layer if the tail matters. |
+| `ring` | `{"freq": Hz, note or [[t, Hz], ...], "mix": 0-1}`. Ring modulation: a tone at f and a carrier at c become two sidebands at f - c and f + c, with nothing left at f (at `mix` 1). Inharmonic, so robot, sci-fi, metallic; a low carrier (50-150 Hz) buzzes, a high one (1-2 kHz) sounds like a bell. The carrier follows pitch variation like a cutoff does, and on a `partials` layer each partial's carrier is scaled by that partial's ratio too (so the carrier-to-note relationship is the same on every partial; for a fixed carrier put the `ring` on a layer without `partials`). `mix` 0.5-0.7 keeps part of the note, which also keeps the doctor's pitch tracker working (at `mix` 1 it reads the sidebands as a chord: put `lead` on an unmodulated layer). Default `mix` 1. |
+| `shape` | `{"type": "fold" or "hard" or "asym", "amount": 0+}`. Waveshaper, beyond the plain tanh of `drive`. The layer is scaled to +-(1 + amount) of its own peak and bent: `fold` = triangle wavefolder (the peak folds back instead of clipping: bright, metallic, FM-like, odd harmonics); `hard` = clip at +-1 (a corner, so harsher than `drive` at the same amount); `asym` = tanh on the positive half, half-height tanh on the negative (even harmonics: warm to fuzzy). The output is scaled back to the input's peak, so `gain_db` means what it did, and DC (asymmetric curves make it) is removed by a one-pole blocker of about 7 Hz, which is also why a very low layer (under ~100 Hz) loses a little and a long flat-topped clip droops slightly. Default `amount` 1; 3+ is extreme. `drive` is still the right tool for warmth. |
+| `wave: "pluck"` | Karplus-Strong string (a plucked guitar, harp, kalimba-like tick). `freq` is one pitch (Hz or note name, 30 to 8000, no sweep). Settings in `pluck`: `decay` (seconds for the fundamental to fall 60 dB, default 0.6, 0.02-5), `brightness` (0-1, default 0.5: how much of the high end survives each trip round the string; 0 is the classic soft KS, 1 keeps the noise burst's brightness; it is a **minimum**: a high note asked to ring long is eased brighter just enough to do so, since a very dark string above ~2 kHz cannot ring for a second), `position` (0-0.5, default 0 = off: where the string is plucked, as a fraction of its length; 0.5 removes the even harmonics, hollow; small values sound thin and nasal). The default `env` only guards the ends (hold 70% of `decay`, fade the last 30%), the string decays by itself; an `env` key you set replaces just that key. The tuning uses a fractional delay, measured within 1 cent from C3 to C7, so notes stay in `key`. No `fm`, `vibrato`, `detune_cents`, `duty`. |
+
+```json
+{
+  "name": "pluck_demo",
+  "layers": [
+    {"wave": "pluck", "freq": "G4", "pluck": {"decay": 0.8, "brightness": 0.4, "position": 0.2}},
+    {"wave": "saw", "freq": "G4", "env": {"attack": 0.002, "release": 0.12},
+     "ring": {"freq": 90, "mix": 0.5}, "shape": {"type": "asym", "amount": 2},
+     "crush": {"bits": 5, "rate": 11025}, "filters": [{"type": "lowpass", "cutoff": 3000}], "gain_db": -12}
+  ],
+  "master": {"lufs": -20, "peak_db": -1}
+}
+```
+
+### Mutate: a family of related sounds from one patch
+
+`sfx.py patch.json --variants 8 --mutate 0.15` (or `"render": {"mutate": 0.15}` in the patch; the flag overrides it, `--mutate 0` switches it off). For each variant it nudges the patch's own numbers by up to +-15% before rendering, deterministically per seed (`--seed`), like ChipTone's Mutate. A footstep, hit or UI pack from one patch: eight sounds that are clearly cousins, none of them the same.
+
+| | `vary` | `jitter` | `mutate` |
+|---|---|---|---|
+| What moves | the finished sound: pitch (+-semitones) and level (-dB) | each hit of a layer: time, pitch, level | the patch's numbers: freqs and sweep targets, cutoffs, q, envelope times and curve, fm index, vibrato, drive, detune, duty, partial and mode gains, size, damping, strike, pluck decay/brightness/position, crush `rate` (not `bits`), ring carrier and mix, shape `amount` (not `type`), layer gains, `at` times |
+| Timbre changes | no | no | yes (brighter, longer, a different sweep) |
+| Length changes | no | a little (hit times) | yes (envelope times) |
+| Needs | `--variants` | `at` list | `--mutate` |
+
+Use both: mutate for the character of each variant, `vary` for a last small pitch and level shift. Details that matter:
+
+- **Scale.** Frequencies, times, cutoffs, q, rates and sizes are multiplied by a factor from 1 / (1 + amount) to (1 + amount) (0.15 = -13% to +15%, never negative). Gains move by up to amount x 12 dB (0.15 = 1.8 dB). 0-1 values (mix, hardness, position, brightness) move by up to amount x 0.5, and `duty` by up to amount x 0.4, clamped. Cutoffs stay between 20 Hz and 19.8 kHz, notes between 1 Hz and 19.8 kHz (pluck 30-8000). Envelopes still end at zero.
+- **Related, not random.** Times share one patch-wide factor (60%) plus a per-value one. Frequencies (notes, sweep points, ring carriers) share one patch-wide factor (70%) plus a part that is a smooth function of the value's pitch class: the same value, or an octave of it, on another layer moves exactly with it (a `lead` stays on its note, stacked unison and octave layers stay unison and octave), and equal breakpoints inside a sweep stay equal (a held note does not turn into a glide). The intervals **between different notes can still move**, because sweep targets and other pitch classes mutate by their own part (up to about 140 cents at 0.15), so a melody keeps its direction and shape but not exact intervals; use a key (frequencies then stay) when they must hold. Equal values of other curves (cutoff, fm index) also stay equal. `at` times scale together for all layers (they stay in sync) and not at all in a loop (`duration`; a loop layer's own breakpoint times do scale).
+- **Only variants.** A patch with no variants (a one-shot) is always rendered as written, `--mutate` or `render.mutate` or not (the flag then WARNs that it was ignored).
+- **Never changed:** `wave`, the layer count, partial and mode ratios, fm ratio, sample files, `master`, `vary`, `expect`, `key`, `jitter`. A layer that would turn invalid (every mode above Nyquist) keeps its original values. **A patch with a `key` keeps every frequency as written** (notes, sweeps, ring carriers); everything else still mutates, so a keyed pack stays in key, and `sfx.py` still runs the key check on each mutated variant.
+- **Pick the amount by ear and by doctor.** 0.05-0.1 = subtle (a pack that still sounds like one object), 0.15-0.25 = clearly different takes, 0.5+ = another sound. Your `expect` ranges and `key` still describe the original, so a large amount can fail them (a sweep that turns into a steady note, a note off the scale): widen `expect` for the rest. Read the doctor lines of all variants.
+- **Keep a good one:** `--mutate-save` also writes each variant's patch as `<name>_01.json` beside `<name>_01.wav`. It is a normal one-shot patch (no `vary`, sample paths relative to the output folder), so you can edit it or add it to the project; its pitch and level can differ from the WAV by up to `vary.pitch` and `vary.gain_db`, since that random shift is not part of the patch. A round-robin sample list keeps only that variant's file. Noise, pluck excitation and `jitter` come from the seed, so render the saved patch with `--seed N` (N is in its `description`) to get the same take. `--mutate-save` refuses to overwrite a patch you passed in or another file of the same run (`hit.json --variants 2` would otherwise replace a neighbouring `hit_01.json`), and it needs variants.
+
+```bash
+# six cousins of the wood knock, with the patch of every one kept
+python <skill>/scripts/sfx.py skills/game-sfx/recipes/chest_knock_wood.json -o sfx/knock --variants 6 --mutate 0.12 --mutate-save
+```
 
 ## Rules that make SFX sound good
 
@@ -271,7 +373,7 @@ Each style uses one toolset. Use it for every sound in the game so they all feel
 |---|---|---|
 | **Retro / chiptune** | `square` (duty 0.125/0.25/0.5), `triangle`, `noise`; no reverb | Hard pitch steps, arpeggios, short decays |
 | **Cartoon / casual** | `sine` + `fm` (bells, bling), `partials` (wood, xylophone, marimba), `vibrato` (boing, wobble), driven sine thumps; small `reverb` (mix 0.08-0.18) | Round, soft and bouncy. Pitch overshoot and settle. No harsh noise and no square buzz. |
-| **Grounded / realistic** | **Recorded CC0 samples** in the foley pattern (impact + texture + room). Synth layers only as sweeteners (a sub thump, a filtered-noise tail) or for UI | Sounds like a material, not a synth. Procedural foley built from noise and sine thumps (hooves and footsteps, like the `horse_gallop` placeholder) was rejected by ear as toy-like, so don't ship it. The exception is a struck object: `modes` synthesis (`chest_knock_wood`, `metal_drop`, `glass_clink`) passed the ear test. |
+| **Grounded / realistic** | **Recorded CC0 samples** in the foley pattern (impact + texture + room). Synth layers only as sweeteners (a sub thump, a filtered-noise tail) or for UI | Sounds like a material, not a synth. Procedural foley built from noise and sine thumps (hooves and footsteps, like the `horse_gallop` placeholder) was rejected by ear as toy-like, so don't ship it. The exception is a struck object: `modes` synthesis (`chest_knock_wood`, `metal_drop`, `glass_clink`) passed the ear test. Weather and water beds (`rain_loop`, `wind_loop`, `fire_loop`, `stream_loop`) are synth textures that measure right but have **not** had an ear check yet: offer them as beds, say so, and switch to samples if the user hears them as synthetic. |
 
 ## Category recipes
 
@@ -297,6 +399,10 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 | UI error / deny (`ui_error`, awaiting ear check) | Two falling notes, or a buzz at 150-250 Hz (square/saw), 200-300 ms |
 | Laser, retro (`laser_retro`, awaiting ear check) | Saw or square, 1500→300 Hz over 100-250 ms + a 5 ms noise click |
 | Explosion, retro (`explosion_retro`, awaiting ear check) | Noise with low-pass sweeping 3 kHz→200 Hz over 0.8-1.5 s, driven sub sine 60→35 Hz, noise crack at the start (HP 1 kHz, 30 ms), -12 LUFS |
+| Coin, 8-bit lo-fi (`coin_8bit`, approved by ear) | `coin_retro`'s two notes (25% square B5 -> E6) through `crush` 5 bits / 12 kHz, + a triangle octave up at 4 bits; harsh allowed (aliasing is the sound) |
+| Robot blip (`robot_blip`, approved by ear) | Saw E4 -> A4 with `ring` 120 Hz at 60% wet + a quiet clean triangle (the `lead`), low-passed at 3.5 kHz |
+| Harp / pluck (`pluck_harp`, approved by ear) | Four `pluck` strings C5 E5 G5 C6, 70 ms apart, decay ~1 s, brightness 0.4, position 0.2, small room; no `expect.pitch` (the tracker misreads overlapping rings) |
+| Sci-fi zap, folded (`zap_fold`, approved by ear) | Sine 800 -> 150 Hz through `shape` fold (amount 3) at -6 dB, low-passed at 2.2 kHz, over the same clean sine (the `lead`) + a 10 ms noise crack |
 | Power-up, retro (`powerup_retro`, awaiting ear check) | Square or saw sweep 200→1200 Hz over 300-600 ms, or a fast rising arpeggio |
 | Hurt / damage | Square 600→150 Hz over 150 ms + noise burst, a little drive |
 | Death / game over | Square or triangle 600→60 Hz over 0.8-1.2 s, or a slow falling arpeggio |
