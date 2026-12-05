@@ -14,6 +14,7 @@ high-quality preview (OGG) as <id>_<name>.ogg and appends a line to CREDITS.md
 in the output folder. CC0 needs no attribution, but the record keeps the source traceable.
 """
 import argparse
+import http.client
 import json
 import os
 import re
@@ -50,7 +51,7 @@ def call(path, **params):
     except urllib.error.HTTPError as e:  # the message never includes the key
         sys.exit("Freesound refused the API key (check FREESOUND_API_KEY)" if e.code in (401, 403)
                  else f"Freesound answered HTTP {e.code} {e.reason}")
-    except (OSError, ValueError) as e:  # no network, timeout, a reply that is not JSON
+    except (OSError, ValueError, http.client.HTTPException) as e:  # no network, timeout, a cut-off or non-JSON reply
         sys.exit(f"cannot reach Freesound: {getattr(e, 'reason', e)}")
 
 
@@ -69,13 +70,20 @@ def license_label(lic):
 
 
 def download(url, path):
+    """Write to path.part, check the size, then rename: a cut-off download never leaves a file that looks like a sound."""
+    part = path + ".part"
     try:
-        with urllib.request.urlopen(url, timeout=60) as r, open(path, "wb") as f:
+        with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
             shutil.copyfileobj(r, f)
-    except OSError as e:
-        if os.path.exists(path):
-            os.remove(path)  # no half file that looks like a sound
-        sys.exit(f"download of {os.path.basename(path)} failed: {getattr(e, 'reason', e)}")
+            want = r.headers.get("Content-Length")
+        if want is not None and os.path.getsize(part) != int(want):
+            raise OSError(f"got {os.path.getsize(part)} of {want} bytes")
+        os.replace(part, path)
+    except (OSError, http.client.HTTPException) as e:
+        sys.exit(f"download of {os.path.basename(path)} failed: {getattr(e, 'reason', e) or e}")
+    finally:  # also on Ctrl-C
+        if os.path.exists(part):
+            os.remove(part)
 
 
 def search(query="", n=15, max_duration=60, any_license=False, single=False, dry=False, similar_to=None):

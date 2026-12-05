@@ -1292,3 +1292,60 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("preview.py", os.path.join(tmp, "gone.wav"), "-o", os.path.join(tmp, "o3.wav"))
     assert r.returncode == 1 and "no files match" in r.stderr and "Traceback" not in r.stderr, r.stderr
 print("ok preview literal names")
+
+# freesound download: a cut-off body (short Content-Length, IncompleteRead, Ctrl-C) leaves no file and is never "saved"
+import http.client  # noqa: E402
+
+
+class _Resp:
+    def __init__(self, chunks, length, fail=None):
+        self.chunks, self.headers, self.fail = list(chunks), ({"Content-Length": str(length)} if length is not None else {}), fail
+
+    def read(self, n=-1):
+        if self.chunks:
+            return self.chunks.pop(0)
+        if self.fail:
+            raise self.fail
+        return b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    target = os.path.join(tmp, "s.ogg")
+    for resp, kind in ((_Resp([b"x" * 10], 5000), SystemExit), (_Resp([b"x" * 10], None, http.client.IncompleteRead(b"x", 9)), SystemExit),
+                       (_Resp([b"x" * 10], None, KeyboardInterrupt()), KeyboardInterrupt)):
+        urllib.request.urlopen = lambda *a, resp=resp, **k: resp
+        try:
+            fs.download("http://x/s.ogg", target)
+            raise AssertionError("cut-off download accepted")
+        except kind as e:
+            assert kind is KeyboardInterrupt or "failed" in str(e.code), e
+        finally:
+            urllib.request.urlopen = real_open
+        assert os.listdir(tmp) == [], os.listdir(tmp)
+    urllib.request.urlopen = lambda *a, **k: _Resp([b"x" * 10], 10)
+    try:
+        fs.download("http://x/s.ogg", target)
+    finally:
+        urllib.request.urlopen = real_open
+    assert os.listdir(tmp) == ["s.ogg"] and os.path.getsize(target) == 10
+    # get() on a cut-off download: no "saved", no credits line
+    freesound.call = lambda path, **p: dict(snd, license=CC0_NAME)
+    freesound.download = fs.download
+    urllib.request.urlopen = lambda *a, **k: _Resp([b"x"], 99)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            freesound.get([7], os.path.join(tmp, "out"))
+        raise AssertionError("get went on")
+    except SystemExit:
+        pass
+    finally:
+        urllib.request.urlopen = real_open
+    assert "saved" not in buf.getvalue() and not os.path.exists(os.path.join(tmp, "out", "CREDITS.md")), buf.getvalue()
+print("ok freesound cut-off downloads")
