@@ -1251,3 +1251,9 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("doctor.py", e, "--png")
     assert r.returncode == 1 and "silent" in r.stdout and "Traceback" not in r.stderr, r.stdout + r.stderr
 print("ok doctor --png on an empty file")
+
+# doctor: a range flag without A:B is a usage error, not a traceback
+for bad_range in ("0.3", "a:b", "1:2:3", ""):
+    r = _run("doctor.py", "x.wav", "--duration", bad_range)
+    assert r.returncode == 2 and "expects A:B" in r.stderr and "Traceback" not in r.stderr, (bad_range, r.stderr)
+print("ok doctor range flag errors")

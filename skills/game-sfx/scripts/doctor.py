@@ -783,7 +783,14 @@ def main():
     ap.add_argument("--ref-distance", type=float, metavar="MAX", help="with --ref: WARN (id ref) when the distance is above MAX")
     ap.add_argument("--allow", metavar="ID,ID", help=f"let these WARNs through: {', '.join(WARNS)}")
     args = ap.parse_args(glue_ranges(sys.argv[1:]))
-    expect = {k: [float(v) for v in getattr(args, k).split(":")] for k in RANGES if getattr(args, k)}
+    expect = {}
+    for k in RANGES:
+        if getattr(args, k) is not None:
+            try:
+                lo, hi = (float(v) for v in getattr(args, k).split(":"))
+            except ValueError:
+                ap.error(f"--{k} expects A:B (two numbers, e.g. 0.1:0.5), got {getattr(args, k)!r}")
+            expect[k] = [lo, hi]
     if args.pitch:
         expect["pitch"] = args.pitch
     if args.allow:
