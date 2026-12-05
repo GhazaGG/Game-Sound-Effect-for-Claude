@@ -3,6 +3,7 @@
 
   python sfx.py patch.json|"dir/**/*.json" ... [-o OUT_DIR] [--variants N] [--seed S] [--png]
                            [--target mobile|console] [--ogg] [--godot] [--mirror-dirs] [--only a,b]
+                           [--mutate AMOUNT [--mutate-save]]   (variants only: nudge the patch's numbers per variant)
 
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
