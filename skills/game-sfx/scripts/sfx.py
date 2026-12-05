@@ -51,6 +51,10 @@ NUMBERS = {"patch": {"duration"}, "layer": {"duty", "detune_cents", "drive", "ga
 POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb": {"decay"}}
 MIN_ZERO = {"layer": {"start"}}
 
+# --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
+SCHEMA["layer"].update({"crush"})
+SCHEMA["crush"] = {"bits", "rate"}
+
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
            "gain": "gain_db", "volume": "gain_db", "waveform": "wave", "type": "wave", "detune": "detune_cents",
@@ -372,7 +376,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato", "strike"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         at = layer.get("at", [0])
@@ -410,6 +414,7 @@ def validate(patch):
             errors.append(f"{where}: {', '.join(map(repr, crop))} only work{'s' * (len(crop) == 1)} on a sample layer, "
                           'did you mean to add "wave": "sample"?')
         errors += modes_errors(layer, where)
+        errors += fx_errors(layer, where)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
 
@@ -576,6 +581,40 @@ def load_audio(path):
     return _audio[path]
 
 
+# --- v0.7 Package Y: per-layer effects (run after `drive`, before the envelope) ---
+
+def fx_errors(layer, where):
+    """Problems with a layer's effect keys (crush), as messages."""
+    out = []
+    c = layer.get("crush")
+    if isinstance(c, dict):
+        b = c.get("bits", 16)
+        if not (is_num(b) and 1 <= b <= 16 and b == int(b)):
+            out.append(f"{where}.crush.bits: must be a whole number from 1 to 16, got {b!r}")
+        r = c.get("rate", SR)
+        if not (is_num(r) and 100 <= r <= SR):
+            out.append(f"{where}.crush.rate: must be a number from 100 to {SR} Hz (the sample rate it holds each value at), got {r!r}")
+    return out
+
+
+def fx_crush(x, spec):
+    """Bitcrusher + sample-rate reducer. Aliasing is the point: nothing band-limits the hold, so it folds back as
+    inharmonic grit (that is the lo-fi sound; the doctor's `harsh` WARN will often say so, allow it in expect).
+    bits: mid-tread quantizer relative to the layer's own peak, 2^bits levels (0 is a level, so silence stays silent
+    and the layer still ends at zero). rate: hold each value for SR / rate samples (fractional steps average out)."""
+    bits, rate = int(spec.get("bits", 16)), spec.get("rate", SR)
+    peak = max(map(abs, x), default=0) or 1.0
+    m = 2 ** (bits - 1)  # levels -m .. m-1, step peak / m
+    if rate < SR:
+        step, nxt, held, out = SR / rate, 0.0, 0.0, []
+        for i, v in enumerate(x):
+            if i >= nxt:
+                held, nxt = v, nxt + step
+            out.append(held)
+        x = out
+    return [max(-m, min(m - 1, round(v / peak * m))) * peak / m for v in x]
+
+
 def render_layer(layer, rng, pitch, gain_db):
     partials = layer.get("partials")
     if partials:  # [[ratio, gain_db, release_scale?], ...]: additive/modal timbres (wood, bell, metal)
@@ -641,6 +680,9 @@ def render_layer(layer, rng, pitch, gain_db):
     if drive:
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
+
+    if "crush" in layer:
+        x = fx_crush(x, layer["crush"])
 
     g = 10 ** ((layer.get("gain_db", 0) + gain_db) / 20)
     ai, hi = a * SR, (a + h) * SR

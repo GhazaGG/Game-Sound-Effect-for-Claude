@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts"))
 import doctor  # noqa: E402
 import sfx  # noqa: E402
+import test_dsp  # noqa: E402,F401  (Package Y: effects, pluck, mutate; also runs alone)
 
 recipes = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "recipes", "*.json")))
 assert recipes, "no recipes found"
