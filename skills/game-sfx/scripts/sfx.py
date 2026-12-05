@@ -54,6 +54,7 @@ MIN_ZERO = {"layer": {"start"}}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
 WAVES = WAVES + ("pluck",)  # Karplus-Strong string; its own keys are in `pluck`
+SCHEMA["render"].add("mutate")
 SCHEMA["layer"].update({"pluck"})
 SCHEMA["pluck"] = {"decay", "brightness", "position"}
 SCHEMA["layer"].update({"crush", "ring", "shape"})
@@ -349,6 +350,9 @@ def validate(patch):
     n = (patch.get("render") or {}).get("variants", 0) if isinstance(patch.get("render"), dict) else 0
     if isinstance(n, bool) or not isinstance(n, int) or n < 0:
         errors.append(f"render.variants must be an integer >= 0, got {n!r}")
+    mu = patch["render"].get("mutate", 0) if isinstance(patch.get("render"), dict) else 0
+    if not (is_num(mu) and 0 <= mu <= 1):
+        errors.append(f"render.mutate must be a number from 0 to 1 (0.1-0.2 is a family, 0.5+ is a different sound), got {mu!r}")
     if "key" in patch:
         try:
             parse_key(patch["key"])
@@ -868,6 +872,131 @@ def synth(layer, kind, n, pitch, rng):
     return x
 
 
+# --- v0.7 Package Y: mutate ---
+MUTATE_GAIN_DB = 12  # gains move by up to amount * 12 dB: 0.15 -> +-1.8 dB
+
+
+def mutate_patch(patch, amount, seed):
+    """A copy of `patch` with its numbers nudged by up to +-`amount` (ChipTone's Mutate), the same for the same seed.
+
+    How it differs from `vary` and `jitter`: those only move the pitch (+-semitones), the level (dB) and, for jitter,
+    the hit times of the finished sound; the timbre never changes. Mutate rewrites the patch itself before it is
+    rendered: frequencies and sweep targets, filter cutoffs and q, envelope times and curve, fm index, vibrato, drive,
+    detune, duty, partial and mode gains and decays, mode size and damping, strike hardness and position, pluck, crush,
+    ring and shape settings, layer gains and the `at` times. So variants differ in how they sound (brighter, longer, a
+    different sweep), not just how high or loud. Use both: mutate for the character, vary for the final pitch/level.
+
+    Scales: frequencies, times, cutoffs, q, rates and sizes are multiplied by a factor in [1 / (1 + amount), 1 + amount]
+    (log scale, so 0.15 is -13%..+15%, never negative); gains move by +-amount * 12 dB; 0..1 values (duty, mix, hardness,
+    position, brightness) by +-amount * 0.5 (duty 0.2), clamped. Times share a patch-wide factor (60%) with a
+    per-value one (40%), and a curve's values share one factor per curve (60%) with one per point (40%), so stacked
+    layers and a layer's own sweep keep their relationship. `at` times scale together, patch-wide, and not at all in a
+    loop (patch.duration), so layers stay in sync and a loop's seam stays put.
+
+    Never changed: wave, layer count, which keys exist, partial and mode ratios, fm ratio, sample files, strike counts,
+    `at` order, `duration`, `master`, `vary`, `expect`, `key`, `render`, per-layer `jitter`. Frequencies stay in 1 Hz..0.45 * SR
+    (pluck: 30..8000, cutoffs 20 Hz..0.45 * SR); envelopes still end at zero because the renderer ends every layer at 0.
+    A layer that would become invalid (e.g. every mode above Nyquist) keeps its original values. Mutated notes are not
+    snapped back to `key`: keep the amount small (about 0.03, or 0.0) for a keyed pack."""
+    import copy
+    rng = random.Random(f"mutate/{seed}")
+    lg = math.log(1 + amount)
+    tg = rng.uniform(-1, 1)  # one draw for every time in the patch
+
+    def mul(shared=None, share=0.6):  # factor in [1/(1+amount), 1+amount]
+        u = rng.uniform(-1, 1)
+        return math.exp(lg * (u if shared is None else share * shared + (1 - share) * u))
+
+    def tmul():
+        return math.exp(lg * (0.6 * tg + 0.4 * rng.uniform(-1, 1)))
+
+    def add(v, scale, lo, hi):
+        return min(hi, max(lo, v + rng.uniform(-1, 1) * amount * scale))
+
+    def curve(spec, lo=-math.inf, hi=math.inf, times=True):
+        if is_num(spec):
+            return min(hi, max(lo, spec * mul()))
+        shared, tf = rng.uniform(-1, 1), tmul()
+        return [[t * tf if times else t, min(hi, max(lo, v * mul(shared)))] for t, v in spec]
+
+    out = copy.deepcopy(patch)
+    loop = bool(out.get("duration"))
+    at_scale = math.exp(math.log(1 + amount / 2) * tg)
+    for i, layer in enumerate(out["layers"]):
+        orig = copy.deepcopy(layer)
+        if "freq" in layer:
+            hz = freq_hz(layer["freq"])
+            lo, hi = (PLUCK_HZ if layer.get("wave") == "pluck" else (1.0, 0.45 * SR))
+            layer["freq"] = curve(hz, lo, hi)
+        layer["gain_db"] = layer.get("gain_db", 0) + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
+        env = layer.get("env")
+        if env:
+            for k in ("attack", "hold", "release"):
+                if k in env:
+                    env[k] = env[k] * tmul()
+            if "curve" in env:
+                env["curve"] = min(8.0, max(0.3, env["curve"] * mul()))
+        for flt in layer.get("filters", []):
+            flt["cutoff"] = curve(flt["cutoff"], 20.0, 0.45 * SR)
+            if "q" in flt:
+                flt["q"] = min(max(flt["q"], 30.0), max(min(flt["q"], 0.3), flt["q"] * mul()))  # stays in 0.3..30 (or where it was)
+        for k in ("drive", "detune_cents"):
+            if k in layer:
+                layer[k] = layer[k] * mul()
+        if "duty" in layer:
+            layer["duty"] = add(layer["duty"], 0.4, 0.05, 0.95)
+        if isinstance(layer.get("fm"), dict) and "index" in layer["fm"]:
+            layer["fm"]["index"] = curve(layer["fm"]["index"])
+        vib = layer.get("vibrato")
+        if isinstance(vib, dict):
+            if "rate" in vib:
+                vib["rate"] = vib["rate"] * mul()
+            if "depth" in vib:
+                vib["depth"] = curve(vib["depth"])
+        for p in layer.get("partials", []):
+            p[1] = p[1] + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
+            if len(p) > 2:
+                p[2] = p[2] * mul()
+        if "modes" in layer:
+            for k in ("size", "damping"):
+                if k in layer:
+                    layer[k] = layer[k] * mul()
+            if isinstance(layer["modes"], list):
+                for m in layer["modes"]:
+                    m[1] = m[1] + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
+                    m[2] = m[2] * mul()
+            st = layer.get("strike")
+            if isinstance(st, dict):
+                if "hardness" in st:
+                    st["hardness"] = add(st["hardness"], 0.5, 0.0, 1.0)
+                if "position" in st:
+                    st["position"] = add(st["position"], 0.5, 0.05, 0.95)
+        pl = layer.get("pluck")
+        if isinstance(pl, dict):
+            if "decay" in pl:
+                pl["decay"] = min(5.0, max(0.02, pl["decay"] * mul()))
+            if "brightness" in pl:
+                pl["brightness"] = add(pl["brightness"], 0.5, 0.0, 1.0)
+            if pl.get("position"):
+                pl["position"] = add(pl["position"], 0.5, 0.01, 0.5)
+        if isinstance(layer.get("crush"), dict) and "rate" in layer["crush"]:
+            layer["crush"]["rate"] = min(SR, max(100.0, layer["crush"]["rate"] * mul()))
+        if isinstance(layer.get("ring"), dict):
+            layer["ring"]["freq"] = curve(freq_hz(layer["ring"]["freq"]), 1.0, 0.45 * SR)
+            if "mix" in layer["ring"]:
+                layer["ring"]["mix"] = add(layer["ring"]["mix"], 0.5, 0.0, 1.0)
+        if isinstance(layer.get("shape"), dict) and "amount" in layer["shape"]:
+            layer["shape"]["amount"] = layer["shape"]["amount"] * mul()
+        at = layer.get("at")
+        if at and not loop and at == sorted(at):
+            layer["at"] = [t * at_scale for t in at]
+        try:
+            validate({"layers": [layer]})
+        except ValueError:  # e.g. a mode bank pushed over Nyquist: keep this layer as written
+            out["layers"][i] = orig
+    return out
+
+
 def render(patch, seed=0, variant=False, index=0, lead=False):
     """`index` picks the variant's file when a sample layer lists several (round-robin).
     lead=True: only the layers marked "lead", same timing, no master stage (the doctor's pitch source)."""
@@ -1102,6 +1231,7 @@ def run_patch(path, args, out):
         return None
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
+    mut = args.mutate if args.mutate is not None else patch.get("render", {}).get("mutate", 0)
     key_warn = key_warnings(patch) + modal_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
@@ -1139,7 +1269,8 @@ def run_patch(path, args, out):
     res["counts"]["WARN"] += len(key_warn)
     written = []
     for stem, seed, variant, index in jobs:
-        x = render(patch, seed, variant, index)
+        vp = mutate_patch(patch, mut, seed) if mut else patch  # only the numbers change: duration, expect, leads and modes do not
+        x = render(vp, seed, variant, index)
         wav = os.path.join(out, stem + ".wav")
         loop = bool(patch.get("duration"))
         write_wav(wav, x, loop)
@@ -1150,7 +1281,7 @@ def run_patch(path, args, out):
         if variant and "lufs" in expect:  # variants are deliberately up to vary.gain_db quieter
             lo, hi = expect["lufs"]
             expect["lufs"] = [lo - patch.get("vary", {}).get("gain_db", 0), hi]
-        lead = render(patch, seed, variant, index, lead=True) if any(ly.get("lead") for ly in patch["layers"]) else None
+        lead = render(vp, seed, variant, index, lead=True) if any(ly.get("lead") for ly in patch["layers"]) else None
         metrics, issues = doctor.analyze(x, SR, expect, loop, pitch_x=lead)
         print(doctor.report(wav, metrics, issues))
         if args.png:
@@ -1194,6 +1325,8 @@ def main():
     ap.add_argument("-o", "--out", default=".")
     ap.add_argument("--variants", type=lambda s: int(s) if int(s) >= 0 else ap.error("--variants must be 0 or more"), help="render N randomized variants (play at random, never the same twice in a row); overrides the patch's render.variants")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mutate", type=lambda s: float(s) if 0 <= float(s) <= 1 else ap.error("--mutate must be from 0 to 1"),
+                    metavar="AMOUNT", help="per variant, nudge the patch's numbers by up to +-AMOUNT (0.1-0.2 = a family of related sounds); overrides render.mutate")
     ap.add_argument("--png", action="store_true", help="also write a spectrogram PNG per file")
     ap.add_argument("--ogg", action="store_true", help="also write <name>.ogg (Vorbis, needs ffmpeg)")
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")

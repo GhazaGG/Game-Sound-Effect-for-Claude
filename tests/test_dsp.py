@@ -2,6 +2,7 @@
 import math
 import os
 import random
+import shutil
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts"))
@@ -171,6 +172,132 @@ for bad in ({"wave": "pluck", "freq": [[0, 200], [0.1, 400]]}, {"wave": "pluck",
     rejects(bad, "pluck")
 sfx.validate({"layers": [{"wave": "pluck", "freq": "C4", "pluck": {"decay": 1, "brightness": 0.3, "position": 0.2}, "gain_db": -3}]})
 print("ok pluck")
+
+# --- mutate ---
+import copy  # noqa: E402
+import glob  # noqa: E402
+import json  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+RECIPES = os.path.join(ROOT, "skills", "game-sfx", "recipes")
+SFX = os.path.join(ROOT, "skills", "game-sfx", "scripts", "sfx.py")
+recipes = {os.path.basename(p)[:-5]: sfx.load_patch(p) for p in sorted(glob.glob(os.path.join(RECIPES, "*.json")))}
+AMOUNT = 0.3
+LIM = 1 + AMOUNT + 1e-9
+
+
+def within(a, b):  # a mutated number against its original, as a factor (equal zeros pass)
+    return a == b == 0 or (a > 0 and b > 0 and 1 / LIM <= a / b <= LIM)
+
+
+def pts(v):
+    return [v] if isinstance(v, (int, float)) else [p[1] for p in v]
+
+
+for name, patch in recipes.items():
+    before = copy.deepcopy(patch)
+    for seed in range(12):
+        m = sfx.mutate_patch(patch, AMOUNT, seed)
+        sfx.validate(m)  # still a legal patch
+        assert m["layers"] and len(m["layers"]) == len(patch["layers"])
+        for key in ("master", "vary", "expect", "duration", "key", "render", "name"):
+            assert m.get(key) == patch.get(key), (name, key)
+        for lo, lm in zip(patch["layers"], m["layers"]):
+            assert lm.get("wave") == lo.get("wave")
+            assert [r[0] for r in lm["modes"]] == [r[0] for r in lo["modes"]] if isinstance(lo.get("modes"), list) else lm.get("modes") == lo.get("modes")
+            assert [q[0] for q in lm.get("partials", [])] == [q[0] for q in lo.get("partials", [])]  # ratios are identity
+            assert lm.get("file") == lo.get("file") and lm.get("jitter") == lo.get("jitter")
+            assert set(lm) - set(lo) <= {"gain_db"} and set(lo) <= set(lm), (name, set(lm) ^ set(lo))
+            assert abs(lm["gain_db"] - lo.get("gain_db", 0)) <= AMOUNT * sfx.MUTATE_GAIN_DB + 1e-9
+            for k in ("attack", "hold", "release"):  # times: positive factor in range, never negative
+                if k in lo.get("env", {}):
+                    assert lm["env"][k] >= 0 and within(lm["env"][k], lo["env"][k]), (name, k)
+            if "freq" in lo and lm != lo and not lo.get("modes"):
+                fo, fm_ = pts(lo["freq"]), pts(lm["freq"])
+                assert all(1.0 <= v <= 0.45 * SR for v in fm_)
+                if "modes" not in lo and lo.get("wave") != "noise":
+                    assert all(within(a, b) for a, b in zip(fm_, fo)), (name, fo, fm_)
+            for fo, fm_ in zip(lo.get("filters", []), lm.get("filters", [])):
+                assert all(20 <= v <= 0.45 * SR for v in pts(fm_["cutoff"])), (name, fm_)
+            if isinstance(lo.get("freq"), list):  # breakpoint times stay in order, equal times stay equal (instant steps)
+                to, tm = [p[0] for p in lo["freq"]], [p[0] for p in lm["freq"]]
+                assert tm == sorted(tm) and all((a == b) == (c == d) for a, b, c, d in zip(to, to[1:], tm, tm[1:])), (name, tm)
+            assert lm.get("at", [0]) == sorted(lm.get("at", [0])) and len(lm.get("at", [0])) == len(lo.get("at", [0]))
+        assert m == sfx.mutate_patch(patch, AMOUNT, seed), (name, "not deterministic")
+    assert patch == before, (name, "mutate changed its input")
+    assert sfx.mutate_patch(patch, AMOUNT, 1) != sfx.mutate_patch(patch, AMOUNT, 2), name
+    if patch.get("duration"):  # a loop keeps its beat: `at` is not moved
+        assert [ly.get("at") for ly in sfx.mutate_patch(patch, AMOUNT, 5)["layers"]] == [ly.get("at") for ly in patch["layers"]]
+# stacked layers on the same beat stay on the same beat
+walk = sfx.mutate_patch({"layers": [{"at": [0, 0.2, 0.5]}, {"wave": "noise", "at": [0, 0.2, 0.5]}]}, 0.5, 4)
+assert walk["layers"][0]["at"] == walk["layers"][1]["at"] and walk["layers"][0]["at"][0] == 0
+# a mode bank pushed over Nyquist keeps the layer as written (it would be silent)
+edge = {"layers": [{"modes": [[25, 0, 0.3]], "freq": 780}]}
+for seed in range(30):
+    sfx.validate(sfx.mutate_patch(edge, 0.5, seed))
+# the effect and pluck keys mutate and stay valid
+fxp = {"layers": [{"wave": "pluck", "freq": "C4", "pluck": {"decay": 1, "brightness": 0.5, "position": 0.2},
+                   "ring": {"freq": [[0, 200], [0.3, 500]], "mix": 0.5}, "crush": {"bits": 6, "rate": 8000},
+                   "shape": {"type": "fold", "amount": 2}}]}
+for seed in range(10):
+    m = sfx.mutate_patch(fxp, 0.4, seed)
+    sfx.validate(m)
+    ml = m["layers"][0]
+    assert ml["crush"]["bits"] == 6 and ml["shape"]["type"] == "fold" and ml["pluck"]["position"] != 0.2 or seed
+assert sfx.mutate_patch(fxp, 0.4, 0)["layers"][0]["freq"] != sfx.note_hz("C4")
+# rendered, mutated sounds are finite, inside +-1 and end at zero
+for name in ("coin_cartoon", "laser_retro", "glass_clink", "hit_cartoon"):
+    for seed in (0, 1):
+        x = sfx.render(sfx.mutate_patch(recipes[name], 0.2, seed), seed, True)
+        assert max(map(abs, x)) <= 1.0 and abs(x[-1]) < 1e-3 and all(v == v for v in x), name
+# distinct but related: 8 mutated lasers all differ, the average pitch sweep is still the laser's
+xs = [sfx.render(sfx.mutate_patch(recipes["laser_retro"], 0.15, s), s, True) for s in range(8)]
+assert len({tuple(x) for x in xs}) == 8
+vs = [sfx.render(recipes["laser_retro"], s, True) for s in range(8)]
+spread = lambda v: max(map(len, v)) - min(map(len, v))  # noqa: E731
+assert spread(xs) > 2 * spread(vs) + 100, (spread(xs), spread(vs))  # mutate moves envelope times; vary only pitch and level
+print("ok mutate (bounds, determinism, distinctness over all recipes)")
+
+with tempfile.TemporaryDirectory() as tmp:
+    def run(*a):
+        return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8")
+
+    pj = os.path.join(tmp, "laser.json")
+    shutil.copy(os.path.join(RECIPES, "laser_retro.json"), pj)
+    r1 = run(pj, "-o", os.path.join(tmp, "a"), "--variants", "4", "--mutate", "0.15")
+    r2 = run(pj, "-o", os.path.join(tmp, "b"), "--variants", "4", "--mutate", "0.15")
+    assert r1.returncode == 0 and r2.returncode == 0, r1.stdout + r1.stderr
+    wavs = sorted(os.listdir(os.path.join(tmp, "a")))
+    assert wavs == [f"laser_retro_0{i}.wav" for i in range(1, 5)], wavs
+
+    def read(d, f):
+        with open(os.path.join(tmp, d, f), "rb") as fh:
+            return fh.read()
+    assert [read("a", w) for w in wavs] == [read("b", w) for w in wavs]  # same seed, same bytes
+    assert len({read("a", w) for w in wavs}) == 4
+    r3 = run(pj, "-o", os.path.join(tmp, "c"), "--variants", "4")
+    assert [read("c", w) for w in wavs] != [read("a", w) for w in wavs]  # mutate really changes the files
+    # render.mutate in the patch is used; --mutate 0 turns it off again
+    with open(pj, encoding="utf-8") as fh:
+        p = json.load(fh)
+    p["render"] = {"variants": 2, "mutate": 0.15}
+    pj2 = os.path.join(tmp, "laser_m.json")
+    with open(pj2, "w", encoding="utf-8") as fh:
+        json.dump({**p, "name": "laser_retro"}, fh)
+    run(pj2, "-o", os.path.join(tmp, "d"))
+    assert [read("d", w) for w in wavs[:2]] == [read("a", w) for w in wavs[:2]]
+    run(pj2, "-o", os.path.join(tmp, "e"), "--mutate", "0")
+    assert [read("e", w) for w in wavs[:2]] == [read("c", w) for w in wavs[:2]]
+    # bad amounts
+    assert run(pj, "-o", tmp, "--mutate", "1.5").returncode == 2
+    p["render"] = {"mutate": 2}
+    with open(pj2, "w", encoding="utf-8") as fh:
+        json.dump(p, fh)
+    r = run(pj2, "-o", tmp)
+    assert r.returncode == 1 and "render.mutate" in r.stderr, r.stderr
+print("ok mutate on the command line")
 
 if __name__ == "__main__":
     print("test_dsp: all ok")
