@@ -42,7 +42,7 @@ def ffmpeg_decode(path, sr=None):
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr or src_sr), "-f", "s16le", "-"],
                              capture_output=True, check=True).stdout
     except FileNotFoundError:
-        raise AudioError(f"{path}: needs ffmpeg to read (https://ffmpeg.org); 16-bit PCM WAV at 44.1 kHz needs none")
+        raise AudioError(f"{path}: needs ffmpeg to read this format (https://ffmpeg.org); PCM and float WAV at any sample rate need none")
     except (subprocess.CalledProcessError, ValueError, IndexError):
         raise AudioError(f"{path}: not a readable audio file")
     return [v / 32768 for v in struct.unpack(f"<{len(raw) // 2}h", raw)], sr or src_sr, ch

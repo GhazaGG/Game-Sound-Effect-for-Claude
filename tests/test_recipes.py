@@ -1092,7 +1092,7 @@ with tempfile.TemporaryDirectory() as tmp:
         doctor.ffmpeg_decode(junk)
         raise AssertionError("decoded without ffmpeg")
     except doctor.AudioError as e:
-        assert "needs ffmpeg" in str(e) and "44.1 kHz" in str(e), e
+        assert "needs ffmpeg" in str(e) and "any sample rate" in str(e), e
     finally:
         os.environ["PATH"] = old
     os.makedirs(os.path.join(tmp, "p"))
