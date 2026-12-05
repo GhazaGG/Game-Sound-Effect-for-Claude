@@ -1707,6 +1707,12 @@ _hits = sum(1 for v in _a if v)
 assert 1000 - 100 < _hits < 1000 + 100, _hits  # Poisson: 1000 expected, sd ~32
 _c = sfx.grains({**_g, "rate": [[0, 0], [5, 0], [5, 200], [10, 200]]}, 10 * SR, 1.0, random.Random(3))
 assert not any(_c[: 5 * SR]) and 1000 - 100 < sum(1 for v in _c[5 * SR:] if v) < 1000 + 100, "rate curve not followed"
+# a curve that starts near 0 still follows the curve (gaps were once drawn at the rate of the previous event: a
+# 0.2/s start meant a ~5 s first gap, so 0-30 events here instead of ~229). Expected: integral of the log-interpolated
+# curve, 0.2 * 999 / ln(1000) = 28.9 in the first second, + 200 in the second.
+_ramp = {**_g, "rate": [[0, 0.2], [1, 200], [2, 200]]}
+_counts = [sum(1 for v in sfx.grains(_ramp, 2 * SR, 1.0, random.Random(k)) if v) for k in range(10)]
+assert all(229 - 60 < c < 229 + 60 for c in _counts) and abs(sum(_counts) / 10 - 229) < 20, _counts
 for _shape in ("noise", "ping", "chirp"):  # every shape sounds, starts quiet enough not to click, stays finite
     _x = sfx.grains({"rate": 20, "shape": _shape, "length": 0.02}, SR, 1.0, random.Random(4))
     assert any(_x) and all(abs(v) < 20 for v in _x), _shape

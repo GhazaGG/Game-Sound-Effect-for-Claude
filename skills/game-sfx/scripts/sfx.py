@@ -771,8 +771,8 @@ def pick(spec, rng):
 
 
 def grains(g, n, pitch, rng):
-    """n samples of Poisson-timed micro-events (rain drops, crackles, bubbles). The gap to the next event is drawn at
-    the current rate, -ln(U) / rate (exact for a constant rate, close enough when the rate curve moves slowly).
+    """n samples of Poisson-timed micro-events (rain drops, crackles, bubbles). Events follow the `rate` curve
+    exactly, however fast it moves (thinning, see below).
     Shapes, each event at a random level down to -gain_db dB:
       click  one sample, random sign: the layer's filters give it its colour (sparks, ticks)
       noise  white-noise burst, linear decay over `length` (fire crackle, drop on a hard surface)
@@ -784,14 +784,19 @@ def grains(g, n, pitch, rng):
     shape, spread, xi = g.get("shape", "noise"), g.get("gain_db", 6), g.get("rise", 0.1)
     fspec, lspec = g.get("freq", [800, 2000]), g.get("length", 0.02)
     out = [0.0] * n
+    rmax = max(rate, default=0)
+    if rmax <= 0:
+        return out
+    curve = not is_num(g["rate"])
     t = 0.0
     while True:
-        r = rate[min(int(t * SR), n - 1)]
-        t += -math.log(1.0 - rng.random()) / r if r > 0 else 0.01
+        # Thinning (Lewis & Shedler 1979): candidates at the peak rate, each kept with probability rate(t) / peak, an
+        # exact Poisson process for any rate curve. A constant rate keeps every candidate and skips the extra draw.
+        t += -math.log(1.0 - rng.random()) / rmax
         s = int(t * SR)
         if s >= n:
             return out
-        if r <= 0:
+        if curve and rng.random() * rmax >= rate[s]:
             continue
         amp = 10 ** (-rng.uniform(0, spread) / 20)
         if shape == "click":
