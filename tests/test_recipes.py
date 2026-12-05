@@ -96,6 +96,15 @@ for bad_patch, want in (({"master": {"reverb": {"mix": 0.1}}}, 'needs "decay"'),
         assert want in str(e), e
 print("ok value types validated")
 
+# breakpoints out of time order used to render one constant value
+try:
+    sfx.validate({"layers": [{"wave": "sine", "freq": [[0.2, 400], [0, 800]]}]})
+    raise AssertionError("unordered breakpoints accepted")
+except ValueError as e:
+    assert "time order" in str(e), e
+sfx.validate({"layers": [{"wave": "sine", "freq": [[0, 400], [0.1, 400], [0.1, 800]]}]})  # equal times = a step
+print("ok breakpoints in time order")
+
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
 import math  # noqa: E402
 import time  # noqa: E402

@@ -180,6 +180,8 @@ def curve_error(spec, what):
     if num(spec):
         return None
     if isinstance(spec, list) and spec and all(isinstance(p, list) and len(p) == 2 and num(p[0]) and num(p[1]) for p in spec):
+        if any(b[0] < a[0] for a, b in zip(spec, spec[1:])):  # out of order, the curve silently holds one value
+            return f"{what} breakpoints must be in time order (equal times = an instant step), got {spec!r}"
         return None
     return f"{what} must be a number or [[t, value], ...] breakpoints, got {spec!r}"
 
