@@ -1102,3 +1102,38 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("sfx.py", os.path.join(tmp, "p", "*.json"), "-o", os.path.join(tmp, "o"))
     assert r.returncode == 1 and "x.ogg" in r.stderr and os.path.exists(os.path.join(tmp, "o", "b_ok.wav")), r.stdout + r.stderr
 print("ok undecodable file does not end the run")
+
+# 24-bit extensible and float WAVs are read without ffmpeg, and a non-44.1 kHz WAV is resampled without it
+import struct  # noqa: E402
+
+
+def _riff(path, vals, kind, bits, sr, ch=1, extensible=False):
+    w = bits // 8
+    if kind == 3:
+        raw = struct.pack(f"<{len(vals)}{'f' if w == 4 else 'd'}", *vals)
+    else:
+        raw = b"".join(int(v * (2 ** (bits - 1) - 1)).to_bytes(w, "little", signed=True) for v in vals)
+    fmt = struct.pack("<HHIIHH", 0xFFFE if extensible else kind, ch, sr, sr * ch * w, ch * w, bits)
+    if extensible:
+        fmt += struct.pack("<HHIH", 22, bits, 3, kind) + b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(raw)) + b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+                + b"data" + struct.pack("<I", len(raw)) + raw)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    sig = [0.5 * math.sin(i * 0.05) for i in range(4800)]
+    for name, kind, bits, ext in (("p24x", 1, 24, True), ("f32", 3, 32, False), ("f64x", 3, 64, True), ("p16", 1, 16, False)):
+        p = os.path.join(tmp, name + ".wav")
+        _riff(p, sig, kind, bits, 48000, extensible=ext)
+        got, sr, ch = doctor.read_wav(p)
+        assert (sr, ch, len(got)) == (48000, 1, 4800) and max(abs(a - b) for a, b in zip(got, sig)) < 1e-3, (name, sr, ch, len(got))
+    old = os.environ["PATH"]
+    os.environ["PATH"] = ""  # no ffmpeg: 48 kHz must still load at 44.1 kHz
+    try:
+        at = doctor.read_wav_at(os.path.join(tmp, "p24x.wav"), 44100)
+        assert abs(len(at) - 4410) <= 1 and max(abs(at[i] - 0.5 * math.sin(i * 48000 / 44100 * 0.05)) for i in range(0, 4400, 50)) < 0.01
+        assert doctor.resample([], 48000, 44100) == [] and len(doctor.resample([1.0], 48000, 44100)) == 1
+    finally:
+        os.environ["PATH"] = old
+print("ok float/24-bit/extensible WAVs and resampling without ffmpeg")

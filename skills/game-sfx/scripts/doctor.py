@@ -22,7 +22,6 @@ import math
 import os
 import struct
 import sys
-import wave
 import zlib
 
 
@@ -60,24 +59,75 @@ def expand(patterns):
     return out, missing
 
 
-def read_wav(path):
-    """Any audio file -> (mono samples, sample rate, channels). PCM WAV is read natively, the rest via ffmpeg."""
-    try:
-        with wave.open(path, "rb") as w:
-            ch, width, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-            raw = w.readframes(n)
-    except (wave.Error, EOFError):  # float WAV (Audacity's default export), OGG, MP3...
-        return ffmpeg_decode(path)
-    if width == 1:
-        vals = [(b - 128) / 128 for b in raw]
-    elif width == 2:
-        vals = [v / 32768 for v in struct.unpack(f"<{len(raw) // 2}h", raw)]
-    elif width == 3:
-        vals = [int.from_bytes(raw[i:i + 3], "little", signed=True) / 8388608 for i in range(0, len(raw), 3)]
+def riff_pcm(path):
+    """PCM (8/16/24/32-bit) or float (32/64) WAV, also with a WAVE_FORMAT_EXTENSIBLE header -> (interleaved floats,
+    sr, channels), or None for anything else (ADPCM, MP3 in a WAV, not RIFF...). Python 3.8-3.11's wave module
+    rejects the 24-bit and float files most editors export."""
+    with open(path, "rb") as f:
+        buf = f.read()
+    if buf[:4] not in (b"RIFF", b"RF64") or buf[8:12] != b"WAVE":
+        return None
+    pos, fmt, data = 12, None, None
+    while pos + 8 <= len(buf) and data is None:
+        tag, size = buf[pos:pos + 4], struct.unpack("<I", buf[pos + 4:pos + 8])[0]
+        body = buf[pos + 8:pos + 8 + size]  # a cut-off file keeps what is there
+        if tag == b"fmt " and len(body) >= 16:
+            fmt = struct.unpack("<HHIIHH", body[:16])
+            if fmt[0] == 0xFFFE and len(body) >= 26:  # extensible: the real format tag opens the sub-format
+                fmt = (struct.unpack("<H", body[24:26])[0],) + fmt[1:]
+        elif tag == b"data":
+            data = body
+        pos += 8 + size + (size & 1)
+    if not fmt or data is None or fmt[1] < 1:
+        return None
+    kind, ch, sr, bits = fmt[0], fmt[1], fmt[2], fmt[5]
+    w = bits // 8
+    data = data[:len(data) // w * w] if w else b""
+    if kind == 1 and bits in (8, 16, 24, 32):
+        if w == 1:
+            vals = [(b - 128) / 128 for b in data]
+        elif w == 3:
+            vals = [int.from_bytes(data[i:i + 3], "little", signed=True) / 8388608 for i in range(0, len(data), 3)]
+        else:
+            vals = [v / 2 ** (bits - 1) for v in struct.unpack(f"<{len(data) // w}{'h' if w == 2 else 'i'}", data)]
+    elif kind == 3 and bits in (32, 64):
+        vals = list(struct.unpack(f"<{len(data) // w}{'f' if w == 4 else 'd'}", data))
     else:
-        vals = [v / 2147483648 for v in struct.unpack(f"<{len(raw) // 4}i", raw)]
-    mono = [sum(vals[i:i + ch]) / ch for i in range(0, len(vals), ch)]
-    return mono, sr, ch
+        return None
+    return vals, sr, ch
+
+
+def read_wav(path):
+    """Any audio file -> (mono samples, sample rate, channels). PCM and float WAV are read natively, the rest via ffmpeg."""
+    got = riff_pcm(path)
+    if not got:  # ADPCM WAV, OGG, MP3...
+        return ffmpeg_decode(path)
+    vals, sr, ch = got
+    return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals) - ch + 1, ch)], sr, ch
+
+
+def resample(x, sr, to):
+    """Linear interpolation, as sample layers use for pitch. Aliases a little when going down by a lot."""
+    step = sr / to
+    out = []
+    for i in range(int((len(x) - 1) / step) + 1 if x else 0):
+        p = i * step
+        k = int(p)
+        out.append(x[k] + (x[min(k + 1, len(x) - 1)] - x[k]) * (p - k))
+    return out
+
+
+def read_wav_at(path, to):
+    """Mono samples at `to` Hz: ffmpeg's resampler when installed, else linear interpolation (WAV only)."""
+    x, sr, _ = read_wav(path)
+    if sr == to:
+        return x
+    try:
+        return ffmpeg_decode(path, to)[0]
+    except AudioError:
+        if riff_pcm(path) is None:
+            raise
+        return resample(x, sr, to)
 
 
 def biquad(x, b, a):

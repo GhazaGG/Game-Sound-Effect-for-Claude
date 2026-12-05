@@ -17,10 +17,10 @@ Scripts live next to this file (Python 3.8+):
 
 | Script | Job | Needs |
 |---|---|---|
-| `scripts/sfx.py` | Render JSON patches (one, or a whole folder with globs): synth layers, sample layers, or both | stdlib |
-| `scripts/doctor.py` | Check any sound file (level, true peak, pitch direction, hits, loop seam, set loudness) and draw a spectrogram | stdlib; ffmpeg for float WAV, OGG, MP3 |
+| `scripts/sfx.py` | Render JSON patches (one, or a whole folder with globs): synth layers, sample layers, or both | stdlib; ffmpeg only for OGG/MP3 sample layers |
+| `scripts/doctor.py` | Check any sound file (level, true peak, pitch direction, hits, loop seam, set loudness) and draw a spectrogram | stdlib reads PCM and float WAV (16/24/32-bit, any rate); ffmpeg for OGG, MP3 |
 | `scripts/freesound.py` | Search CC0 recordings, find ones that sound like a good find, download | `FREESOUND_API_KEY` |
-| `scripts/slice.py` | Cut clean single hits out of a recording | ffmpeg for non-WAV sources |
+| `scripts/slice.py` | Cut clean single hits out of a recording | stdlib for WAV (any rate, resampled to 44.1 kHz); ffmpeg for OGG, MP3 sources |
 | `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib |
 | `scripts/review.py` | One self-contained HTML page to listen to and judge every sound (Keep/Redo, score, ★ Best, notes, Copy results), every review round side by side | stdlib; ffmpeg to embed OGG |
 
