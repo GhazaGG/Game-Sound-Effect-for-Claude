@@ -135,6 +135,18 @@ for bad_patch, want in (({"master": {"reverb": {"mix": 0.1}}}, 'needs "decay"'),
         assert want in str(e), e
 print("ok value types validated")
 
+# a null or non-object master and non-list layers are errors, not a TypeError inside validate()
+for bad_patch, want in (({"master": None, "layers": [{}]}, "master: expected an object"),
+                        ({"master": "xreverb", "layers": [{}]}, "master: expected an object"),
+                        ({"layers": "abc"}, "'layers' must be a non-empty list"),
+                        ({"layers": {"wave": "sine"}}, "'layers' must be a non-empty list")):
+    try:
+        sfx.validate(bad_patch)
+        raise AssertionError(f"{bad_patch} accepted")
+    except ValueError as e:
+        assert want in str(e), e
+print("ok bad containers validated")
+
 # breakpoints out of time order used to render one constant value
 try:
     sfx.validate({"layers": [{"wave": "sine", "freq": [[0.2, 400], [0, 800]]}]})

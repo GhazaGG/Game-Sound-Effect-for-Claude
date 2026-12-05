@@ -329,8 +329,8 @@ def validate(patch):
     check(patch, "patch", "patch")
     if "name" in patch and (msg := name_error(patch["name"])):
         errors.append(f"name: {msg}")
-    if not patch.get("layers"):
-        errors.append("patch: 'layers' must be a non-empty list")
+    if not (isinstance(patch.get("layers"), list) and patch["layers"]):
+        errors.append(f"patch: 'layers' must be a non-empty list of layer objects, got {patch.get('layers')!r}")
     for name in ("master", "vary", "expect", "render"):
         if name in patch:
             check(patch[name], name, name)
@@ -362,11 +362,11 @@ def validate(patch):
         if a not in doctor.WARNS:
             hint = next(iter(difflib.get_close_matches(str(a), doctor.WARNS, 1)), None)
             errors.append(f"expect.allow: unknown id {a!r}" + (f", did you mean {hint!r}?" if hint else f" (allowed: {', '.join(doctor.WARNS)})"))
-    if "reverb" in patch.get("master", {}):
+    if isinstance(patch.get("master"), dict) and "reverb" in patch["master"]:
         check(patch["master"]["reverb"], "reverb", "master.reverb")
         if isinstance(patch["master"]["reverb"], dict) and "decay" not in patch["master"]["reverb"]:
             errors.append('master.reverb needs "decay" (RT60 in seconds, e.g. 0.4)')
-    for i, layer in enumerate(patch.get("layers") or []):
+    for i, layer in enumerate(patch["layers"] if isinstance(patch.get("layers"), list) else []):
         where = f"layers[{i}]"
         check(layer, "layer", where)
         if not isinstance(layer, dict):
