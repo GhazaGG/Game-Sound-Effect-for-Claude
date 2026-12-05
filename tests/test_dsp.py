@@ -258,6 +258,30 @@ assert len({tuple(x) for x in xs}) == 8
 vs = [sfx.render(recipes["laser_retro"], s, True) for s in range(8)]
 spread = lambda v: max(map(len, v)) - min(map(len, v))  # noqa: E731
 assert spread(xs) > 2 * spread(vs) + 100, (spread(xs), spread(vs))  # mutate moves envelope times; vary only pitch and level
+# stacked layers and held notes keep their relationship; a keyed patch keeps its notes and stays in key
+def cents_between(a, b):
+    return abs(1200 * math.log2(a / b))
+
+
+for seed in range(40):
+    rb = sfx.mutate_patch(recipes["robot_blip"], 0.3, seed)["layers"]
+    assert rb[0]["freq"] == rb[1]["freq"], seed  # the lead keeps matching the modulated layer
+    zf = sfx.mutate_patch(recipes["zap_fold"], 0.3, seed)["layers"]
+    assert zf[1]["freq"] == zf[2]["freq"], seed
+    c8 = sfx.mutate_patch(recipes["coin_8bit"], 0.3, seed)["layers"]
+    for (t0, a), (t1, b) in zip(c8[0]["freq"], c8[1]["freq"]):  # triangle is an octave over the square, at every point
+        assert cents_between(b / a, 2.0) < 3.0, (seed, a, b)  # 2637 vs 2 x 1319: within 3 cents
+    f = sfx.mutate_patch(recipes["coin_retro"], 0.3, seed)["layers"][0]["freq"]
+    assert f[0][1] == f[1][1] and f[0][0] < f[1][0] and f[1][0] == f[2][0] and f[1][1] != f[2][1], f  # held note stays flat
+    cf = sfx.mutate_patch(recipes["coin_cartoon"], 0.3, seed)["layers"]
+    assert all(l["freq"] == cf[0]["freq"] or l.get("wave") == "noise" for l in cf[:1])
+kp = recipes["pluck_harp"]
+assert "key" in kp
+for seed in range(20):
+    mp = sfx.mutate_patch(kp, 0.5, seed)
+    assert [l["freq"] for l in mp["layers"]] == [sfx.note_hz(n) for n in ("C5", "E5", "G5", "C6")], seed
+    assert sfx.key_warnings(mp) == sfx.key_warnings(kp)
+    assert any(a["pluck"] != b["pluck"] for a, b in zip(mp["layers"], kp["layers"]))  # the rest still mutates
 print("ok mutate (bounds, determinism, distinctness over all recipes)")
 
 # every recipe, mutated at several amounts and seeds, renders and goes through the doctor (horse_gallop at 0.15 seed 9 crashed it)

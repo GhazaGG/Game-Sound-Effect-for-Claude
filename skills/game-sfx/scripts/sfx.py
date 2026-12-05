@@ -889,16 +889,21 @@ def mutate_patch(patch, amount, seed):
 
     Scales: frequencies, times, cutoffs, q, rates and sizes are multiplied by a factor in [1 / (1 + amount), 1 + amount]
     (log scale, so 0.15 is -13%..+15%, never negative); gains move by +-amount * 12 dB; 0..1 values (duty, mix, hardness,
-    position, brightness) by +-amount * 0.5 (duty 0.2), clamped. Times share a patch-wide factor (60%) with a
-    per-value one (40%), and a curve's values share one factor per curve (60%) with one per point (40%), so stacked
-    layers and a layer's own sweep keep their relationship. `at` times scale together, patch-wide, and not at all in a
-    loop (patch.duration), so layers stay in sync and a loop's seam stays put.
+    position, brightness) by +-amount * 0.5 (duty by +-amount * 0.4), clamped. Times share a patch-wide factor (60%) with
+    a per-value one (40%). Frequencies (notes, sweep points, ring carriers) share a patch-wide factor (70%) and add 30%
+    that depends only on the value's pitch class: equal values and octaves of one another on different layers move
+    together exactly (stacked layers stay in unison or octaves, `lead` stays on its note), and equal breakpoints inside
+    a sweep stay equal (a held note is not turned into a glide). Other curves (cutoff, fm index, vibrato depth) also keep
+    equal values equal. `at` times scale together, patch-wide, and not at all in a loop (patch.duration), so layers stay
+    in sync and a loop's seam stays put (a loop layer's own breakpoint times do scale).
 
     Never changed: wave, layer count, which keys exist, partial and mode ratios, fm ratio, sample files, strike counts,
     `at` order, `duration`, `master`, `vary`, `expect`, `key`, `render`, per-layer `jitter`. Frequencies stay in 1 Hz..0.45 * SR
     (pluck: 30..8000, cutoffs 20 Hz..0.45 * SR); envelopes still end at zero because the renderer ends every layer at 0.
-    A layer that would become invalid (e.g. every mode above Nyquist) keeps its original values. Mutated notes are not
-    snapped back to `key`: keep the amount small (about 0.03, or 0.0) for a keyed pack."""
+    A layer that would become invalid (e.g. every mode above Nyquist) keeps its original values. A patch with a `key`
+    keeps every frequency as written (notes, sweeps, ring carriers): the rest still mutates, so a keyed pack stays in key.
+    crush bits and shape type are not mutated (only crush rate and shape amount are); crush acts as a gate on decaying
+    sources, see SKILL.md."""
     import copy
     rng = random.Random(f"mutate/{seed}")
     lg = math.log(1 + amount)
@@ -914,12 +919,33 @@ def mutate_patch(patch, amount, seed):
     def add(v, scale, lo, hi):
         return min(hi, max(lo, v + rng.uniform(-1, 1) * amount * scale))
 
-    def curve(spec, lo=-math.inf, hi=math.inf, times=True):
+    def curve(spec, lo=-math.inf, hi=math.inf, factor=None):
+        """A number or [[t, value], ...]. Equal values get equal factors (a held note stays held, not a slide); `factor(v)`
+        overrides how a value is scaled (frequencies, see fmul)."""
         if is_num(spec):
-            return min(hi, max(lo, spec * mul()))
-        shared, tf = rng.uniform(-1, 1), tmul()
-        return [[t * tf if times else t, min(hi, max(lo, v * mul(shared)))] for t, v in spec]
+            return min(hi, max(lo, spec * (factor(spec) if factor else mul())))
+        shared, memo = rng.uniform(-1, 1), {}
+        ts = tuple(t for t, _ in spec)  # the same breakpoint times scale the same on every layer (stacked layers stay in step)
+        if ts not in tmemo:
+            tmemo[ts] = tmul()
+        tf = tmemo[ts]
+        if factor is None:
+            factor = lambda v: memo.setdefault(v, mul(shared))  # noqa: E731
+        return [[t * tf, min(hi, max(lo, v * factor(v)))] for t, v in spec]
 
+    tmemo = {}
+    fphase = rng.uniform(0, 2 * math.pi)
+    fg = rng.uniform(-1, 1)  # one frequency draw for every note in the patch
+
+    def fmul(v):
+        """Frequency factor: 70% patch-wide, 30% a smooth function of the value's pitch class (so the same value, or an octave of it, on
+        another layer or segment moves exactly with it: stacked layers stay unison/octave, held notes stay held).
+        A keyed patch keeps its notes: no frequency moves."""
+        if keyed or v <= 0:
+            return 1.0
+        return math.exp(lg * (0.7 * fg + 0.3 * math.sin(2 * math.pi * (math.log2(v) % 1) + fphase)))
+
+    keyed = "key" in patch
     out = copy.deepcopy(patch)
     loop = bool(out.get("duration"))
     at_scale = math.exp(math.log(1 + amount / 2) * tg)
@@ -928,7 +954,7 @@ def mutate_patch(patch, amount, seed):
         if "freq" in layer:
             hz = freq_hz(layer["freq"])
             lo, hi = (PLUCK_HZ if layer.get("wave") == "pluck" else (1.0, 0.45 * SR))
-            layer["freq"] = curve(hz, lo, hi)
+            layer["freq"] = curve(hz, lo, hi, fmul)
         layer["gain_db"] = layer.get("gain_db", 0) + rng.uniform(-1, 1) * amount * MUTATE_GAIN_DB
         env = layer.get("env")
         if env:
@@ -983,7 +1009,7 @@ def mutate_patch(patch, amount, seed):
         if isinstance(layer.get("crush"), dict) and "rate" in layer["crush"]:
             layer["crush"]["rate"] = min(SR, max(100.0, layer["crush"]["rate"] * mul()))
         if isinstance(layer.get("ring"), dict):
-            layer["ring"]["freq"] = curve(freq_hz(layer["ring"]["freq"]), 1.0, 0.45 * SR)
+            layer["ring"]["freq"] = curve(freq_hz(layer["ring"]["freq"]), 1.0, 0.45 * SR, fmul)
             if "mix" in layer["ring"]:
                 layer["ring"]["mix"] = add(layer["ring"]["mix"], 0.5, 0.0, 1.0)
         if isinstance(layer.get("shape"), dict) and "amount" in layer["shape"]:
@@ -1288,6 +1314,11 @@ def run_patch(path, args, out):
     written = []
     for stem, seed, variant, index in jobs:
         vp = mutate_patch(patch, mut, seed) if mut else patch  # only the numbers change: duration, expect, leads and modes do not
+        if mut:  # a mutated note can drift off the scale: say so per variant (only what the original did not already say)
+            for w in key_warnings(vp):
+                if w not in key_warn:
+                    print(f"WARN {stem}: {w}")
+                    res["counts"]["WARN"] += 1
         x = render(vp, seed, variant, index)
         wav = os.path.join(out, stem + ".wav")
         if args.mutate_save:
