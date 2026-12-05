@@ -62,11 +62,14 @@ def is_cc0(lic):
 
 
 def license_label(lic):
-    """CC0, or what is left of another license: 'by-nc' from a URL, the name itself otherwise."""
+    """CC0, or a short code for another license: 'by-nc' from a URL or from "Attribution NonCommercial"."""
     if is_cc0(lic):
         return "CC0"
     parts = lic.rstrip("/").split("/")
-    return parts[-2] if lic.startswith("http") and len(parts) > 1 else lic
+    if lic.startswith("http") and len(parts) > 1:
+        return parts[-2]
+    short = {"attribution": "by", "noncommercial": "nc", "noderivatives": "nd", "sharealike": "sa"}
+    return "-".join(short.get(w.lower(), w.lower()) for w in lic.split())
 
 
 def download(url, path):
@@ -138,7 +141,7 @@ def main():
         query, like = (args.query, None) if args.cmd == "search" else ("", args.id)
         for r in search(query, args.n, args.max_duration, args.any_license, args.single, args.dry, like):
             lic = license_label(r["license"])
-            print(f"{r['id']:>7}  {r['duration']:6.1f}s  {r['avg_rating']:.1f}*({r['num_ratings']})  {r['num_downloads']:>6}dl  {lic:<6} "
+            print(f"{r['id']:>7}  {r['duration']:6.1f}s  {r['avg_rating']:.1f}*({r['num_ratings']})  {r['num_downloads']:>6}dl  {lic[:8]:<8} "
                   f"{r['name'][:55]}  [{', '.join(r['tags'][:6])}]")
     else:
         get(args.ids, args.out)

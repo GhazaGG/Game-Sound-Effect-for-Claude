@@ -1167,10 +1167,11 @@ import urllib.error  # noqa: E402
 CC0_URL, CC0_NAME, BY_URL = ("https://creativecommons.org/publicdomain/zero/1.0/", "Creative Commons 0",
                              "https://creativecommons.org/licenses/by-nc/4.0/")
 assert freesound.is_cc0(CC0_URL) and freesound.is_cc0(CC0_NAME) and not freesound.is_cc0(BY_URL) and not freesound.is_cc0("Attribution")
-assert [freesound.license_label(v) for v in (CC0_URL, CC0_NAME, BY_URL, "Attribution NonCommercial")] == ["CC0", "CC0", "by-nc", "Attribution NonCommercial"]
+assert [freesound.license_label(v) for v in (CC0_URL, CC0_NAME, BY_URL, "Attribution NonCommercial", "Attribution", "Sampling+")] == ["CC0", "CC0", "by-nc", "by-nc", "by", "sampling+"]
 snd = {"id": 7, "name": "Hoof", "duration": 1.5, "avg_rating": 4.0, "num_ratings": 3, "num_downloads": 9, "tags": ["a"],
        "username": "u", "url": "https://freesound.org/s/7/", "previews": {"preview-hq-ogg": "http://x/7.ogg"}}
-for lic in (CC0_URL, CC0_NAME, BY_URL):
+name_col = []  # the name column must not move with the license text
+for lic in (CC0_URL, CC0_NAME, BY_URL, "Attribution NonCommercial ShareAlike"):
     freesound.call = lambda path, lic=lic, **p: {"results": [dict(snd, license=lic)]} if path == "/search/" else dict(snd, license=lic)
     out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
     old_argv, sys.argv = sys.argv, ["freesound.py", "search", "hoof"]
@@ -1179,13 +1180,15 @@ for lic in (CC0_URL, CC0_NAME, BY_URL):
         out.flush()
         shown = out.buffer.getvalue().decode()
     sys.argv = old_argv
-    assert ("CC0" in shown) == (lic != BY_URL) and "Hoof" in shown, (lic, shown)
+    assert ("CC0" in shown) == (lic in (CC0_URL, CC0_NAME)) and "Hoof" in shown, (lic, shown)
+    name_col.append(shown.index("Hoof"))
+    assert len(set(name_col)) == 1, (lic, shown)
     with tempfile.TemporaryDirectory() as tmp:
         freesound.download = lambda url, path: open(path, "wb").close()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             freesound.get([7], tmp)
-        assert ("not CC0" in buf.getvalue()) == (lic == BY_URL), (lic, buf.getvalue())
+        assert ("not CC0" in buf.getvalue()) == (lic not in (CC0_URL, CC0_NAME)), (lic, buf.getvalue())
 r = _run("freesound.py", "get", "abc")
 assert r.returncode == 2 and "invalid int" in r.stderr, r.stderr
 # a bad key and a dead network are one clean line, and the key is never printed (a fresh module: `call` above is stubbed)
