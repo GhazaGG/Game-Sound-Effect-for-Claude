@@ -10,11 +10,11 @@ so the file is an A/B. Relative levels are kept (one gain for the whole file), a
 timeline of what plays when is printed for the user.
 """
 import argparse
-import glob
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import doctor  # noqa: E402
 import sfx  # noqa: E402
 
 SR = sfx.SR
@@ -28,8 +28,8 @@ PATTERNS = {
 
 
 def files(pattern):
-    found = sorted(glob.glob(pattern))
-    if not found:
+    found = doctor.expand([pattern])[0]  # a literal name like take[2].wav is a file, not a glob
+    if not found or not all(map(os.path.isfile, found)):
         sys.exit(f"no files match {pattern!r}")
     return found
 

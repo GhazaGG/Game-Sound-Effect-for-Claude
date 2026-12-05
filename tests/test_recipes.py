@@ -1278,3 +1278,17 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("preview.py", w, "--repeat", "0", "-o", os.path.join(tmp, "o.wav"))
     assert r.returncode == 2 and "--repeat" in r.stderr and "Traceback" not in r.stderr, r.stderr
 print("ok preview --repeat 0")
+
+# preview opens a literal take[2].wav, still expands globs, and says so when nothing matches
+with tempfile.TemporaryDirectory() as tmp:
+    lit = os.path.join(tmp, "take[2].wav")
+    _tone(lit)
+    r = _run("preview.py", lit, "-o", os.path.join(tmp, "o.wav"))
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o.wav")), r.stdout + r.stderr
+    r = _run("preview.py", os.path.join(tmp, "take*.wav"), "-o", os.path.join(tmp, "o2.wav"))
+    assert r.returncode == 0 and "(1 files)" in r.stdout, r.stdout + r.stderr
+    r = _run("preview.py", os.path.join(tmp, "nope*.wav"), "-o", os.path.join(tmp, "o3.wav"))
+    assert r.returncode == 1 and "no files match" in r.stderr and "Traceback" not in r.stderr, r.stderr
+    r = _run("preview.py", os.path.join(tmp, "gone.wav"), "-o", os.path.join(tmp, "o3.wav"))
+    assert r.returncode == 1 and "no files match" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok preview literal names")
