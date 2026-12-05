@@ -52,9 +52,11 @@ POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb
 MIN_ZERO = {"layer": {"start"}}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
-SCHEMA["layer"].update({"crush", "ring"})
+SCHEMA["layer"].update({"crush", "ring", "shape"})
 SCHEMA["crush"] = {"bits", "rate"}
 SCHEMA["ring"] = {"freq", "mix"}
+SCHEMA["shape"] = {"type", "amount"}
+SHAPES = ("fold", "hard", "asym")
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -377,7 +379,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush", "ring"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush", "ring", "shape"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         at = layer.get("at", [0])
@@ -585,8 +587,17 @@ def load_audio(path):
 # --- v0.7 Package Y: per-layer effects (run after `drive`, before the envelope) ---
 
 def fx_errors(layer, where):
-    """Problems with a layer's effect keys (crush, ring), as messages."""
+    """Problems with a layer's effect keys (crush, ring, shape), as messages."""
+    import difflib
     out = []
+    sh = layer.get("shape")
+    if isinstance(sh, dict):
+        if sh.get("type") not in SHAPES:
+            hint = next(iter(difflib.get_close_matches(str(sh.get("type")), SHAPES, 1)), None)
+            out.append(f"{where}.shape.type: must be one of {SHAPES}, got {sh.get('type')!r}" + (f", did you mean {hint!r}?" if hint else ""))
+        a = sh.get("amount", 1)
+        if not (is_num(a) and a >= 0):
+            out.append(f"{where}.shape.amount: must be a number >= 0 (0 = no change, 1 = default, 5+ = extreme), got {a!r}")
     r = layer.get("ring")
     if isinstance(r, dict):
         try:
@@ -628,6 +639,29 @@ def fx_crush(x, spec):
             out.append(held)
         x = out
     return [max(-m, min(m - 1, round(v / peak * m))) * peak / m for v in x]
+
+
+def fx_shape(x, spec):
+    """Waveshaper, relative to the layer's own peak: the signal is scaled to +-(1 + amount) and run through a curve that
+    stays inside +-1. fold: triangle wavefolder, the peak folds back instead of clipping (bright, metallic, FM-like; odd
+    harmonics only); hard: clip at +-1 (like `drive` but a corner, not a tanh: harsher, more harmonics at the same
+    amount); asym: tanh on the positive half, a half-height tanh on the negative one (even harmonics, warm to fuzzy).
+    The mean is removed (asym, and fold of an off-centre wave, leave DC) and the result is scaled back to the input's
+    peak, so `gain_db` means what it does on an unshaped layer. amount 0 leaves fold and hard unchanged; asym
+    still rounds the peaks (tanh at +-1 is 0.76).
+    `drive` stays the plain tanh."""
+    kind, k = spec["type"], 1 + spec.get("amount", 1)
+    peak = max(map(abs, x), default=0) or 1.0
+    if kind == "fold":
+        y = [2 / math.pi * math.asin(math.sin(math.pi / 2 * v / peak * k)) for v in x]
+    elif kind == "hard":
+        y = [max(-1.0, min(1.0, v / peak * k)) for v in x]
+    else:
+        y = [math.tanh(v / peak * k) if v >= 0 else 0.5 * math.tanh(2 * v / peak * k) for v in x]
+    mean = sum(y) / len(y) if y else 0.0
+    y = [v - mean for v in y]
+    top = max(map(abs, y), default=0) or 1.0
+    return [v * peak / top for v in y]
 
 
 def fx_ring(x, spec, pitch):
@@ -709,6 +743,8 @@ def render_layer(layer, rng, pitch, gain_db):
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
 
+    if "shape" in layer:
+        x = fx_shape(x, layer["shape"])
     if "ring" in layer:
         x = fx_ring(x, layer["ring"], pitch)
     if "crush" in layer:

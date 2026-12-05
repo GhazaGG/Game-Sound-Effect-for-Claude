@@ -81,5 +81,40 @@ for bad in ({}, {"freq": 0}, {"freq": "x"}, {"freq": 300, "mix": 1.5}, {"freq": 
 sfx.validate({"layers": [{"ring": {"freq": "A3", "mix": 0.6}}, {"ring": {"freq": [[0, 100], [0.2, 400]]}}]})
 print("ok ring")
 
+# shape: bounded by the input's peak, DC removed, amount 0 is transparent, and each type adds what it says
+t = tone(200, SR // 4, 0.8)
+for kind in ("fold", "hard", "asym"):
+    for amt in (0.5, 1, 4, 20):
+        y = sfx.fx_shape(t, {"type": kind, "amount": amt})
+        assert max(map(abs, y)) <= 0.8 + 1e-9, (kind, amt, max(map(abs, y)))
+        assert abs(sum(y) / len(y)) < 1e-9, (kind, amt, "DC")
+    if kind != "asym":  # asym at 0 still rounds the peaks (tanh(1) = 0.76)
+        z = sfx.fx_shape(t, {"type": kind, "amount": 0})
+        assert max(abs(a - b) for a, b in zip(t, z)) < 0.02, (kind, "amount 0 changed the signal")
+
+
+def odd(y):
+    return sum(spectrum(y, [200 * h for h in (3, 5)]).values())
+
+
+def even(y):
+    return sum(spectrum(y, [200 * h for h in (2, 4)]).values())
+
+
+sym = sfx.fx_shape(t, {"type": "hard", "amount": 3})
+assert odd(sym) > 0.1 and even(sym) < 0.01, (odd(sym), even(sym))  # symmetric clip: odd harmonics only
+asy = sfx.fx_shape(t, {"type": "asym", "amount": 3})
+assert even(asy) > 0.05, even(asy)  # the lopsided curve adds even harmonics
+fld = sfx.fx_shape(t, {"type": "fold", "amount": 3})
+assert odd(fld) > 0.1 and even(fld) < 0.01  # the fold is odd-symmetric too
+hard_n = sfx.fx_shape(tone(200, 4410, 1.0), {"type": "hard", "amount": 5})
+assert sum(1 for v in hard_n if abs(v) > 0.999) > 0.5 * len(hard_n)  # clipped flat for most of the wave
+r = sfx.render_layer(layer(shape={"type": "asym", "amount": 2}), random.Random(0), 1.0, 0)
+assert abs(r[-1]) < 1e-3 and abs(r[0]) < 1e-3
+for bad in ({}, {"type": "fuzz"}, {"type": "fold", "amount": -1}, {"type": "fold", "amt": 2}, {"type": "flod"}):
+    rejects({"shape": bad}, "shape")
+sfx.validate({"layers": [{"shape": {"type": "asym", "amount": 2}}]})
+print("ok shape")
+
 if __name__ == "__main__":
     print("test_dsp: all ok")
