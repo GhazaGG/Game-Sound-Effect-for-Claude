@@ -1389,3 +1389,14 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("doctor.py", os.path.join(f, "A.wav"), os.path.join(f, ".", "A.wav"), os.path.join(f, "A*.wav"))
     assert r.stdout.count("A.wav") == 1, r.stdout
 print("ok doctor expand dedupe")
+
+# doctor: hit.wav in two folders keeps both PNGs and tells them apart in the header
+with tempfile.TemporaryDirectory() as tmp:
+    for sub in ("a", "b"):
+        os.makedirs(os.path.join(tmp, "col", sub))
+        _tone(os.path.join(tmp, "col", sub, "hit.wav"))
+    r = _run("doctor.py", os.path.join(tmp, "col", "*", "hit.wav"), "--png-dir", os.path.join(tmp, "pv"))
+    assert r.returncode == 0, r.stderr
+    assert all(os.path.exists(os.path.join(tmp, "pv", s, "hit.png")) for s in "ab"), os.listdir(os.path.join(tmp, "pv"))
+    assert os.path.join("a", "hit.wav") in r.stdout and os.path.join("b", "hit.wav") in r.stdout, r.stdout
+print("ok doctor png-dir with clashing names")

@@ -549,14 +549,15 @@ def shape(st):
     return "rising" if st >= 1 else "falling" if st <= -1 else "steady"
 
 
-def report(path, m, issues):
+def report(path, m, issues, name=None):
+    """`name` replaces the file name in the header (doctor.py shows folders when names clash)."""
     if "peak_db" not in m:
         return f"{path}\n  " + "\n  ".join(f"{lv} {msg}" for lv, msg in issues)
     pitch = ("pitch polyphonic (a chord or stacked notes)" if m.get("pitch") == "polyphonic" else
              f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
              if m.get("pitch") else "pitch untracked (noise or too short)") + (" (lead)" if m.get("pitch_lead") else "")
     lines = [
-        f"{os.path.basename(path)}  {m['duration']:.3f}s",
+        f"{name or os.path.basename(path)}  {m['duration']:.3f}s",
         f"  peak {m['peak_db']:.1f} dBFS (true {m['true_peak_db']:.1f}) | {m['lufs']:.1f} LUFS (max momentary {m['mmax']:.1f})"
         f" | crest {m['crest_db']:.1f} dB | centroid {m['centroid']:.0f} Hz",
         f"  energy <80Hz {m['low']:.0%} | 2-5kHz {m['harsh']:.0%} | >16kHz {m['air']:.1%} | silence {m['lead_ms']:.0f} ms",
@@ -838,6 +839,14 @@ def main():
     for pat in missing:
         print(no_match(pat), file=sys.stderr)
     failed, results = bool(missing), []
+    labels = {}
+    if len({os.path.basename(p).lower() for p in files}) < len(files):  # hit.wav in two folders: tell them apart by folder
+        dirs = [os.path.dirname(os.path.abspath(p)) for p in files]
+        try:
+            root = os.path.commonpath(dirs)
+            labels = {p: os.path.relpath(os.path.abspath(p), root) for p in files}
+        except ValueError:  # different drives
+            labels = {p: os.path.abspath(p).replace(":", "").lstrip("\\/") for p in files}
     for path in files:
         try:
             x, sr, ch = read_wav(path)
@@ -847,12 +856,12 @@ def main():
             continue
         loop = args.loop or wav_loop(path) is not None
         m, issues = analyze(x, sr, expect, loop)
-        print(report(path, m, issues) + (f"\n  INFO {'stereo' if ch == 2 else f'{ch}-channel'} file analyzed as mono sum" if ch > 1 else ""))
+        print(report(path, m, issues, labels.get(path)) + (f"\n  INFO {'stereo' if ch == 2 else f'{ch}-channel'} file analyzed as mono sum" if ch > 1 else ""))
         if (args.png or args.png_dir) and x:  # no samples, nothing to draw
             png = os.path.splitext(path)[0] + ".png"
-            if args.png_dir:
-                os.makedirs(args.png_dir, exist_ok=True)
-                png = os.path.join(args.png_dir, os.path.basename(png))
+            if args.png_dir:  # mirrors the folders when names clash, so no PNG overwrites another
+                png = os.path.join(args.png_dir, os.path.splitext(labels.get(path) or os.path.basename(path))[0] + ".png")
+                os.makedirs(os.path.dirname(png), exist_ok=True)
             write_png(x, sr, png, ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
         failed |= any(lv == "FAIL" for lv, _ in issues)
         results.append((path, m))
