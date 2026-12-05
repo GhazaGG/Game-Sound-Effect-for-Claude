@@ -7,6 +7,7 @@
 Every render is followed by a doctor report (see doctor.py). Patch format: SKILL.md.
 """
 import argparse
+import cmath
 import glob
 import json
 import math
@@ -52,6 +53,9 @@ POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb
 MIN_ZERO = {"layer": {"start"}}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
+WAVES = WAVES + ("pluck",)  # Karplus-Strong string; its own keys are in `pluck`
+SCHEMA["layer"].update({"pluck"})
+SCHEMA["pluck"] = {"decay", "brightness", "position"}
 SCHEMA["layer"].update({"crush", "ring", "shape"})
 SCHEMA["crush"] = {"bits", "rate"}
 SCHEMA["ring"] = {"freq", "mix"}
@@ -379,7 +383,7 @@ def validate(patch):
         check(layer, "layer", where)
         if not isinstance(layer, dict):
             continue
-        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush", "ring", "shape"):
+        for name in ("env", "jitter", "fm", "vibrato", "strike", "crush", "ring", "shape", "pluck"):
             if name in layer:
                 check(layer[name], name, f"{where}.{name}")
         at = layer.get("at", [0])
@@ -590,6 +594,25 @@ def fx_errors(layer, where):
     """Problems with a layer's effect keys (crush, ring, shape), as messages."""
     import difflib
     out = []
+    pl = layer.get("pluck")
+    if pl is not None and layer.get("wave") != "pluck":
+        out.append(f'{where}: "pluck" settings only work on a pluck layer, add "wave": "pluck"')
+    if layer.get("wave") == "pluck":
+        clash = [k for k in ("fm", "vibrato", "detune_cents", "duty", "modes", "file") if k in layer]
+        if clash:
+            out.append(f"{where}: a pluck layer makes its own sound, remove {', '.join(map(repr, clash))}")
+        try:
+            f = freq_hz(layer.get("freq", 440))
+        except ValueError:
+            f = None  # already reported by the freq check
+        if f is not None and not (is_num(f) and PLUCK_HZ[0] <= f <= PLUCK_HZ[1]):
+            out.append(f"{where}.freq: a pluck layer needs one pitch from {PLUCK_HZ[0]} to {PLUCK_HZ[1]} Hz (a number or a note "
+                       f"name, no sweep), got {f!r}")
+    if isinstance(pl, dict):
+        for k, lo, hi in (("decay", 0.02, 5.0), ("brightness", 0.0, 1.0), ("position", 0.0, 0.5)):
+            v = pl.get(k, lo if k == "position" else 0.5)
+            if not (is_num(v) and lo <= v <= hi):
+                out.append(f"{where}.pluck.{k}: must be a number from {lo:g} to {hi:g}, got {v!r}")
     sh = layer.get("shape")
     if isinstance(sh, dict):
         if sh.get("type") not in SHAPES:
@@ -639,6 +662,62 @@ def fx_crush(x, spec):
             out.append(held)
         x = out
     return [max(-m, min(m - 1, round(v / peak * m))) * peak / m for v in x]
+
+
+PLUCK_HZ = (30, 8000)  # below 30 Hz the delay line is 1500+ samples of rumble; above 8 kHz it is under 6 samples long
+
+
+def _ap_delay(w, eta):
+    """Phase delay in samples at w rad/sample of the first-order allpass (eta + z^-1) / (1 + eta z^-1)."""
+    z = cmath.exp(-1j * w)
+    return -cmath.phase((eta + z) / (1 + eta * z)) / w
+
+
+def pluck(layer, n, pitch, rng):
+    """Karplus-Strong string, tuned: a delay line of N samples recirculating through a damping filter and a first-order
+    allpass. The loop must last SR / f samples exactly; a plain integer delay is off by up to half a sample, which at
+    C7 (21 samples) is +-24 cents. So N = whole samples, the damping filter's own delay is computed at f, and the allpass
+    coefficient is bisected until the allpass phase delay at f makes up the remaining 0.5-1.5 samples, which gets the
+    fundamental on pitch to a fraction of a cent.
+    decay: seconds for the fundamental to fall 60 dB (the loop gain; brighter notes also lose a bit more to the filter,
+    capped so the loop stays below 1). brightness 0-1: the damping filter y = a x[n] + (1 - a) x[n-1], a = 0.5 + 0.5 b;
+    0 is the classic KS two-point average (soft, high harmonics die first), 1 is no filter (the noise burst rings as is).
+    position 0-0.5: where the string is plucked, as a fraction of its length; the excitation is combed so harmonics at
+    multiples of 1/position vanish (0.5 = no even harmonics, hollow; small = thin, nasal). 0 = no comb.
+    Excitation: white noise from `rng` (so it is deterministic per seed), mean removed. Output peak is 1."""
+    spec = layer.get("pluck", {})
+    f = min(max(freq_hz(layer.get("freq", 440)) * pitch, PLUCK_HZ[0]), PLUCK_HZ[1])
+    decay, bright, pos = spec.get("decay", 0.6), spec.get("brightness", 0.5), spec.get("position", 0.0)
+    a = 0.5 + 0.5 * bright
+    w = 2 * math.pi * f / SR
+    z = a + (1 - a) * cmath.exp(-1j * w)
+    tau_fir = -cmath.phase(z) / w
+    want = SR / f - tau_fir  # samples the delay line + allpass must supply
+    size = int(want - 0.5)
+    lo, hi = -0.9, 0.9  # allpass delay falls as eta rises
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _ap_delay(w, mid) > want - size else (lo, mid)
+    eta = (lo + hi) / 2
+    g = min(0.9999, 10 ** (-3 / (f * decay)) / abs(z))
+    line = [rng.uniform(-1, 1) for _ in range(size)]
+    mean = sum(line) / size
+    line = [v - mean for v in line]
+    k = round(pos * size)
+    if k:
+        line = [line[i] - line[i - k] for i in range(size)]
+    out, i, fir_prev, ap_in, ap_out = [], 0, 0.0, 0.0, 0.0
+    for _ in range(n):
+        y = line[i]
+        out.append(y)
+        fir = a * y + (1 - a) * fir_prev
+        fir_prev = y
+        ap_out = eta * fir + ap_in - eta * ap_out
+        ap_in = fir
+        line[i] = g * ap_out
+        i = i + 1 if i + 1 < size else 0
+    peak = max(map(abs, out), default=0) or 1.0
+    return [v / peak for v in out]
 
 
 def fx_shape(x, spec):
@@ -717,6 +796,9 @@ def render_layer(layer, rng, pitch, gain_db):
                   f"{0.45 * SR:.0f} Hz, the layer is silent", file=sys.stderr)
         ring = max((t for _, _, t in bank), default=0.05)
         env = {"attack": 0.0005, "hold": 0.75 * ring, "release": 0.25 * ring, "curve": 1, **layer.get("env", {})}
+    elif kind == "pluck":  # the loop decays by itself; the env only guards the ends: hold 70% of `decay`, fade the last 30%
+        t60 = layer.get("pluck", {}).get("decay", 0.6)
+        env = {"attack": 0.0005, "hold": 0.7 * t60, "release": 0.3 * t60, "curve": 1, **layer.get("env", {})}
     else:
         env = layer.get("env", {})
     a = max(env.get("attack", 0.002), 0.0005)  # floor = no start click
@@ -765,6 +847,8 @@ def render_layer(layer, rng, pitch, gain_db):
 
 
 def synth(layer, kind, n, pitch, rng):
+    if kind == "pluck":
+        return pluck(layer, n, pitch, rng)
     freqs = sample_curve(layer.get("freq", 440), n, pitch)
     vib = layer.get("vibrato")
     if vib:

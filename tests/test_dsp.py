@@ -116,5 +116,61 @@ for bad in ({}, {"type": "fuzz"}, {"type": "fold", "amount": -1}, {"type": "fold
 sfx.validate({"layers": [{"shape": {"type": "asym", "amount": 2}}]})
 print("ok shape")
 
+def measured_hz(x, hz, skip=0.04, span=0.12):
+    """Pitch of a periodic-ish note: autocorrelation at k periods (k as large as `span` s allows) with parabolic peak
+    interpolation, so the one-sample resolution is divided by k."""
+    k = max(1, int(span * hz))
+    a0, n = int(skip * SR), int(0.08 * SR)
+    lag0 = round(k * SR / hz)
+    acf = {lag: sum(x[a0 + i] * x[a0 + i + lag] for i in range(n)) for lag in (lag0 - 1, lag0, lag0 + 1)}
+    for _ in range(3):  # walk to the local maximum if the first guess was a sample off
+        best = max(acf, key=acf.get)
+        if best != lag0:
+            lag0 = best
+            acf = {lag: acf.get(lag, sum(x[a0 + i] * x[a0 + i + lag] for i in range(n))) for lag in (lag0 - 1, lag0, lag0 + 1)}
+    ym, y0, yp = acf[lag0 - 1], acf[lag0], acf[lag0 + 1]
+    lag = lag0 + 0.5 * (ym - yp) / (ym - 2 * y0 + yp)
+    return k * SR / lag
+
+
+# pluck: Karplus-Strong with a tuned fractional delay, C3..C7 within 2 cents (a plain integer delay is off by
+# up to 24 cents at C7); every brightness; note names; deterministic; ends at zero
+cents = lambda a, b: 1200 * math.log2(a / b)  # noqa: E731
+worst = 0.0
+for note in ("C3", "G3", "C4", "F#4", "C5", "E5", "C6", "A6", "C7"):
+    hz = sfx.note_hz(note)
+    for bright in (0.0, 0.5, 1.0):
+        y = sfx.pluck({"freq": note, "pluck": {"decay": 1.0, "brightness": bright}}, SR // 2, 1.0, random.Random(3))
+        err = cents(measured_hz(y, hz), hz)
+        worst = max(worst, abs(err))
+        assert abs(err) < 2.0, (note, bright, err)
+print(f"ok pluck tuning (worst {worst:.2f} cents over C3..C7 x 3 brightness)")
+a = sfx.pluck({"freq": "A4"}, 5000, 1.0, random.Random(1))
+assert a == sfx.pluck({"freq": "A4"}, 5000, 1.0, random.Random(1)) and a != sfx.pluck({"freq": "A4"}, 5000, 1.0, random.Random(2))
+assert abs(max(map(abs, a)) - 1) < 1e-9
+# pitch (vary) retunes it; the loop never gains energy; decay sets the fall: the fundamental drops 60 dB in ~decay
+y = sfx.pluck({"freq": 220, "pluck": {"decay": 0.5, "brightness": 0.5}}, SR, 2.0, random.Random(0))
+assert abs(cents(measured_hz(y, 440), 440)) < 2.0
+y = sfx.pluck({"freq": 220, "pluck": {"decay": 0.4, "brightness": 1.0}}, SR * 2, 1.0, random.Random(0))
+rms = lambda v: math.sqrt(sum(s * s for s in v) / len(v))  # noqa: E731
+r0, r1 = rms(y[SR // 20: SR // 10]), rms(y[SR // 20 + SR * 4 // 10: SR // 10 + SR * 4 // 10])
+assert 40 < 20 * math.log10(r0 / r1) < 80, 20 * math.log10(r0 / r1)  # 0.4 s later: about 60 dB at brightness 1
+# darker (low brightness) loses its highs sooner: second 100 ms is duller than the first
+bright_hi = lambda v, t: sum(spectrum(v[int(t * SR): int(t * SR) + 4410], [3000, 4000, 5000]).values())  # noqa: E731
+y = sfx.pluck({"freq": 220, "pluck": {"decay": 1.0, "brightness": 0.0}}, SR, 1.0, random.Random(0))
+assert bright_hi(y, 0.3) < 0.3 * bright_hi(y, 0.0)
+# position 0.5 combs out the even harmonics
+y = sfx.pluck({"freq": 200, "pluck": {"decay": 2.0, "brightness": 1.0, "position": 0.5}}, SR // 2, 1.0, random.Random(0))
+sp = spectrum(y[:8820], [200, 400, 600, 800])
+assert sp[400] < 0.1 * sp[200] and sp[800] < 0.1 * sp[200], sp
+r = sfx.render_layer({"wave": "pluck", "freq": "E4"}, random.Random(0), 1.0, 0)
+assert abs(r[-1]) < 1e-3 and abs(r[0]) < 1e-3 and 0.55 < len(r) / SR < 0.65
+for bad in ({"wave": "pluck", "freq": [[0, 200], [0.1, 400]]}, {"wave": "pluck", "freq": 10}, {"wave": "pluck", "freq": 440, "fm": {}},
+            {"wave": "pluck", "pluck": {"brightness": 1.5}}, {"wave": "pluck", "pluck": {"decay": 0}},
+            {"wave": "pluck", "pluck": {"position": 0.9}}, {"wave": "pluck", "pluck": {"damp": 1}}, {"wave": "sine", "pluck": {}}):
+    rejects(bad, "pluck")
+sfx.validate({"layers": [{"wave": "pluck", "freq": "C4", "pluck": {"decay": 1, "brightness": 0.3, "position": 0.2}, "gain_db": -3}]})
+print("ok pluck")
+
 if __name__ == "__main__":
     print("test_dsp: all ok")
