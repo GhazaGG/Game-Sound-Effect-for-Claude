@@ -82,6 +82,8 @@ def main():
     args.sources = sources
     try:
         audio = [sfx.load_audio(p) for p in args.sources]
+    except doctor.AudioError as ex:
+        sys.exit(str(ex))
     except OSError as ex:
         sys.exit(f"{ex.filename}: {ex.strerror or ex}")
     found = [(s, k, h) for s, x in enumerate(audio)

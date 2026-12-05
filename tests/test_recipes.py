@@ -1075,3 +1075,30 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("slice.py", os.path.join(tmp, "gone.wav"), "--list")
     assert r.returncode == 1 and "Traceback" not in r.stderr and "gone.wav" in r.stderr, r.stderr
 print("ok doctor/slice globs and bad paths")
+
+# a file that needs ffmpeg (or is not audio) is reported for that file; the rest of the run goes on
+with tempfile.TemporaryDirectory() as tmp:
+    a, b, junk = (os.path.join(tmp, n) for n in ("a.wav", "b.wav", "x.ogg"))
+    _tone(a)
+    _tone(b)
+    with open(junk, "wb") as f:
+        f.write(b"not audio")
+    r = _run("doctor.py", a, junk, b)
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "x.ogg" in r.stderr, r.stderr
+    assert "a.wav" in r.stdout and "b.wav" in r.stdout, r.stdout
+    old = os.environ["PATH"]
+    os.environ["PATH"] = ""  # no ffmpeg
+    try:
+        doctor.ffmpeg_decode(junk)
+        raise AssertionError("decoded without ffmpeg")
+    except doctor.AudioError as e:
+        assert "needs ffmpeg" in str(e) and "44.1 kHz" in str(e), e
+    finally:
+        os.environ["PATH"] = old
+    os.makedirs(os.path.join(tmp, "p"))
+    for nm, layer in (("a_bad", {"wave": "sample", "file": junk}), ("b_ok", {"wave": "sine"})):
+        with open(os.path.join(tmp, "p", nm + ".json"), "w") as f:
+            json.dump({"layers": [layer]}, f)
+    r = _run("sfx.py", os.path.join(tmp, "p", "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "x.ogg" in r.stderr and os.path.exists(os.path.join(tmp, "o", "b_ok.wav")), r.stdout + r.stderr
+print("ok undecodable file does not end the run")

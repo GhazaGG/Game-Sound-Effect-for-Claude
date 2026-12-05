@@ -26,6 +26,10 @@ import wave
 import zlib
 
 
+class AudioError(ValueError):
+    """A file this script cannot decode; callers report it per file and go on."""
+
+
 def ffmpeg_decode(path, sr=None):
     """Decode anything ffmpeg reads (float WAV, OGG, MP3, FLAC, M4A...) -> (mono samples, sr, channels)."""
     import subprocess
@@ -37,9 +41,9 @@ def ffmpeg_decode(path, sr=None):
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr or src_sr), "-f", "s16le", "-"],
                              capture_output=True, check=True).stdout
     except FileNotFoundError:
-        sys.exit(f"{path}: needs ffmpeg to read (https://ffmpeg.org), or convert it to 16-bit PCM WAV first")
+        raise AudioError(f"{path}: needs ffmpeg to read (https://ffmpeg.org); 16-bit PCM WAV at 44.1 kHz needs none")
     except (subprocess.CalledProcessError, ValueError, IndexError):
-        sys.exit(f"{path}: not a readable audio file")
+        raise AudioError(f"{path}: not a readable audio file")
     return [v / 32768 for v in struct.unpack(f"<{len(raw) // 2}h", raw)], sr or src_sr, ch
 
 
@@ -551,7 +555,10 @@ def ref_load(path):
     """Read the reference once: {"path", "sr", "m", "power"}. Exits with a clear message when unusable."""
     if not os.path.isfile(path):
         sys.exit(f"reference file not found: {path}")
-    x, sr, _ = read_wav(path)
+    try:
+        x, sr, _ = read_wav(path)
+    except (OSError, AudioError) as ex:
+        sys.exit(str(ex))
     m, _ = analyze(x, sr)
     if "peak_db" not in m:
         sys.exit(f"reference {path}: the file is silent")
@@ -732,8 +739,8 @@ def main():
     for path in files:
         try:
             x, sr, ch = read_wav(path)
-        except OSError as ex:  # missing file, a folder, no permission: say so and go on with the rest
-            print(f"{path}: {ex.strerror or ex}", file=sys.stderr)
+        except (OSError, AudioError) as ex:  # missing file, a folder, needs ffmpeg: say so and go on with the rest
+            print(ex if isinstance(ex, AudioError) else f"{path}: {ex.strerror or ex}", file=sys.stderr)
             failed = True
             continue
         loop = args.loop or wav_loop(path) is not None
