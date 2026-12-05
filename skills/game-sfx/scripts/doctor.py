@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Check a sound without listening to it. Python 3.8+ stdlib only.
 
-  python doctor.py sound.wav [more.wav ...] [--png] [--duration A:B] [--centroid A:B] [--lufs A:B]
+  python doctor.py sound.wav [more.wav ...] [--png | --png-dir DIR] [--duration A:B] [--centroid A:B] [--lufs A:B]
                    [--pitch rising|falling|steady] [--loop] [--set] [--allow harsh,flat,...]
                    [--ref example.wav [--ref-distance MAX]]
 
 Prints peak and true peak, loudness, spectrum balance, attack/decay, hit count, pitch direction
 and OK/WARN/FAIL findings. --loop checks the wrap point (automatic for WAVs with a smpl loop);
 --set compares loudness across the files, for variants of one sound. --png writes
-<name>.png: waveform strip on top, log-frequency spectrogram below with dotted
+<name>.png next to each file, --png-dir DIR writes them into DIR instead (use it on a game's audio
+folder: engines import a .png there as a texture, and an existing name.png would be overwritten): waveform strip on top, log-frequency spectrogram below with dotted
 lines at 100 Hz, 1 kHz and 10 kHz, white ticks every 100 ms.
 --ref example.wav adds a "ref:" line per file, the biggest differences from the example after matching
 loudness (e.g. "ref: 3 dB darker above 8 kHz | decay 180 ms shorter | distance 4.2"; see ref_compare for the
@@ -771,6 +772,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
     ap.add_argument("--png", action="store_true")
+    ap.add_argument("--png-dir", metavar="DIR", help="write the PNGs here (implies --png), not next to the audio")
     for key in RANGES:
         ap.add_argument(f"--{key}", metavar="A:B")
     ap.add_argument("--pitch", choices=PITCH_SHAPES, help="FAIL unless the pitch moves this way")
@@ -810,8 +812,12 @@ def main():
         loop = args.loop or wav_loop(path) is not None
         m, issues = analyze(x, sr, expect, loop)
         print(report(path, m, issues) + (f"\n  INFO stereo file analyzed as mono sum" if ch > 1 else ""))
-        if args.png:
-            write_png(x, sr, os.path.splitext(path)[0] + ".png", ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
+        if args.png or args.png_dir:
+            png = os.path.splitext(path)[0] + ".png"
+            if args.png_dir:
+                os.makedirs(args.png_dir, exist_ok=True)
+                png = os.path.join(args.png_dir, os.path.basename(png))
+            write_png(x, sr, png, ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
         failed |= any(lv == "FAIL" for lv, _ in issues)
         results.append((path, m))
     if args.set:

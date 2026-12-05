@@ -1148,3 +1148,13 @@ with tempfile.TemporaryDirectory() as tmp:
         r = _run("doctor.py", w, *form)
         assert "error" not in r.stderr and "Traceback" not in r.stderr and "LUFS" in r.stdout, r.stdout + r.stderr
 print("ok doctor negative A:B ranges")
+
+# doctor --png-dir: PNGs go to that folder, nothing is written next to the audio
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "audio", "z.wav")
+    os.makedirs(os.path.dirname(w))
+    _tone(w)
+    r = _run("doctor.py", w, "--png-dir", os.path.join(tmp, "pv", "sub"))
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "pv", "sub", "z.png")), r.stdout + r.stderr
+    assert os.listdir(os.path.dirname(w)) == ["z.wav"]
+print("ok doctor --png-dir")

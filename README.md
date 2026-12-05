@@ -80,7 +80,7 @@ You can also run the scripts yourself:
 
 ```bash
 python skills/game-sfx/scripts/sfx.py skills/game-sfx/recipes/coin_cartoon.json -o out --variants 4 --png
-python skills/game-sfx/scripts/doctor.py path/to/your/*.wav --png
+python skills/game-sfx/scripts/doctor.py path/to/your/*.wav --png-dir sfx/preview
 
 # straight into a Godot project: 4 variants, OGG, an AudioStreamRandomizer .tres, console loudness
 python skills/game-sfx/scripts/sfx.py skills/game-sfx/recipes/laser_retro.json -o mygame/audio/sfx \
