@@ -753,10 +753,11 @@ def fx_shape(x, spec):
     stays inside +-1. fold: triangle wavefolder, the peak folds back instead of clipping (bright, metallic, FM-like; odd
     harmonics only); hard: clip at +-1 (like `drive` but a corner, not a tanh: harsher, more harmonics at the same
     amount); asym: tanh on the positive half, a half-height tanh on the negative one (even harmonics, warm to fuzzy).
-    The mean is removed (asym, and fold of an off-centre wave, leave DC) and the result is scaled back to the input's
-    peak, so `gain_db` means what it does on an unshaped layer. amount 0 leaves fold and hard unchanged; asym
-    still rounds the peaks (tanh at +-1 is 0.76).
-    `drive` stays the plain tanh."""
+    DC (asym, and fold of an off-centre wave, make it) is removed by a one-pole blocker, about 7 Hz, not by subtracting the
+    mean: a mean taken over a decaying source leaves an offset over the tail and a step at the start. The result is scaled
+    back to the input's peak, so `gain_db` means what it does on an unshaped layer. For a source without DC and above
+    ~100 Hz, amount 0 leaves fold and hard unchanged to within a few percent (a DC input is blocked, like any DC); asym still rounds the peaks
+    (tanh at +-1 is 0.76). `drive` stays the plain tanh."""
     kind, k = spec["type"], 1 + spec.get("amount", 1)
     peak = max(map(abs, x), default=0) or 1.0
     if kind == "fold":
@@ -765,8 +766,10 @@ def fx_shape(x, spec):
         y = [max(-1.0, min(1.0, v / peak * k)) for v in x]
     else:
         y = [math.tanh(v / peak * k) if v >= 0 else 0.5 * math.tanh(2 * v / peak * k) for v in x]
-    mean = sum(y) / len(y) if y else 0.0
-    y = [v - mean for v in y]
+    prev_in = prev_out = 0.0
+    for i, v in enumerate(y):  # y[n] = x[n] - x[n-1] + R y[n-1]
+        prev_out = v - prev_in + 0.999 * prev_out
+        prev_in, y[i] = v, prev_out
     top = max(map(abs, y), default=0) or 1.0
     return [v * peak / top for v in y]
 
