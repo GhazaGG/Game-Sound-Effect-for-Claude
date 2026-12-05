@@ -710,6 +710,14 @@ def pluck(layer, n, pitch, rng):
     line = [rng.uniform(-1, 1) for _ in range(size)]
     mean = sum(line) / size
     line = [v - mean for v in line]
+    # A one-period noise burst has a random fundamental (about 23 dB between seeds), so some takes were loud and bright
+    # and others quiet and thin. Replace the burst's fundamental by one of fixed size (the burst's rms) and random phase.
+    re_ = sum(v * math.cos(2 * math.pi * i / size) for i, v in enumerate(line)) * 2 / size
+    im_ = sum(v * math.sin(2 * math.pi * i / size) for i, v in enumerate(line)) * 2 / size
+    rms = math.sqrt(sum(v * v for v in line) / size)
+    ph = rng.uniform(0, 2 * math.pi)
+    line = [v - re_ * math.cos(2 * math.pi * i / size) - im_ * math.sin(2 * math.pi * i / size)
+            + rms * math.cos(2 * math.pi * i / size + ph) for i, v in enumerate(line)]
     k = round(pos * size)
     if k:
         line = [line[i] - line[i - k] for i in range(size)]

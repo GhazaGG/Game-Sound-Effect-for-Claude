@@ -175,6 +175,12 @@ for bad in ({"wave": "pluck", "freq": [[0, 200], [0.1, 400]]}, {"wave": "pluck",
             {"wave": "pluck", "pluck": {"position": 0.9}}, {"wave": "pluck", "pluck": {"damp": 1}}, {"wave": "sine", "pluck": {}}):
     rejects(bad, "pluck")
 sfx.validate({"layers": [{"wave": "pluck", "freq": "C4", "pluck": {"decay": 1, "brightness": 0.3, "position": 0.2}, "gain_db": -3}]})
+# the fundamental's level no longer depends on the seed (the one-period noise burst used to vary by ~23 dB)
+for note in ("C5", "G5"):
+    hz = sfx.note_hz(note)
+    lv = [20 * math.log10(spectrum(sfx.pluck({"freq": note, "pluck": {"decay": 1.0, "brightness": 0.4}}, 4410, 1.0,
+                                                random.Random(s))[:4410], [hz])[hz]) for s in range(30)]
+    assert max(lv) - min(lv) < 4.0, (note, max(lv) - min(lv))
 print("ok pluck")
 
 # --- mutate ---
