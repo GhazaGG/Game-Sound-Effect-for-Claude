@@ -1,0 +1,23 @@
+{
+  "name": "coin_8bit",
+  "description": "Lo-fi pickup: coin_retro's two-note square pickup (B5 -> E6) run through a 5-bit, 12 kHz crusher. The grit is aliasing from the sample-and-hold (the point of a crusher), so the doctor's harsh WARN is allowed.",
+  "layers": [
+    {
+      "wave": "square", "duty": 0.25,
+      "freq": [[0, 988], [0.06, 988], [0.06, 1319]],
+      "env": {"attack": 0.001, "hold": 0.06, "release": 0.2, "curve": 2.5},
+      "filters": [{"type": "lowpass", "cutoff": 7000}],
+      "crush": {"bits": 5, "rate": 12000}
+    },
+    {
+      "wave": "triangle",
+      "freq": [[0, 1976], [0.06, 1976], [0.06, 2637]],
+      "env": {"attack": 0.001, "hold": 0.06, "release": 0.14, "curve": 3},
+      "gain_db": -12,
+      "crush": {"bits": 4, "rate": 12000}
+    }
+  ],
+  "master": {"lufs": -16, "peak_db": -1, "highpass": 150},
+  "vary": {"pitch": 0.5, "gain_db": 1},
+  "expect": {"pitch": "rising", "duration": [0.2, 0.4], "centroid": [1500, 6000], "allow": ["harsh"]}
+}
