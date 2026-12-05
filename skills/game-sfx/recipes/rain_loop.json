@@ -1,29 +1,30 @@
 {
   "name": "rain_loop",
-  "description": "Synth steady rain loop, AWAITING EAR CHECK: a darker noise bed (200 Hz-2 kHz, slowly drifting, after Audiokinetic's pure-synthesis rain) + dense short noise-burst drops high-passed at 2 kHz (Farnell's spike rain) + sparse rising bubble chirps for drops landing in puddles (van den Doel). 4 s, crossfaded seamless loop.",
+  "description": "Synth steady rain loop: a broad noise wash (150 Hz-5 kHz, slowly drifting, after Audiokinetic's pure-synthesis rain) + very dense, soft, short noise drops low-passed at 6 kHz so they merge into a patter instead of ticking (Farnell's rain) + a few low, quiet bubble plinks for puddles (van den Doel). 4 s, crossfaded seamless loop. v2 after ear check: the first version's high chirps and sharp drops read as a glitch.",
   "duration": 4,
   "render": {"loop": true},
   "layers": [
     {
       "wave": "noise",
       "env": {"attack": 0.01, "hold": 4.6, "release": 0.1},
-      "filters": [{"type": "highpass", "cutoff": 200}, {"type": "lowpass", "cutoff": 2000}],
+      "filters": [{"type": "highpass", "cutoff": 150}, {"type": "lowpass", "cutoff": 5000}],
       "gust": {"rate": 0.3, "cutoff": 0.5, "gain_db": 4},
-      "gain_db": 2
+      "gain_db": 4
     },
     {
-      "grains": {"rate": 300, "shape": "noise", "length": [0.005, 0.015], "gain_db": 12},
+      "grains": {"rate": 900, "shape": "noise", "length": [0.003, 0.008], "gain_db": 10},
       "env": {"attack": 0.002, "hold": 4.6, "release": 0.1},
-      "filters": [{"type": "highpass", "cutoff": 2000}, {"type": "lowpass", "cutoff": 8000}],
-      "gain_db": -2
+      "filters": [{"type": "highpass", "cutoff": 1200}, {"type": "lowpass", "cutoff": 6000}],
+      "gain_db": -6
     },
     {
-      "grains": {"rate": 25, "shape": "chirp", "freq": [1000, 3000], "gain_db": 10},
+      "grains": {"rate": 4, "shape": "chirp", "freq": [500, 1100], "gain_db": 6},
       "env": {"attack": 0.002, "hold": 4.6, "release": 0.1},
-      "gain_db": -2
+      "gain_db": -12,
+      "filters": [{"type": "lowpass", "cutoff": 2500}]
     }
   ],
   "master": {"lufs": -20, "peak_db": -1, "highpass": 100},
   "vary": {"pitch": 1, "gain_db": 1},
-  "expect": {"duration": [3.9, 4.1], "centroid": [1800, 4000], "lufs": [-21, -19]}
+  "expect": {"duration": [3.9, 4.1], "centroid": [1000, 3500], "lufs": [-21, -19]}
 }
