@@ -6,12 +6,18 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts"))
 import doctor  # noqa: E402
 import sfx  # noqa: E402
+import tempfile  # noqa: E402
 
 recipes = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "recipes", "*.json")))
 assert recipes, "no recipes found"
+_seed0 = {}  # seed-0 WAV bytes, for the byte-identical check below (which also proves determinism)
+_tmp0 = tempfile.mkdtemp()
 for path in recipes:
     patch = sfx.load_patch(path)
     x = sfx.render(patch)
+    sfx.write_wav(os.path.join(_tmp0, "x.wav"), x, bool(patch.get("duration")))
+    with open(os.path.join(_tmp0, "x.wav"), "rb") as f:
+        _seed0[path] = f.read()
     m, issues = doctor.analyze(x, sfx.SR, patch.get("expect"), loop=bool(patch.get("duration")))
     bad = [msg for lv, msg in issues if lv != "OK"]
     assert not bad, f"{os.path.basename(path)}: {bad}"
@@ -21,21 +27,23 @@ for path in recipes:
         assert abs(x[-1] - x[0]) < 0.02, f"{path}: click at loop point"
     else:
         assert abs(x[0]) < 1e-3 and abs(x[-1]) < 1e-3, f"{path}: click at boundary"
-    assert x == sfx.render(patch), f"{path}: not deterministic"
     assert sfx.render(patch, 1, True) != sfx.render(patch, 2, True), f"{path}: variants identical"
     print("ok", os.path.basename(path))
 
 # 8 variants of every recipe pass their own expect (seed 0 alone hid coin_cartoon reading falling at seed 7), through
-# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, in parallel, ~15 s.
+# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, 4 at a time (texture renders hold
+# big pure-Python lists; every recipe at once ran a machine low on memory).
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 
 with tempfile.TemporaryDirectory() as tmp:
     _sfx = os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts", "sfx.py")
-    procs = [(p, subprocess.Popen([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
-             for i, p in enumerate(recipes)]
-    done = [(p, proc.communicate()[0], proc.returncode) for p, proc in procs]  # all finish before tmp is removed
+    done = []
+    for k in range(0, len(recipes), 4):
+        procs = [(p, subprocess.Popen([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
+                 for i, p in enumerate(recipes[k:k + 4], k)]
+        done += [(p, proc.communicate()[0], proc.returncode) for p, proc in procs]  # all finish before tmp is removed
 for p, out, rc in done:
     levels = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(("OK", "WARN", "FAIL"))]
     assert rc == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
@@ -43,14 +51,12 @@ print(f"ok {len(recipes)} recipes x 8 variants")
 
 # examples/<name>.wav is each recipe at seed 0, byte for byte: a new engine feature must not move an old sound
 _ex = os.path.join(os.path.dirname(__file__), "..", "examples")
-with tempfile.TemporaryDirectory() as tmp:
-    for path in recipes:
-        name = os.path.splitext(os.path.basename(path))[0]
-        patch = sfx.load_patch(path)
-        out = os.path.join(tmp, name + ".wav")
-        sfx.write_wav(out, sfx.render(patch), bool(patch.get("duration")))
-        with open(out, "rb") as a, open(os.path.join(_ex, name + ".wav"), "rb") as b:
-            assert a.read() == b.read(), f"{name}: render differs from examples/{name}.wav"
+for path in recipes:
+    name = os.path.splitext(os.path.basename(path))[0]
+    with open(os.path.join(_ex, name + ".wav"), "rb") as b:
+        assert _seed0[path] == b.read(), f"{name}: render differs from examples/{name}.wav"
+os.remove(os.path.join(_tmp0, "x.wav"))
+os.rmdir(_tmp0)
 print(f"ok {len(recipes)} recipes byte-identical to examples/")
 
 # doctor catches a classic bad sound: raw square, no envelope, clipped
