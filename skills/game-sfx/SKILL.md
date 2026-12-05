@@ -21,7 +21,7 @@ Scripts live next to this file (Python 3.8+):
 | `scripts/doctor.py` | Check any sound file (level, true peak, pitch direction, hits, loop seam, set loudness) and draw a spectrogram | stdlib reads PCM and float WAV (16/24/32-bit, any rate); ffmpeg for OGG, MP3 |
 | `scripts/freesound.py` | Search CC0 recordings, find ones that sound like a good find, download | `FREESOUND_API_KEY` |
 | `scripts/slice.py` | Cut clean single hits out of a recording | stdlib for WAV (any rate, resampled to 44.1 kHz by a windowed-sinc, the same on every machine); ffmpeg for OGG, MP3 sources |
-| `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib |
+| `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib for WAV (any rate); ffmpeg for OGG, MP3 inputs |
 | `scripts/review.py` | One self-contained HTML page to listen to and judge every sound (Keep/Redo, score, ★ Best, notes, Copy results), every review round side by side | stdlib; ffmpeg to embed OGG |
 
 ## Step 0: know the project (before the first sound)
