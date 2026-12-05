@@ -17,11 +17,11 @@ Scripts live next to this file (Python 3.8+):
 
 | Script | Job | Needs |
 |---|---|---|
-| `scripts/sfx.py` | Render JSON patches (one, or a whole folder with globs): synth layers, sample layers, or both | stdlib |
-| `scripts/doctor.py` | Check any sound file (level, true peak, pitch direction, hits, loop seam, set loudness) and draw a spectrogram | stdlib; ffmpeg for float WAV, OGG, MP3 |
+| `scripts/sfx.py` | Render JSON patches (one, or a whole folder with globs): synth layers, sample layers, or both | stdlib (WAV samples at any rate are resampled to 44.1 kHz by a windowed-sinc, the same on every machine); ffmpeg only for OGG/MP3 sample layers |
+| `scripts/doctor.py` | Check any sound file (level, true peak, pitch direction, hits, loop seam, set loudness) and draw a spectrogram | stdlib reads PCM and float WAV (16/24/32-bit, any rate); ffmpeg for OGG, MP3 |
 | `scripts/freesound.py` | Search CC0 recordings, find ones that sound like a good find, download | `FREESOUND_API_KEY` |
-| `scripts/slice.py` | Cut clean single hits out of a recording | ffmpeg for non-WAV sources |
-| `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib |
+| `scripts/slice.py` | Cut clean single hits out of a recording | stdlib for WAV (any rate, resampled to 44.1 kHz by a windowed-sinc, the same on every machine); ffmpeg for OGG, MP3 sources |
+| `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib for WAV (any rate); ffmpeg for OGG, MP3 inputs |
 | `scripts/review.py` | One self-contained HTML page to listen to and judge every sound (Keep/Redo, score, ★ Best, notes, Copy results), every review round side by side | stdlib; ffmpeg to embed OGG |
 
 ## Step 0: know the project (before the first sound)
@@ -44,7 +44,7 @@ Generic sounds come from not knowing the game. Before designing anything, look f
    | `conf.lua` / `main.lua` | LÖVE | `assets/sfx/` |
    | `import pygame` | Pygame | `assets/sfx/` |
 2. **Identity.** Read the README, design docs and store text. Glance at the sprites and art folder: they show the style better than prose does. Note the theme, mood, setting, world materials (wood, stone, metal, dirt, water, cloth, magic), and the music's key and tempo if there is music.
-3. **Existing sounds.** Run the doctor over them: `doctor.py <audio folder>/*.wav --png`. Keep what works. The good ones show what the project already sounds like.
+3. **Existing sounds.** Run the doctor over them: `doctor.py <audio folder>/*.wav --png-dir sfx/preview`. Keep what works. The good ones show what the project already sounds like.
 4. **Missing sounds.** Grep the game code for gameplay events and for where sounds are already played. Look for jump, land, collect, pickup, coin, hit, hurt, damage, die, attack, shoot, click, button, open, close, win, lose, level, spawn, dash and step. Also look for the engine's play calls: `AudioStreamPlayer`, `PlayOneShot`, `this.sound.play`, `love.audio.play`, `pygame.mixer`. List the events that have no sound yet, ranked by how often the player triggers them.
 5. **Write `sfx/SOUND_STYLE.md`** from [templates/SOUND_STYLE.md](templates/SOUND_STYLE.md). Fill in everything you found, ask only about what you couldn't find (usually just the style, in one question), and show the user the sound list before generating it.
 
@@ -196,7 +196,7 @@ Limits to tell the user about:
 7. **Variants** for anything heard often (footsteps, hits, pickups): `--variants 4` (or `"render": {"variants": 4}` in the patch, so a batch needs no manifest) writes `name_01..04.wav` with pitch/gain variation from the patch's `vary`. Then check they sit together: `doctor.py <out>/name_*.wav --set` flags any variant more than 1.5 dB off the others, which players hear as one step being louder. Play them at random in the game, never the same one twice in a row.
 8. **Wire it up** in the engine (see Delivery) and keep the patch JSON in the repo so the sound can be tweaked later.
 
-Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/*.wav --png`.
+Audit sounds the user already has: `python <skill>/scripts/doctor.py assets/sfx/*.wav --png-dir sfx/preview`.
 
 ## Patch format
 

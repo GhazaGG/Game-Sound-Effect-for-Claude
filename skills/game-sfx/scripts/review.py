@@ -142,7 +142,7 @@ def measure(path, png, cache=None):
     try:
         x, sr, _ = doctor.read_wav(path)
         m = {} if line else doctor.analyze(x, sr)[0]
-    except (SystemExit, Exception) as ex:  # doctor exits on files it cannot decode (float WAV without ffmpeg...)
+    except Exception as ex:  # a file doctor cannot decode (OGG without ffmpeg, a broken header): AudioError or OSError
         print(f"WARN {path}: not measured ({ex})")
         return "not measured", None
     if line:

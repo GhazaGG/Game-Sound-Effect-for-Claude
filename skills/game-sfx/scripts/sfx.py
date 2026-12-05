@@ -572,8 +572,7 @@ _audio = {}
 def load_audio(path):
     """Any audio file -> mono float list at SR. PCM WAV at SR is read natively; anything else needs ffmpeg."""
     if path not in _audio:
-        x, sr, _ = doctor.read_wav(path)
-        _audio[path] = x if sr == SR else doctor.ffmpeg_decode(path, SR)[0]
+        _audio[path] = doctor.read_wav_at(path, SR)
     return _audio[path]
 
 

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Check a sound without listening to it. Python 3.8+ stdlib only.
 
-  python doctor.py sound.wav [more.wav ...] [--png] [--duration A:B] [--centroid A:B] [--lufs A:B]
+  python doctor.py sound.wav [more.wav ...] [--png | --png-dir DIR] [--duration A:B] [--centroid A:B] [--lufs A:B]
                    [--pitch rising|falling|steady] [--loop] [--set] [--allow harsh,flat,...]
                    [--ref example.wav [--ref-distance MAX]]
 
 Prints peak and true peak, loudness, spectrum balance, attack/decay, hit count, pitch direction
 and OK/WARN/FAIL findings. --loop checks the wrap point (automatic for WAVs with a smpl loop);
 --set compares loudness across the files, for variants of one sound. --png writes
-<name>.png: waveform strip on top, log-frequency spectrogram below with dotted
+<name>.png next to each file, --png-dir DIR writes them into DIR instead (use it on a game's audio
+folder: engines import a .png there as a texture, and an existing name.png would be overwritten): waveform strip on top, log-frequency spectrogram below with dotted
 lines at 100 Hz, 1 kHz and 10 kHz, white ticks every 100 ms.
 --ref example.wav adds a "ref:" line per file, the biggest differences from the example after matching
 loudness (e.g. "ref: 3 dB darker above 8 kHz | decay 180 ms shorter | distance 4.2"; see ref_compare for the
@@ -17,12 +18,17 @@ axis (orange = this file, cyan = the ref). The ref file is only read locally.
 """
 import argparse
 import cmath
+import glob
 import math
+import operator
 import os
 import struct
 import sys
-import wave
 import zlib
+
+
+class AudioError(ValueError):
+    """A file this script cannot decode; callers report it per file and go on."""
 
 
 def ffmpeg_decode(path, sr=None):
@@ -36,30 +42,144 @@ def ffmpeg_decode(path, sr=None):
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr or src_sr), "-f", "s16le", "-"],
                              capture_output=True, check=True).stdout
     except FileNotFoundError:
-        sys.exit(f"{path}: needs ffmpeg to read (https://ffmpeg.org), or convert it to 16-bit PCM WAV first")
+        raise AudioError(f"{path}: needs ffmpeg to read this format (https://ffmpeg.org); PCM and float WAV at any sample rate need none")
     except (subprocess.CalledProcessError, ValueError, IndexError):
-        sys.exit(f"{path}: not a readable audio file")
+        raise AudioError(f"{path}: not a readable audio file")
     return [v / 32768 for v in struct.unpack(f"<{len(raw) // 2}h", raw)], sr or src_sr, ch
 
 
-def read_wav(path):
-    """Any audio file -> (mono samples, sample rate, channels). PCM WAV is read natively, the rest via ffmpeg."""
-    try:
-        with wave.open(path, "rb") as w:
-            ch, width, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
-            raw = w.readframes(n)
-    except (wave.Error, EOFError):  # float WAV (Audacity's default export), OGG, MP3...
-        return ffmpeg_decode(path)
-    if width == 1:
-        vals = [(b - 128) / 128 for b in raw]
-    elif width == 2:
-        vals = [v / 32768 for v in struct.unpack(f"<{len(raw) // 2}h", raw)]
-    elif width == 3:
-        vals = [int.from_bytes(raw[i:i + 3], "little", signed=True) / 8388608 for i in range(0, len(raw), 3)]
+def expand(patterns):
+    """Paths and globs (incl. **) -> (files, patterns that matched nothing); Windows shells do not expand globs."""
+    out, missing, seen = [], [], set()
+    for pat in patterns:
+        if glob.has_magic(pat) and not os.path.exists(pat):  # boss[1].wav is a file name
+            hits = [h for h in sorted(glob.glob(pat, recursive=True), key=str.lower) if os.path.isfile(h)]
+            missing += [] if hits else [pat]
+        else:
+            hits = [pat]  # a missing file or a folder fails with its own message when read
+        for h in hits:  # each file once, however it was spelled
+            key = os.path.normcase(os.path.abspath(h))
+            if key not in seen:
+                seen.add(key)
+                out.append(h)
+    return out, missing
+
+
+def folder_hint(path):
+    """A folder passed where a file belongs (Windows says 'Permission denied' for it): say what to pass instead."""
+    if os.path.isdir(path):
+        return f"{path} is a folder, pass a glob like {path.rstrip('/' + os.sep)}/*.wav"
+
+
+def no_match(pat):
+    return f"{pat}: no file matches" + ("\n  [ ] in a glob is a character set: write a literal [ as [[] (e.g. \"take[[]2]/*.wav\")"
+                                       if "[" in pat else "")
+
+
+_GUID_TAIL = b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"  # after the 2-byte format code
+
+
+def riff_pcm(path):
+    """PCM (8/16/24/32-bit) or float (32/64) WAV, also with a WAVE_FORMAT_EXTENSIBLE header or RF64 sizes ->
+    (interleaved floats, sr, channels), or None for anything else (ADPCM, MP3 in a WAV, not RIFF...).
+    Python 3.8-3.11's wave module rejects the 24-bit and float files most editors export."""
+    with open(path, "rb") as f:
+        head = f.read(12)
+        if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+            return None  # OGG, MP3...: do not read the whole file just to say no
+        buf = f.read()
+    pos, fmt, data, ds64 = 0, None, None, None
+    while pos + 8 <= len(buf) and data is None:
+        tag, size = buf[pos:pos + 4], struct.unpack("<I", buf[pos + 4:pos + 8])[0]
+        if tag == b"data" and size == 0xFFFFFFFF and ds64:
+            size = ds64  # RF64: the real data size lives in ds64
+        body = buf[pos + 8:pos + 8 + size]  # a cut-off file keeps what is there
+        if tag == b"fmt " and len(body) >= 16:
+            fmt = struct.unpack("<HHIIHH", body[:16])
+            if fmt[0] == 0xFFFE:  # extensible: the real format code opens the sub-format GUID
+                if len(body) < 40 or body[26:40] != _GUID_TAIL:
+                    return None
+                fmt = (struct.unpack("<H", body[24:26])[0],) + fmt[1:]
+        elif tag == b"ds64" and len(body) >= 16:
+            ds64 = struct.unpack("<Q", body[8:16])[0]
+        elif tag == b"data":
+            data = body
+        pos += 8 + size + (size & 1)
+    if not fmt or data is None or fmt[1] < 1:
+        return None
+    kind, ch, sr, bits = fmt[0], fmt[1], fmt[2], fmt[5]
+    if sr < 1:
+        raise AudioError(f"{path}: the WAV header says sample rate {sr}")
+    w = bits // 8
+    if w and len(data) % w:
+        data = data[:len(data) // w * w]
+    if kind == 1 and bits in (8, 16, 24, 32):
+        if w == 1:
+            vals = [(b - 128) / 128 for b in data]
+        elif w == 3:
+            vals = [int.from_bytes(data[i:i + 3], "little", signed=True) / 8388608 for i in range(0, len(data), 3)]
+        else:
+            inv = 1.0 / 2 ** (bits - 1)  # a power of two: v * inv equals v / 2**(bits-1) exactly, without a pow() per sample
+            vals = [v * inv for v in struct.unpack(f"<{len(data) // w}{'h' if w == 2 else 'i'}", data)]
+    elif kind == 3 and bits in (32, 64):
+        vals = list(struct.unpack(f"<{len(data) // w}{'f' if w == 4 else 'd'}", data))
     else:
-        vals = [v / 2147483648 for v in struct.unpack(f"<{len(raw) // 4}i", raw)]
-    mono = [sum(vals[i:i + ch]) / ch for i in range(0, len(vals), ch)]
-    return mono, sr, ch
+        return None
+    return vals, sr, ch
+
+
+def to_mono(vals, ch):
+    if ch == 2:  # the common case, without a slice per frame
+        return [(a + b) / 2 for a, b in zip(vals[::2], vals[1::2])]
+    return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals) - ch + 1, ch)] if ch > 1 else vals
+
+
+def read_wav(path):
+    """Any audio file -> (mono samples, sample rate, channels). PCM and float WAV are read natively, the rest via ffmpeg."""
+    got = riff_pcm(path)
+    if not got:  # ADPCM WAV, OGG, MP3...
+        return ffmpeg_decode(path)
+    return to_mono(got[0], got[2]), got[1], got[2]
+
+
+def resample(x, sr, to):
+    """Windowed-sinc resampler (Blackman, 32 zero crossings each side, cutoff 97% of the lower Nyquist): going down
+    aliases below -55 dB from 23 kHz up (22.5 kHz returns at -30 dB), going up leaves only faint images. Kernels are tabled per output phase, so it is exact for
+    rational ratios (48000 -> 44100 is 160:147) and fast enough for hits and loops."""
+    if not x or sr == to:
+        return list(x)
+    g = math.gcd(sr, to)
+    a, b = sr // g, to // g  # `a` input samples per `b` output samples
+    if b > 4096:  # odd rates: quantize the phase: pitch error under 0.01 % near 44.1 kHz,
+        # up to ~0.05 % (0.8 cent) for an 11 kHz source
+        a, b = round(sr / to * 4096), 4096
+    wc = min(1.0, b / a) * 0.97  # cutoff as a fraction of the input Nyquist
+    h = int(32 / wc) + 1
+    tables = []
+    for ph in range(b):
+        w = []
+        for j in range(-h + 1, h + 1):
+            d = j - ph / b
+            t = wc * d
+            s = wc * (math.sin(math.pi * t) / (math.pi * t) if t else 1.0)
+            w.append(s * (0.42 + 0.5 * math.cos(math.pi * d / h) + 0.08 * math.cos(2 * math.pi * d / h)) if abs(d) < h else 0.0)
+        tot = sum(w)
+        tables.append([v / tot for v in w])  # unity gain at DC
+    xp = [0.0] * h + list(x) + [0.0] * (h + 1)
+    out = []
+    for i in range(int((len(x) - 1) * b / a) + 1):
+        k, ph = divmod(i * a, b)
+        out.append(sum(map(operator.mul, tables[ph], xp[k + 1:k + 1 + 2 * h])))
+    return out
+
+
+def read_wav_at(path, to):
+    """Mono samples at `to` Hz. WAV it can read is resampled here, so a render is the same on every machine;
+    only what is not PCM/float WAV (OGG, MP3...) goes through ffmpeg."""
+    got = riff_pcm(path)
+    if got is None:
+        return ffmpeg_decode(path, to)[0]
+    return resample(to_mono(got[0], got[2]), got[1], to)
 
 
 def biquad(x, b, a):
@@ -452,14 +572,15 @@ def shape(st):
     return "rising" if st >= 1 else "falling" if st <= -1 else "steady"
 
 
-def report(path, m, issues):
+def report(path, m, issues, name=None):
+    """`name` replaces the file name in the header (doctor.py shows folders when names clash)."""
     if "peak_db" not in m:
         return f"{path}\n  " + "\n  ".join(f"{lv} {msg}" for lv, msg in issues)
     pitch = ("pitch polyphonic (a chord or stacked notes)" if m.get("pitch") == "polyphonic" else
              f"pitch {m['pitch']} {m['pitch_st']:+.1f} st ({m['pitch_from']:.0f}->{m['pitch_to']:.0f} Hz)"
              if m.get("pitch") else "pitch untracked (noise or too short)") + (" (lead)" if m.get("pitch_lead") else "")
     lines = [
-        f"{os.path.basename(path)}  {m['duration']:.3f}s",
+        f"{name or os.path.basename(path)}  {m['duration']:.3f}s",
         f"  peak {m['peak_db']:.1f} dBFS (true {m['true_peak_db']:.1f}) | {m['lufs']:.1f} LUFS (max momentary {m['mmax']:.1f})"
         f" | crest {m['crest_db']:.1f} dB | centroid {m['centroid']:.0f} Hz",
         f"  energy <80Hz {m['low']:.0%} | 2-5kHz {m['harsh']:.0%} | >16kHz {m['air']:.1%} | silence {m['lead_ms']:.0f} ms",
@@ -473,7 +594,7 @@ def report(path, m, issues):
 
 def set_report(results, tolerance=1.5):
     """Loudness spread across a set (variants, one sound family). Files more than `tolerance` dB
-    from the set's median LUFS stand out when the game plays them in turn."""
+    from the set's median LUFS stand out when the game plays them in turn. `results` names are shown as given."""
     import statistics
     vals = {p: m["lufs"] for p, m in results if "lufs" in m}
     if len(vals) < 2:
@@ -481,7 +602,7 @@ def set_report(results, tolerance=1.5):
     mid = statistics.median(vals.values())
     out = [f"set: {len(vals)} files, median {mid:.1f} LUFS, spread {max(vals.values()) - min(vals.values()):.1f} dB"]
     odd = [(p, v - mid) for p, v in vals.items() if abs(v - mid) > tolerance]
-    out += [f"  WARN {os.path.basename(p)} is {d:+.1f} dB off the set: change its gain by {-d:+.1f} dB" for p, d in odd]
+    out += [f"  WARN {p} is {d:+.1f} dB off the set: change its gain by {-d:+.1f} dB" for p, d in odd]
     return "\n".join(out + ([] if odd else [f"  OK every file within {tolerance} dB of the median"]))
 
 
@@ -537,7 +658,10 @@ def ref_load(path):
     """Read the reference once: {"path", "sr", "m", "power"}. Exits with a clear message when unusable."""
     if not os.path.isfile(path):
         sys.exit(f"reference file not found: {path}")
-    x, sr, _ = read_wav(path)
+    try:
+        x, sr, _ = read_wav(path)
+    except (OSError, AudioError) as ex:
+        sys.exit(str(ex))
     m, _ = analyze(x, sr)
     if "peak_db" not in m:
         sys.exit(f"reference {path}: the file is silent")
@@ -682,11 +806,27 @@ def write_png(x, sr, path, cols=400, wave_h=48, spec_h=200, size=512, ref=None):
                 + chunk_(b"IDAT", zlib.compress(b"".join(b"\x00" + row for row in rows), 9)) + chunk_(b"IEND", b""))
 
 
+RANGES = ("duration", "centroid", "lufs")
+
+
+def glue_ranges(argv):
+    """`--lufs -20:-14` -> `--lufs=-20:-14`: argparse takes a value that starts with '-' for another flag."""
+    out = []
+    for i, a in enumerate(argv):
+        if i and argv[i - 1] in [f"--{k}" for k in RANGES]:
+            out[-1] += "=" + a
+        else:
+            out.append(a)
+    return out
+
+
 def main():
+    getattr(sys.stdout, "reconfigure", lambda **k: None)(errors="replace")  # paths may hold characters a console cannot print; a captured stdout has no reconfigure
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
     ap.add_argument("--png", action="store_true")
-    for key in ("duration", "centroid", "lufs"):
+    ap.add_argument("--png-dir", metavar="DIR", help="write the PNGs here (implies --png), not next to the audio")
+    for key in RANGES:
         ap.add_argument(f"--{key}", metavar="A:B")
     ap.add_argument("--pitch", choices=PITCH_SHAPES, help="FAIL unless the pitch moves this way")
     ap.add_argument("--loop", action="store_true", help="check the wrap point (automatic for WAVs with a smpl loop)")
@@ -694,8 +834,15 @@ def main():
     ap.add_argument("--ref", metavar="FILE", help="compare against this example sound: how the files differ (brightness, low end, decay, hits), one line each")
     ap.add_argument("--ref-distance", type=float, metavar="MAX", help="with --ref: WARN (id ref) when the distance is above MAX")
     ap.add_argument("--allow", metavar="ID,ID", help=f"let these WARNs through: {', '.join(WARNS)}")
-    args = ap.parse_args()
-    expect = {k: [float(v) for v in getattr(args, k).split(":")] for k in ("duration", "centroid", "lufs") if getattr(args, k)}
+    args = ap.parse_args(glue_ranges(sys.argv[1:]))
+    expect = {}
+    for k in RANGES:
+        if getattr(args, k) is not None:
+            try:
+                lo, hi = (float(v) for v in getattr(args, k).split(":"))
+            except ValueError:
+                ap.error(f"--{k} expects A:B (two numbers, e.g. 0.1:0.5), got {getattr(args, k)!r}")
+            expect[k] = [lo, hi]
     if args.pitch:
         expect["pitch"] = args.pitch
     if args.allow:
@@ -711,16 +858,45 @@ def main():
         ap.error("--ref-distance needs --ref")
     if args.ref_distance is not None and args.ref_distance <= 0:
         ap.error("--ref-distance must be above 0")
-    failed, results = False, []
-    for path in args.files:
-        x, sr, ch = read_wav(path)
+    files, missing = expand(args.files)
+    for pat in missing:
+        print(no_match(pat), file=sys.stderr)
+    failed, results = bool(missing), []
+    labels = {}
+    if len({os.path.basename(p).lower() for p in files}) < len(files):  # hit.wav in two folders: tell them apart by folder
+        dirs = [os.path.dirname(os.path.abspath(p)) for p in files]
+        try:
+            root = os.path.commonpath(dirs)
+            labels = {p: os.path.relpath(os.path.abspath(p), root) for p in files}
+        except ValueError:  # different drives
+            labels = {p: os.path.abspath(p).replace(":", "").lstrip("\\/") for p in files}
+    def png_path(p, keep_ext=False):
+        name = labels.get(p) or os.path.basename(p)  # folders mirrored when names clash
+        if args.png_dir:
+            return os.path.join(args.png_dir, (name if keep_ext else os.path.splitext(name)[0]) + ".png")
+        return (p if keep_ext else os.path.splitext(p)[0]) + ".png"
+
+    want = [os.path.normcase(os.path.abspath(png_path(p))) for p in files] if args.png or args.png_dir else []
+    pngs = {p: png_path(p, want.count(w) > 1) for p, w in zip(files, want)}  # hit.wav + hit.ogg: hit.wav.png, hit.ogg.png
+    for path in files:
+        try:
+            if folder_hint(path):
+                raise AudioError(folder_hint(path))
+            x, sr, ch = read_wav(path)
+        except (OSError, AudioError) as ex:  # missing file, a folder, needs ffmpeg: say so and go on with the rest
+            print(ex if isinstance(ex, AudioError) else f"{path}: {ex.strerror or ex}", file=sys.stderr)
+            failed = True
+            continue
         loop = args.loop or wav_loop(path) is not None
         m, issues = analyze(x, sr, expect, loop)
-        print(report(path, m, issues) + (f"\n  INFO stereo file analyzed as mono sum" if ch > 1 else ""))
-        if args.png:
-            write_png(x, sr, os.path.splitext(path)[0] + ".png", ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
+        print(report(path, m, issues, labels.get(path)) + (f"\n  INFO {'stereo' if ch == 2 else f'{ch}-channel'} file analyzed as mono sum" if ch > 1 else ""))
+        if (args.png or args.png_dir) and x:  # no samples, nothing to draw
+            png = pngs[path]
+            if args.png_dir:
+                os.makedirs(os.path.dirname(png), exist_ok=True)
+            write_png(x, sr, png, ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
         failed |= any(lv == "FAIL" for lv, _ in issues)
-        results.append((path, m))
+        results.append((labels.get(path) or os.path.basename(path), m))
     if args.set:
         print(set_report(results))
     sys.exit(1 if failed else 0)

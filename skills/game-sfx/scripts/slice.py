@@ -7,7 +7,7 @@
 Each output is trimmed, faded, high-passed and normalized to --lufs under a --peak ceiling,
 then checked by the doctor. Without --pick, the cleanest --count hits are taken: loud, with
 little sound bleeding in just before them, and decayed before the next hit. --pick takes
-SOURCE:INDEX pairs from --list (SOURCE is the file's position on the command line).
+SOURCE:INDEX pairs from --list (SOURCE is the file's position on the command line, globs expanded).
 """
 import argparse
 import math
@@ -33,6 +33,8 @@ def envelope_db(x):
 def detect(x, min_gap, max_len, rise_db=9.0, floor_db=35.0):
     """Hits = frames where the envelope jumps rise_db above its last ~12 ms, within floor_db of the loudest."""
     env = envelope_db(sfx.svf(x, "highpass", [150] * len(x), 0.707))  # ignore rumble and wind
+    if not env:  # shorter than one frame
+        return []
     top = max(env)
     gap = int(min_gap * SR / HOP)
     onsets = []
@@ -76,7 +78,19 @@ def main():
     ap.add_argument("--ogg", action="store_true", help="also write each hit as .ogg (Vorbis, needs ffmpeg)")
     args = ap.parse_args()
 
-    audio = [sfx.load_audio(p) for p in args.sources]
+    sources, missing = doctor.expand(args.sources)
+    if missing:
+        sys.exit("\n".join(map(doctor.no_match, missing)))
+    args.sources = sources
+    for p in sources:
+        if doctor.folder_hint(p):
+            sys.exit(doctor.folder_hint(p))
+    try:
+        audio = [sfx.load_audio(p) for p in args.sources]
+    except doctor.AudioError as ex:
+        sys.exit(str(ex))
+    except OSError as ex:
+        sys.exit(f"{ex.filename}: {ex.strerror or ex}")
     found = [(s, k, h) for s, x in enumerate(audio)
              for k, h in enumerate(detect(x, args.min_gap, args.max_len))]
     if args.list or not found:
@@ -84,11 +98,17 @@ def main():
         for s, k, h in sorted(found, key=lambda f: -f[2]["score"]):
             print(f"  {s}:{k:<4} at {h['start'] / SR:7.2f}s  len {1000 * (h['end'] - h['start']) / SR:4.0f} ms  "
                   f"peak {h['peak']:5.1f}  clean {h['clean']:4.1f}  decay {h['decay']:4.1f}  score {h['score']:5.1f}   {os.path.basename(args.sources[s])}")
-        return
+        sys.exit(0 if args.list else 1)  # no hits and no --list: nothing was written
 
     by_id = {(s, k): h for s, k, h in found}
     if args.pick:
-        chosen = [(int(a), int(b)) for a, b in (p.split(":") for p in args.pick.split(","))]
+        try:
+            chosen = [(int(a), int(b)) for a, b in (p.split(":") for p in args.pick.split(","))]
+        except ValueError:
+            sys.exit(f"--pick {args.pick!r}: expected SOURCE:INDEX pairs from --list, like 0:12,1:3")
+        unknown = [f"{s}:{k}" for s, k in chosen if (s, k) not in by_id]
+        if unknown:
+            sys.exit(f"--pick: no such hit {', '.join(unknown)} (see --list)")
     else:
         chosen = [(s, k) for s, k, _ in sorted(found, key=lambda f: -f[2]["score"])[: args.count]]
 

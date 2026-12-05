@@ -1167,3 +1167,506 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run_sfx(os.path.join(tmp, "p", "c_empty.json"), "-o", os.path.join(tmp, "o3"))
     assert r.returncode == 1 and "expect.ref" in r.stderr, r.stderr
 print("ok doctor --ref round 2")
+
+# command-line robustness (package A): helpers for the checks below
+_SCR = os.path.dirname(doctor.__file__)
+
+
+def _run(script, *args, env=None):
+    e = dict(os.environ, **(env or {}))
+    return subprocess.run([sys.executable, os.path.join(_SCR, script), *args], capture_output=True, encoding="utf-8", env=e)
+
+
+def _tone(path, n=4410):
+    sfx.write_wav(path, [0.5 * math.sin(i * 0.1) * (1 - i / n) for i in range(n)])
+
+
+# doctor and slice expand globs themselves (PowerShell and quoted globs arrive unexpanded); bad paths fail cleanly
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "dir"))
+    for nm in ("s1a", "s1b"):
+        _tone(os.path.join(tmp, nm + ".wav"))
+    r = _run("doctor.py", os.path.join(tmp, "s1*.wav"))
+    assert r.returncode == 0 and r.stdout.count("s1a.wav") == 1 and "s1b.wav" in r.stdout, r.stdout + r.stderr
+    r = _run("doctor.py", os.path.join(tmp, "s1a.wav"), os.path.join(tmp, "gone.wav"), os.path.join(tmp, "dir"),
+             os.path.join(tmp, "none*.wav"), os.path.join(tmp, "s1b.wav"))
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "gone.wav" in r.stderr and "none*.wav" in r.stderr, r.stderr
+    assert "s1a.wav" in r.stdout and "s1b.wav" in r.stdout, r.stdout  # the good files are still measured
+    r = _run("slice.py", os.path.join(tmp, "s1*.wav"), "--list")
+    assert r.returncode == 0 and " hits" in r.stdout, r.stdout + r.stderr
+    r = _run("slice.py", os.path.join(tmp, "gone.wav"), "--list")
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "gone.wav" in r.stderr, r.stderr
+print("ok doctor/slice globs and bad paths")
+
+# a file that needs ffmpeg (or is not audio) is reported for that file; the rest of the run goes on
+with tempfile.TemporaryDirectory() as tmp:
+    a, b, junk = (os.path.join(tmp, n) for n in ("a.wav", "b.wav", "x.ogg"))
+    _tone(a)
+    _tone(b)
+    with open(junk, "wb") as f:
+        f.write(b"not audio")
+    r = _run("doctor.py", a, junk, b)
+    assert r.returncode == 1 and "Traceback" not in r.stderr and "x.ogg" in r.stderr, r.stderr
+    assert "a.wav" in r.stdout and "b.wav" in r.stdout, r.stdout
+    old = os.environ["PATH"]
+    os.environ["PATH"] = ""  # no ffmpeg
+    try:
+        doctor.ffmpeg_decode(junk)
+        raise AssertionError("decoded without ffmpeg")
+    except doctor.AudioError as e:
+        assert "needs ffmpeg" in str(e) and "any sample rate" in str(e), e
+    finally:
+        os.environ["PATH"] = old
+    os.makedirs(os.path.join(tmp, "p"))
+    for nm, layer in (("a_bad", {"wave": "sample", "file": junk}), ("b_ok", {"wave": "sine"})):
+        with open(os.path.join(tmp, "p", nm + ".json"), "w") as f:
+            json.dump({"layers": [layer]}, f)
+    r = _run("sfx.py", os.path.join(tmp, "p", "*.json"), "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "x.ogg" in r.stderr and os.path.exists(os.path.join(tmp, "o", "b_ok.wav")), r.stdout + r.stderr
+print("ok undecodable file does not end the run")
+
+# 24-bit extensible and float WAVs are read without ffmpeg, and a non-44.1 kHz WAV is resampled without it
+import struct  # noqa: E402
+
+
+def _riff(path, vals, kind, bits, sr, ch=1, extensible=False):
+    w = bits // 8
+    if kind == 3:
+        raw = struct.pack(f"<{len(vals)}{'f' if w == 4 else 'd'}", *vals)
+    else:
+        raw = b"".join(int(v * (2 ** (bits - 1) - 1)).to_bytes(w, "little", signed=True) for v in vals)
+    fmt = struct.pack("<HHIIHH", 0xFFFE if extensible else kind, ch, sr, sr * ch * w, ch * w, bits)
+    if extensible:
+        fmt += struct.pack("<HHIH", 22, bits, 3, kind) + b"\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(raw)) + b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+                + b"data" + struct.pack("<I", len(raw)) + raw)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    sig = [0.5 * math.sin(i * 0.05) for i in range(4800)]
+    for name, kind, bits, ext in (("p24x", 1, 24, True), ("f32", 3, 32, False), ("f64x", 3, 64, True), ("p16", 1, 16, False)):
+        p = os.path.join(tmp, name + ".wav")
+        _riff(p, sig, kind, bits, 48000, extensible=ext)
+        got, sr, ch = doctor.read_wav(p)
+        assert (sr, ch, len(got)) == (48000, 1, 4800) and max(abs(a - b) for a, b in zip(got, sig)) < 1e-3, (name, sr, ch, len(got))
+    old = os.environ["PATH"]
+    os.environ["PATH"] = ""  # no ffmpeg: 48 kHz must still load at 44.1 kHz
+    try:
+        at = doctor.read_wav_at(os.path.join(tmp, "p24x.wav"), 44100)
+        assert abs(len(at) - 4410) <= 1 and max(abs(at[i] - 0.5 * math.sin(i * 48000 / 44100 * 0.05)) for i in range(50, 4300, 50)) < 0.01
+        assert doctor.resample([], 48000, 44100) == [] and len(doctor.resample([1.0], 48000, 44100)) == 1
+    finally:
+        os.environ["PATH"] = old
+print("ok float/24-bit/extensible WAVs and resampling without ffmpeg")
+
+# doctor.py --lufs -20:-14 (negative range) works with a space and with '='
+assert doctor.glue_ranges(["a.wav", "--lufs", "-20:-14", "--png", "--duration", "0.1:0.5"]) == \
+    ["a.wav", "--lufs=-20:-14", "--png", "--duration=0.1:0.5"]
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "n.wav")
+    _tone(w)
+    for form in (["--lufs", "-60:-5"], ["--lufs=-60:-5"]):
+        r = _run("doctor.py", w, *form)
+        assert "error" not in r.stderr and "Traceback" not in r.stderr and "LUFS" in r.stdout, r.stdout + r.stderr
+print("ok doctor negative A:B ranges")
+
+# doctor --png-dir: PNGs go to that folder, nothing is written next to the audio
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "audio", "z.wav")
+    os.makedirs(os.path.dirname(w))
+    _tone(w)
+    r = _run("doctor.py", w, "--png-dir", os.path.join(tmp, "pv", "sub"))
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "pv", "sub", "z.png")), r.stdout + r.stderr
+    assert os.listdir(os.path.dirname(w)) == ["z.wav"]
+print("ok doctor --png-dir")
+
+# freesound: `license` as a name or as a URL, clean errors, integer ids (stubbed: no network)
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import urllib.error  # noqa: E402
+
+CC0_URL, CC0_NAME, BY_URL = ("https://creativecommons.org/publicdomain/zero/1.0/", "Creative Commons 0",
+                             "https://creativecommons.org/licenses/by-nc/4.0/")
+assert freesound.is_cc0(CC0_URL) and freesound.is_cc0(CC0_NAME) and not freesound.is_cc0(BY_URL) and not freesound.is_cc0("Attribution")
+assert [freesound.license_label(v) for v in (CC0_URL, CC0_NAME, BY_URL, "Attribution NonCommercial", "Attribution", "Sampling+")] == ["CC0", "CC0", "by-nc", "by-nc", "by", "sampling+"]
+snd = {"id": 7, "name": "Hoof", "duration": 1.5, "avg_rating": 4.0, "num_ratings": 3, "num_downloads": 9, "tags": ["a"],
+       "username": "u", "url": "https://freesound.org/s/7/", "previews": {"preview-hq-ogg": "http://x/7.ogg"}}
+name_col = []  # the name column must not move with the license text
+for lic in (CC0_URL, CC0_NAME, BY_URL, "Attribution NonCommercial ShareAlike"):
+    freesound.call = lambda path, lic=lic, **p: {"results": [dict(snd, license=lic)]} if path == "/search/" else dict(snd, license=lic)
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    old_argv, sys.argv = sys.argv, ["freesound.py", "search", "hoof"]
+    with contextlib.redirect_stdout(out):
+        freesound.main()
+        out.flush()
+        shown = out.buffer.getvalue().decode()
+    sys.argv = old_argv
+    assert ("CC0" in shown) == (lic in (CC0_URL, CC0_NAME)) and "Hoof" in shown, (lic, shown)
+    name_col.append(shown.index("Hoof"))
+    assert len(set(name_col)) == 1, (lic, shown)
+    with tempfile.TemporaryDirectory() as tmp:
+        freesound.download = lambda url, path: open(path, "wb").close()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            freesound.get([7], tmp)
+        assert ("not CC0" in buf.getvalue()) == (lic not in (CC0_URL, CC0_NAME)), (lic, buf.getvalue())
+r = _run("freesound.py", "get", "abc")
+assert r.returncode == 2 and "invalid int" in r.stderr, r.stderr
+# a bad key and a dead network are one clean line, and the key is never printed (a fresh module: `call` above is stubbed)
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("freesound_real", os.path.join(_SCR, "freesound.py"))
+fs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fs)
+real_open, real_key = urllib.request.urlopen, os.environ.get("FREESOUND_API_KEY")
+os.environ["FREESOUND_API_KEY"] = "SECRETKEY123"
+try:
+    for exc, want in ((urllib.error.HTTPError("u", 401, "Unauthorized", None, None), "refused the API key"),
+                      (urllib.error.URLError("timed out"), "cannot reach Freesound: timed out")):
+        def boom(*a, exc=exc, **k):
+            raise exc
+        urllib.request.urlopen = boom
+        for fn in (lambda: fs.call("/search/"), lambda: fs.download("http://x/a.ogg", os.path.join(tempfile.gettempdir(), "dl_probe.ogg"))):
+            try:
+                fn()
+                raise AssertionError("no error")
+            except SystemExit as e:
+                assert "SECRETKEY123" not in str(e.code) and isinstance(e.code, str), e.code
+                assert want in str(e.code) or "download of" in str(e.code), e.code
+finally:
+    urllib.request.urlopen = real_open
+    os.environ.pop("FREESOUND_API_KEY") if real_key is None else os.environ.update(FREESOUND_API_KEY=real_key)
+assert not os.path.exists(os.path.join(tempfile.gettempdir(), "dl_probe.ogg"))
+print("ok freesound licenses, ids and errors")
+
+# doctor and preview survive file names a cp1252 console cannot print
+with tempfile.TemporaryDirectory() as tmp:
+    odd = os.path.join(tmp, "café ☆ コイン.wav")
+    _tone(odd)
+    r = _run("doctor.py", odd, env={"PYTHONIOENCODING": "cp1252"})
+    assert r.returncode == 0 and "Traceback" not in r.stderr, r.stderr
+    r = _run("preview.py", odd, "-o", os.path.join(tmp, "pv.wav"), env={"PYTHONIOENCODING": "cp1252"})
+    assert r.returncode == 0 and "Traceback" not in r.stderr and os.path.exists(os.path.join(tmp, "pv.wav")), r.stderr
+print("ok doctor/preview print odd file names")
+
+# slice: bad --pick values and "no hits" end with a message and exit 1, not a traceback or a silent exit 0
+with tempfile.TemporaryDirectory() as tmp:
+    rec = [0.0] * (sfx.SR * 2)
+    for t in (0.3, 0.9):
+        for i in range(2000):
+            rec[int(t * sfx.SR) + i] += rng.uniform(-1, 1) * 0.8 * (1 - i / 2000) ** 3
+    src, quiet = os.path.join(tmp, "rec.wav"), os.path.join(tmp, "quiet.wav")
+    sfx.write_wav(src, rec)
+    sfx.write_wav(quiet, [0.0] * sfx.SR)
+    for pick in ("0:99", "0-1", "x", "0:"):
+        r = _run("slice.py", src, "-o", os.path.join(tmp, "o"), "--pick", pick)
+        assert r.returncode == 1 and "Traceback" not in r.stderr and "--pick" in r.stderr, (pick, r.stderr)
+    r = _run("slice.py", quiet, "-o", os.path.join(tmp, "o"))
+    assert r.returncode == 1 and "0 hits" in r.stdout and not os.path.exists(os.path.join(tmp, "o")), r.stdout + r.stderr
+    assert _run("slice.py", quiet, "--list").returncode == 0
+    r = _run("slice.py", src, "-o", os.path.join(tmp, "o"), "--pick", "0:0", "--count", "1")
+    assert r.returncode in (0, 1) and os.path.exists(os.path.join(tmp, "o", "hit_01.wav")), r.stdout + r.stderr
+print("ok slice --pick and no-hit exits")
+
+# doctor --png on a file with no samples: the FAIL line, no crash
+with tempfile.TemporaryDirectory() as tmp:
+    e = os.path.join(tmp, "empty.wav")
+    sfx.write_wav(e, [])
+    r = _run("doctor.py", e, "--png")
+    assert r.returncode == 1 and "silent" in r.stdout and "Traceback" not in r.stderr, r.stdout + r.stderr
+print("ok doctor --png on an empty file")
+
+# doctor: a range flag without A:B is a usage error, not a traceback
+for bad_range in ("0.3", "a:b", "1:2:3", ""):
+    r = _run("doctor.py", "x.wav", "--duration", bad_range)
+    assert r.returncode == 2 and "expects A:B" in r.stderr and "Traceback" not in r.stderr, (bad_range, r.stderr)
+print("ok doctor range flag errors")
+
+# doctor names the channel count it folded to mono
+with tempfile.TemporaryDirectory() as tmp:
+    for ch, word in ((2, "stereo file"), (6, "6-channel file")):
+        w = os.path.join(tmp, f"c{ch}.wav")
+        _riff(w, [0.4 * math.sin(i * 0.1) * (1 - i / (4410 * ch)) for i in range(4410 * ch)], 1, 16, 44100, ch=ch)
+        r = _run("doctor.py", w)
+        assert f"INFO {word} analyzed as mono sum" in r.stdout, r.stdout + r.stderr
+print("ok doctor channel-count note")
+
+# slice on a source shorter than one envelope frame: 0 hits, no crash
+assert slicer.detect([0.5], 0.06, 0.3) == [] and slicer.detect([], 0.06, 0.3) == []
+print("ok slice on a 1-sample source")
+
+# preview --repeat 0 is a usage error
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "p.wav")
+    _tone(w)
+    r = _run("preview.py", w, "--repeat", "0", "-o", os.path.join(tmp, "o.wav"))
+    assert r.returncode == 2 and "--repeat" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok preview --repeat 0")
+
+# preview opens a literal take[2].wav, still expands globs, and says so when nothing matches
+with tempfile.TemporaryDirectory() as tmp:
+    lit = os.path.join(tmp, "take[2].wav")
+    _tone(lit)
+    r = _run("preview.py", lit, "-o", os.path.join(tmp, "o.wav"))
+    assert r.returncode == 0 and os.path.exists(os.path.join(tmp, "o.wav")), r.stdout + r.stderr
+    r = _run("preview.py", os.path.join(tmp, "take*.wav"), "-o", os.path.join(tmp, "o2.wav"))
+    assert r.returncode == 0 and "(1 files)" in r.stdout, r.stdout + r.stderr
+    r = _run("preview.py", os.path.join(tmp, "nope*.wav"), "-o", os.path.join(tmp, "o3.wav"))
+    assert r.returncode == 1 and "no files match" in r.stderr and "Traceback" not in r.stderr, r.stderr
+    r = _run("preview.py", os.path.join(tmp, "gone.wav"), "-o", os.path.join(tmp, "o3.wav"))
+    assert r.returncode == 1 and "no files match" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok preview literal names")
+
+# freesound download: a cut-off body (short Content-Length, IncompleteRead, Ctrl-C) leaves no file and is never "saved"
+import http.client  # noqa: E402
+
+
+class _Resp:
+    def __init__(self, chunks, length, fail=None):
+        self.chunks, self.headers, self.fail = list(chunks), ({"Content-Length": str(length)} if length is not None else {}), fail
+
+    def read(self, n=-1):
+        if self.chunks:
+            return self.chunks.pop(0)
+        if self.fail:
+            raise self.fail
+        return b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    target = os.path.join(tmp, "s.ogg")
+    for resp, kind in ((_Resp([b"x" * 10], 5000), SystemExit), (_Resp([b"x" * 10], None, http.client.IncompleteRead(b"x", 9)), SystemExit),
+                       (_Resp([b"x" * 10], None, KeyboardInterrupt()), KeyboardInterrupt)):
+        urllib.request.urlopen = lambda *a, resp=resp, **k: resp
+        try:
+            fs.download("http://x/s.ogg", target)
+            raise AssertionError("cut-off download accepted")
+        except kind as e:
+            assert kind is KeyboardInterrupt or "failed" in str(e.code), e
+        finally:
+            urllib.request.urlopen = real_open
+        assert os.listdir(tmp) == [], os.listdir(tmp)
+    urllib.request.urlopen = lambda *a, **k: _Resp([b"x" * 10], 10)
+    try:
+        fs.download("http://x/s.ogg", target)
+    finally:
+        urllib.request.urlopen = real_open
+    assert os.listdir(tmp) == ["s.ogg"] and os.path.getsize(target) == 10
+    # get() on a cut-off download: no "saved", no credits line
+    freesound.call = lambda path, **p: dict(snd, license=CC0_NAME)
+    freesound.download = fs.download
+    urllib.request.urlopen = lambda *a, **k: _Resp([b"x"], 99)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            freesound.get([7], os.path.join(tmp, "out"))
+        raise AssertionError("get went on")
+    except SystemExit:
+        pass
+    finally:
+        urllib.request.urlopen = real_open
+    assert "saved" not in buf.getvalue() and not os.path.exists(os.path.join(tmp, "out", "CREDITS.md")), buf.getvalue()
+print("ok freesound cut-off downloads")
+
+# resampler: no aliasing going down, flat passband, 44.1 kHz untouched, same result with and without ffmpeg
+def _rms(v):
+    return math.sqrt(sum(a * a for a in v) / len(v))
+
+
+def _tone_hz(hz, sr, n):
+    return [0.5 * math.sin(2 * math.pi * hz * i / sr) for i in range(n)]
+
+
+mid = slice(400, -400)
+assert _rms(doctor.resample(_tone_hz(30000, 96000, 9600), 96000, 44100)[mid]) < 0.5 * 0.707 * 0.01  # 30 kHz is above the new Nyquist: > 40 dB down
+for hz, sr in ((10000, 96000), (18000, 48000), (1000, 22050)):
+    r = _rms(doctor.resample(_tone_hz(hz, sr, sr // 5), sr, 44100)[mid]) / (0.5 * 0.707)
+    assert abs(20 * math.log10(r)) < 0.5, (hz, sr, r)
+sq = _tone_hz(440, 44100, 2000)
+assert doctor.resample(sq, 44100, 44100) == sq
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "n96.wav")
+    _riff(w, _tone_hz(3000, 96000, 4800), 3, 32, 96000, ch=1)
+    with_ff = doctor.read_wav_at(w, 44100)
+    os.environ["PATH"], keep = "", os.environ["PATH"]
+    try:
+        assert doctor.read_wav_at(w, 44100) == with_ff
+    finally:
+        os.environ["PATH"] = keep
+print("ok windowed-sinc resampler")
+
+# expand(): one file spelled three ways is measured once, order ignores case, a bad [ glob gets the hint
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "fmt"))
+    for nm in ("b.wav", "A.wav", "a2.wav"):
+        _tone(os.path.join(tmp, "fmt", nm))
+    f = os.path.join(tmp, "fmt")
+    got, miss = doctor.expand([os.path.join(f, "A.wav"), os.path.join(f, ".", "A.wav"), os.path.join(f, "*.wav")])
+    assert [os.path.basename(p) for p in got] == ["A.wav", "a2.wav", "b.wav"] and not miss, got
+    assert "[[]" in doctor.no_match("take[2]/*.wav") and "[[]" not in doctor.no_match("take/*.wav")
+    r = _run("doctor.py", os.path.join(f, "A.wav"), os.path.join(f, ".", "A.wav"), os.path.join(f, "A*.wav"))
+    assert r.stdout.count("A.wav") == 1, r.stdout
+print("ok doctor expand dedupe")
+
+# doctor: hit.wav in two folders keeps both PNGs and tells them apart in the header
+with tempfile.TemporaryDirectory() as tmp:
+    for sub in ("a", "b"):
+        os.makedirs(os.path.join(tmp, "col", sub))
+        _tone(os.path.join(tmp, "col", sub, "hit.wav"))
+    r = _run("doctor.py", os.path.join(tmp, "col", "*", "hit.wav"), "--png-dir", os.path.join(tmp, "pv"))
+    assert r.returncode == 0, r.stderr
+    assert all(os.path.exists(os.path.join(tmp, "pv", s, "hit.png")) for s in "ab"), os.listdir(os.path.join(tmp, "pv"))
+    assert os.path.join("a", "hit.wav") in r.stdout and os.path.join("b", "hit.wav") in r.stdout, r.stdout
+print("ok doctor png-dir with clashing names")
+
+# a folder where a file belongs: "is a folder, pass a glob", not "Permission denied"
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "adir"))
+    for script in ("doctor.py", "slice.py"):
+        r = _run(script, os.path.join(tmp, "adir"))
+        assert r.returncode == 1 and "is a folder, pass a glob like" in r.stderr + r.stdout and "/*.wav" in r.stderr, (script, r.stderr)
+        assert "Permission" not in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok folder argument message")
+
+# riff_pcm: RF64 data size from ds64, a foreign extensible GUID goes to ffmpeg, sample rate 0 is a clean error
+with tempfile.TemporaryDirectory() as tmp:
+    pcm = struct.pack("<8h", 0, 1000, -1000, 2000, -2000, 3000, -3000, 0)
+    fmt16 = struct.pack("<HHIIHH", 1, 1, 44100, 88200, 2, 16)
+    p = os.path.join(tmp, "rf64.wav")
+    with open(p, "wb") as f:
+        f.write(b"RF64" + struct.pack("<I", 0xFFFFFFFF) + b"WAVE" + b"ds64" + struct.pack("<IQQQI", 28, 0, len(pcm), 8, 0)
+                + b"fmt " + struct.pack("<I", 16) + fmt16 + b"data" + struct.pack("<I", 0xFFFFFFFF) + pcm)
+    got = doctor.riff_pcm(p)
+    assert got and len(got[0]) == 8 and got[1:] == (44100, 1), got
+    p = os.path.join(tmp, "guid.wav")
+    _riff(p, [0.1] * 8, 1, 16, 44100, extensible=True)
+    raw = bytearray(open(p, "rb").read())
+    assert doctor.riff_pcm(p)
+    raw[raw.index(b"\x10\x00\x80\x00\x00\xaa") + 1] = 0x11  # not the standard sub-format GUID
+    open(p, "wb").write(bytes(raw))
+    assert doctor.riff_pcm(p) is None
+    p = os.path.join(tmp, "sr0.wav")
+    _riff(p, [0.1] * 8, 1, 16, 0)
+    try:
+        doctor.riff_pcm(p)
+        raise AssertionError("sample rate 0 accepted")
+    except doctor.AudioError as e:
+        assert "sample rate 0" in str(e), e
+    r = _run("doctor.py", p)
+    assert r.returncode == 1 and "sample rate 0" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok riff_pcm RF64, GUID, sample rate 0")
+
+# reading: exact values for 16-bit mono/stereo (the fast paths give what v / 32768 and sum()/ch would)
+with tempfile.TemporaryDirectory() as tmp:
+    p = os.path.join(tmp, "st.wav")
+    with wave.open(p, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(struct.pack("<6h", 1000, -3000, 32767, -32768, 5, 6))
+    assert doctor.read_wav(p)[0] == [(1000 / 32768 + -3000 / 32768) / 2, (32767 / 32768 + -32768 / 32768) / 2, (5 / 32768 + 6 / 32768) / 2]
+    assert doctor.to_mono([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 3) == [2.0, 5.0]  # a trailing partial frame is dropped
+print("ok doctor read fast paths")
+
+# doctor.main and preview.main run with a captured stdout (no .reconfigure), e.g. from another program
+import preview  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "cap.wav")
+    _tone(w)
+    for mod, argv in ((doctor, ["doctor.py", w]), (preview, ["preview.py", w, "-o", os.path.join(tmp, "cap_out.wav")])):
+        old_argv, sys.argv = sys.argv, argv
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as cap:
+                try:
+                    mod.main()
+                except SystemExit as e:
+                    assert not e.code, e.code
+            assert "cap" in cap.getvalue(), cap.getvalue()
+        finally:
+            sys.argv = old_argv
+print("ok main with a captured stdout")
+
+# review.measure: an undecodable file is "not measured", not a crash
+import review  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    bad_ogg = os.path.join(tmp, "bad.ogg")
+    with open(bad_ogg, "wb") as f:
+        f.write(b"OggS" + b"\x00" * 20)
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert review.measure(bad_ogg, False) == ("not measured", None)
+print("ok review.measure on an undecodable file")
+
+# riff_pcm: 8-bit, 32-bit int, an odd-sized chunk with its pad byte, chunks before data, truncated files
+def _chunk(tag, body, size=None):
+    return tag + struct.pack("<I", len(body) if size is None else size) + body + (b"\x00" if len(body) % 2 else b"")
+
+
+def _wavfile(path, bits, data, before=b"", size=None, sr=44100):
+    fmt = struct.pack("<HHIIHH", 1, 1, sr, sr * bits // 8, bits // 8, bits)
+    body = b"WAVE" + before + _chunk(b"fmt ", fmt) + b"data" + struct.pack("<I", len(data) if size is None else size) + data
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
+    return doctor.riff_pcm(path)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    p = os.path.join(tmp, "t.wav")
+    assert _wavfile(p, 8, bytes([128, 255, 0]))[0] == [0.0, 127 / 128, -1.0]
+    assert _wavfile(p, 32, struct.pack("<2i", 2 ** 30, -2 ** 31))[0] == [0.5, -1.0]
+    pcm = struct.pack("<3h", 16384, -16384, 0)
+    assert _wavfile(p, 16, pcm, before=_chunk(b"junk", b"abc"))[0] == [0.5, -0.5, 0.0]  # 3 bytes + 1 pad byte
+    assert _wavfile(p, 16, pcm, before=_chunk(b"LIST", b"INFOISFT" + struct.pack("<I", 4) + b"abcd"))[0] == [0.5, -0.5, 0.0]
+    assert _wavfile(p, 16, pcm, size=100)[0] == [0.5, -0.5, 0.0]  # header promises more than the file holds
+    assert _wavfile(p, 16, pcm + b"\x01", size=7)[0] == [0.5, -0.5, 0.0]  # and a cut in the middle of a sample
+    assert _wavfile(p, 16, b"")[0] == []
+    with open(p, "wb") as f:
+        f.write(b"RIFF\x00\x00\x00\x00WAVE")  # no fmt, no data
+    assert doctor.riff_pcm(p) is None
+    with open(p, "wb") as f:
+        f.write(b"OggS" + b"\x00" * 40)
+    assert doctor.riff_pcm(p) is None
+print("ok riff_pcm formats and chunk layouts")
+
+# doctor --set: the off-the-set warning names the folder when two files share a name
+with tempfile.TemporaryDirectory() as tmp:
+    for sub, amp in (("a", 0.5), ("b", 0.5), ("c", 0.02)):
+        os.makedirs(os.path.join(tmp, sub))
+        sfx.write_wav(os.path.join(tmp, sub, "hit.wav"), [amp * math.sin(i * 0.1) * (1 - i / 4410) for i in range(4410)])
+    r = _run("doctor.py", os.path.join(tmp, "*", "hit.wav"), "--set")
+    assert "WARN " + os.path.join("c", "hit.wav") + " is" in r.stdout, r.stdout
+print("ok doctor --set labels")
+
+# preview: an undecodable input is one line and exit 1
+with tempfile.TemporaryDirectory() as tmp:
+    junk = os.path.join(tmp, "x.ogg")
+    with open(junk, "wb") as f:
+        f.write(b"OggS" + b"\x00" * 20)
+    r = _run("preview.py", junk, "-o", os.path.join(tmp, "o.wav"))
+    assert r.returncode == 1 and "x.ogg" in r.stderr and "Traceback" not in r.stderr and len(r.stderr.strip().splitlines()) == 1, r.stderr
+    assert not os.path.exists(os.path.join(tmp, "o.wav"))
+print("ok preview undecodable input")
+
+# hit.wav and hit.ogg in one folder: two PNGs that keep their extension, for --png and --png-dir
+with tempfile.TemporaryDirectory() as tmp:
+    d = os.path.join(tmp, "au")
+    os.makedirs(d)
+    _tone(os.path.join(d, "hit.wav"))
+    subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(d, "hit.wav"), os.path.join(d, "hit.ogg")], check=False)
+    if os.path.exists(os.path.join(d, "hit.ogg")):
+        r = _run("doctor.py", os.path.join(d, "hit.*"), "--png")
+        assert r.returncode == 0 and {"hit.wav.png", "hit.ogg.png"} <= set(os.listdir(d)) and "hit.png" not in os.listdir(d), (os.listdir(d), r.stderr)
+        r = _run("doctor.py", os.path.join(d, "hit.*"), "--png-dir", os.path.join(tmp, "pv"))
+        assert sorted(os.listdir(os.path.join(tmp, "pv"))) == ["hit.ogg.png", "hit.wav.png"], os.listdir(os.path.join(tmp, "pv"))
+    _tone(os.path.join(d, "solo.wav"))
+    _run("doctor.py", os.path.join(d, "solo.wav"), "--png")
+    assert "solo.png" in os.listdir(d)  # no clash: the usual name
+print("ok png names when stems clash")

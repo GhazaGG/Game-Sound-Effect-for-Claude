@@ -10,11 +10,11 @@ so the file is an A/B. Relative levels are kept (one gain for the whole file), a
 timeline of what plays when is printed for the user.
 """
 import argparse
-import glob
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import doctor  # noqa: E402
 import sfx  # noqa: E402
 
 SR = sfx.SR
@@ -28,8 +28,8 @@ PATTERNS = {
 
 
 def files(pattern):
-    found = sorted(glob.glob(pattern))
-    if not found:
+    found = doctor.expand([pattern])[0]  # a literal name like take[2].wav is a file, not a glob
+    if not found or not all(map(os.path.isfile, found)):
         sys.exit(f"no files match {pattern!r}")
     return found
 
@@ -54,6 +54,7 @@ def play(clips, pattern, repeat, gap):
 
 
 def main():
+    getattr(sys.stdout, "reconfigure", lambda **k: None)(errors="replace")  # paths may hold characters a console cannot print; a captured stdout has no reconfigure
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sets", nargs="+", help="one glob per set, quoted")
     ap.add_argument("--before", nargs="+", help="one glob per set: the old version, played first")
@@ -61,6 +62,8 @@ def main():
     ap.add_argument("--repeat", type=int, default=3, help="cycles per set (seq: passes through the files)")
     ap.add_argument("-o", "--out", default="preview.wav")
     args = ap.parse_args()
+    if args.repeat < 1:
+        ap.error("--repeat must be at least 1")
     if args.before and len(args.before) != len(args.sets):
         sys.exit("--before needs one glob per set")
 
@@ -68,7 +71,13 @@ def main():
 
     def add(label, pattern):
         timeline.append(f"{len(out) / SR:6.1f}s  {label}  ({len(files(pattern))} files)")
-        out.extend(play([sfx.load_audio(f) for f in files(pattern)], args.pattern, args.repeat, 0.35))
+        try:
+            clips = [sfx.load_audio(f) for f in files(pattern)]
+        except doctor.AudioError as ex:  # OGG without ffmpeg, a broken file: one line, no traceback
+            sys.exit(str(ex))
+        except OSError as ex:
+            sys.exit(f"{ex.filename}: {ex.strerror or ex}")
+        out.extend(play(clips, args.pattern, args.repeat, 0.35))
 
     for i, new in enumerate(args.sets):
         label = os.path.basename(new).replace("*", "").replace(".wav", "").strip("_")

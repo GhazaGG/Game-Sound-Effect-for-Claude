@@ -14,10 +14,13 @@ high-quality preview (OGG) as <id>_<name>.ogg and appends a line to CREDITS.md
 in the output folder. CC0 needs no attribution, but the record keeps the source traceable.
 """
 import argparse
+import http.client
 import json
 import os
 import re
+import shutil
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -42,8 +45,48 @@ def call(path, **params):
     if not key:
         sys.exit("FREESOUND_API_KEY is not set. Get a free key at https://freesound.org/apiv2/apply")
     req = urllib.request.Request(f"{API}{path}?{urllib.parse.urlencode(params)}", headers={"Authorization": "Token " + key})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:  # the message never includes the key
+        sys.exit("Freesound refused the API key (check FREESOUND_API_KEY)" if e.code in (401, 403)
+                 else f"Freesound answered HTTP {e.code} {e.reason}")
+    except (OSError, ValueError, http.client.HTTPException) as e:  # no network, timeout, a cut-off or non-JSON reply
+        sys.exit(f"cannot reach Freesound: {getattr(e, 'reason', e)}")
+
+
+def is_cc0(lic):
+    """The API documents `license` as a name ("Creative Commons 0"); a URL (.../publicdomain/zero/1.0/) is accepted too."""
+    lic = lic.strip().lower()
+    return "zero" in lic or lic == "creative commons 0"
+
+
+def license_label(lic):
+    """CC0, or a short code for another license: 'by-nc' from a URL or from "Attribution NonCommercial"."""
+    if is_cc0(lic):
+        return "CC0"
+    parts = lic.rstrip("/").split("/")
+    if lic.startswith("http") and len(parts) > 1:
+        return parts[-2]
+    short = {"attribution": "by", "noncommercial": "nc", "noderivatives": "nd", "sharealike": "sa"}
+    return "-".join(short.get(w.lower(), w.lower()) for w in lic.split())
+
+
+def download(url, path):
+    """Write to path.part, check the size, then rename: a cut-off download never leaves a file that looks like a sound."""
+    part = path + ".part"
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
+            shutil.copyfileobj(r, f)
+            want = r.headers.get("Content-Length")
+        if want is not None and os.path.getsize(part) != int(want):
+            raise OSError(f"got {os.path.getsize(part)} of {want} bytes")
+        os.replace(part, path)
+    except (OSError, http.client.HTTPException) as e:
+        sys.exit(f"download of {os.path.basename(path)} failed: {getattr(e, 'reason', e) or e}")
+    finally:  # also on Ctrl-C
+        if os.path.exists(part):
+            os.remove(part)
 
 
 def search(query="", n=15, max_duration=60, any_license=False, single=False, dry=False, similar_to=None):
@@ -63,11 +106,11 @@ def get(ids, out):
     paths = []
     for sid in ids:
         s = call(f"/sounds/{sid}/", fields=FIELDS)
-        if "creativecommons.org/publicdomain/zero" not in s["license"]:
+        if not is_cc0(s["license"]):
             print(f"warning: {sid} is not CC0 ({s['license']}): check the license terms before shipping it")
         slug = re.sub(r"[^A-Za-z0-9]+", "_", s["name"]).strip("_")[:40]
         path = os.path.join(out, f"{s['id']}_{slug}.ogg")
-        urllib.request.urlretrieve(s["previews"]["preview-hq-ogg"], path)
+        download(s["previews"]["preview-hq-ogg"], path)
         with open(credits, "a", encoding="utf-8") as f:
             f.write(f"- {os.path.basename(path)}: \"{s['name']}\" by {s['username']}, {s['url']} ({s['license']})\n")
         print("saved", path)
@@ -89,7 +132,7 @@ def main():
         p.add_argument("--single", action="store_true", help="only recordings of a single event")
         p.add_argument("--dry", action="store_true", help="skip reverberant recordings")
     g = sub.add_parser("get")
-    g.add_argument("ids", nargs="+")
+    g.add_argument("ids", nargs="+", type=int)
     g.add_argument("-o", "--out", default="sfx/sources")
     args = ap.parse_args()
     sys.stdout.reconfigure(errors="replace")  # titles carry emoji; Windows consoles can't print them
@@ -97,8 +140,8 @@ def main():
     if args.cmd in ("search", "similar"):
         query, like = (args.query, None) if args.cmd == "search" else ("", args.id)
         for r in search(query, args.n, args.max_duration, args.any_license, args.single, args.dry, like):
-            lic = "CC0" if "zero" in r["license"] else r["license"].rstrip("/").split("/")[-2]
-            print(f"{r['id']:>7}  {r['duration']:6.1f}s  {r['avg_rating']:.1f}*({r['num_ratings']})  {r['num_downloads']:>6}dl  {lic:<6} "
+            lic = license_label(r["license"])
+            print(f"{r['id']:>7}  {r['duration']:6.1f}s  {r['avg_rating']:.1f}*({r['num_ratings']})  {r['num_downloads']:>6}dl  {lic[:8]:<8} "
                   f"{r['name'][:55]}  [{', '.join(r['tags'][:6])}]")
     else:
         get(args.ids, args.out)
