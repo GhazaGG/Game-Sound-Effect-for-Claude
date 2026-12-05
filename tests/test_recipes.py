@@ -39,6 +39,18 @@ for p, out, rc in done:
     assert rc == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
 print(f"ok {len(recipes)} recipes x 8 variants")
 
+# examples/<name>.wav is each recipe at seed 0, byte for byte: a new engine feature must not move an old sound
+_ex = os.path.join(os.path.dirname(__file__), "..", "examples")
+with tempfile.TemporaryDirectory() as tmp:
+    for path in recipes:
+        name = os.path.splitext(os.path.basename(path))[0]
+        patch = sfx.load_patch(path)
+        out = os.path.join(tmp, name + ".wav")
+        sfx.write_wav(out, sfx.render(patch), bool(patch.get("duration")))
+        with open(out, "rb") as a, open(os.path.join(_ex, name + ".wav"), "rb") as b:
+            assert a.read() == b.read(), f"{name}: render differs from examples/{name}.wav"
+print(f"ok {len(recipes)} recipes byte-identical to examples/")
+
 # doctor catches a classic bad sound: raw square, no envelope, clipped
 bad = [1.0 if (i // 50) % 2 else -1.0 for i in range(4410)]
 levels = {lv for lv, _ in doctor.analyze(bad, 44100)[1]}
