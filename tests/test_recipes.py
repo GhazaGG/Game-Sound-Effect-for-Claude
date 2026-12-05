@@ -1784,5 +1784,16 @@ for _loop, _ok in ((0.4, True), (False, False)):
     _bump = _db_rms(_y[: int(0.4 * SR)]) - _db_rms(_y[int(0.6 * SR):])
     assert (abs(_bump) < 1) == _ok, (_loop, _bump)  # the plain wrap sums 0.5 s of tail over the head: +3 dB
 assert sfx.render({**_bed, "render": {}}) == sfx.render({**_bed, "render": {"loop": False}})  # opt-in only
+# a bed shorter than duration + crossfade warns (hold 2.0: a -10 dB dip at the seam; hold 1.6: a silent gap), a long
+# enough one, a short one-shot and a layer starting after the crossfade do not
+import contextlib  # noqa: E402
+import io  # noqa: E402
+
+for _hold, _warns in ((2.0, True), (1.6, True), (2.5, False)):
+    _err = io.StringIO()
+    with contextlib.redirect_stderr(_err):
+        sfx.render({**_bed, "layers": [{"wave": "noise", "env": {"hold": _hold}},
+                                       {"wave": "noise", "env": {"hold": 0.05}, "at": [0.1, 1.0]}]})
+    assert ("WARN render.loop" in _err.getvalue()) == _warns, (_hold, _err.getvalue())
 print(f"ok render.loop seam and level (rain_loop 4 s rendered in {_secs:.1f} s)")
 assert _secs < 30, f"rain_loop took {_secs:.1f} s to render"

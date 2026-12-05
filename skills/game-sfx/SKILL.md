@@ -153,7 +153,7 @@ Texture keys (sources and the formulas in `sfx.py`, section "Textures"):
 | `render.loop` | `true` or a crossfade in seconds, with a fixed `duration`. Renders duration + crossfade and folds the tail over the head with an equal-power crossfade, so a non-periodic texture loops with no click and no level dip. `true` = min(0.5 s, duration / 4). Anything past duration + crossfade is cut. Without it, a loop wraps its tails onto the start as before (right for gallops; a noise bed longer than the loop would double up). |
 
 Rules for textures:
-- **Make every continuous layer last at least duration + crossfade**: `"env": {"hold": <duration + 0.6>}`. A shorter bed fades in from silence across the crossfade.
+- **Make every continuous layer last at least duration + crossfade**: `"env": {"hold": <duration + 0.6>}`. A shorter bed fades in from silence across the crossfade, and `sfx.py` WARNs (`WARN render.loop`).
 - **No `expect.hits`** on textures: the count depends on the seed. Set `centroid`, `lufs` and `duration`, and check them over `--variants 8`.
 - Loops sit at -18 to -20 LUFS. Watch `harsh`: flat white noise between 300 Hz and 5 kHz puts half its energy in 2-5 kHz; darken the bed (low-pass 2 kHz) and keep the bright detail in the sparse events.
 - Read the spectrogram: drops and crackles are thin vertical lines, bubble chirps short rising strokes, gusts slow swells in the top strip.

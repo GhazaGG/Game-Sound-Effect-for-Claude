@@ -737,6 +737,10 @@ def crossfade_loop(events, n, xf):
     total = n + xf
     buf = [0.0] * total
     for s, x in events:
+        if s < xf and len(x) > n // 2 and s + len(x) < total:  # a bed that stops short leaves a dip or a gap at the seam
+            print(f"WARN render.loop: a layer starting at {s / SR:.2f} s ends at {(s + len(x)) / SR:.2f} s, before duration + "
+                  f"crossfade ({total / SR:.2f} s): the loop dips or goes silent at the seam; lengthen its env hold",
+                  file=sys.stderr)
         for i, v in enumerate(x[: max(0, total - s)]):
             buf[s + i] += v
     head, tail = buf[:n], buf[n:]
