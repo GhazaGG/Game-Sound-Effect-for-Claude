@@ -1376,3 +1376,16 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         os.environ["PATH"] = keep
 print("ok windowed-sinc resampler")
+
+# expand(): one file spelled three ways is measured once, order ignores case, a bad [ glob gets the hint
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "fmt"))
+    for nm in ("b.wav", "A.wav", "a2.wav"):
+        _tone(os.path.join(tmp, "fmt", nm))
+    f = os.path.join(tmp, "fmt")
+    got, miss = doctor.expand([os.path.join(f, "A.wav"), os.path.join(f, ".", "A.wav"), os.path.join(f, "*.wav")])
+    assert [os.path.basename(p) for p in got] == ["A.wav", "a2.wav", "b.wav"] and not miss, got
+    assert "[[]" in doctor.no_match("take[2]/*.wav") and "[[]" not in doctor.no_match("take/*.wav")
+    r = _run("doctor.py", os.path.join(f, "A.wav"), os.path.join(f, ".", "A.wav"), os.path.join(f, "A*.wav"))
+    assert r.stdout.count("A.wav") == 1, r.stdout
+print("ok doctor expand dedupe")

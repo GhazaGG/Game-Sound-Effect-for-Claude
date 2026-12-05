@@ -80,7 +80,7 @@ def main():
 
     sources, missing = doctor.expand(args.sources)
     if missing:
-        sys.exit("no file matches " + ", ".join(map(repr, missing)))
+        sys.exit("\n".join(map(doctor.no_match, missing)))
     args.sources = sources
     try:
         audio = [sfx.load_audio(p) for p in args.sources]

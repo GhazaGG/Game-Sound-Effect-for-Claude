@@ -50,15 +50,24 @@ def ffmpeg_decode(path, sr=None):
 
 def expand(patterns):
     """Paths and globs (incl. **) -> (files, patterns that matched nothing); Windows shells do not expand globs."""
-    out, missing = [], []
+    out, missing, seen = [], [], set()
     for pat in patterns:
         if glob.has_magic(pat) and not os.path.exists(pat):  # boss[1].wav is a file name
-            hits = [h for h in sorted(glob.glob(pat, recursive=True)) if os.path.isfile(h)]
+            hits = [h for h in sorted(glob.glob(pat, recursive=True), key=str.lower) if os.path.isfile(h)]
             missing += [] if hits else [pat]
         else:
             hits = [pat]  # a missing file or a folder fails with its own message when read
-        out += [h for h in hits if h not in out]
+        for h in hits:  # each file once, however it was spelled
+            key = os.path.normcase(os.path.abspath(h))
+            if key not in seen:
+                seen.add(key)
+                out.append(h)
     return out, missing
+
+
+def no_match(pat):
+    return f"{pat}: no file matches" + ("\n  [ ] in a glob is a character set: write a literal [ as [[] (e.g. \"take[[]2]/*.wav\")"
+                                       if "[" in pat else "")
 
 
 def riff_pcm(path):
@@ -827,7 +836,7 @@ def main():
         ap.error("--ref-distance must be above 0")
     files, missing = expand(args.files)
     for pat in missing:
-        print(f"{pat}: no file matches", file=sys.stderr)
+        print(no_match(pat), file=sys.stderr)
     failed, results = bool(missing), []
     for path in files:
         try:
