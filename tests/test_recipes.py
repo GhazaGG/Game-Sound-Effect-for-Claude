@@ -1449,3 +1449,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert doctor.read_wav(p)[0] == [(1000 / 32768 + -3000 / 32768) / 2, (32767 / 32768 + -32768 / 32768) / 2, (5 / 32768 + 6 / 32768) / 2]
     assert doctor.to_mono([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 3) == [2.0, 5.0]  # a trailing partial frame is dropped
 print("ok doctor read fast paths")
+
+# doctor.main and preview.main run with a captured stdout (no .reconfigure), e.g. from another program
+import preview  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "cap.wav")
+    _tone(w)
+    for mod, argv in ((doctor, ["doctor.py", w]), (preview, ["preview.py", w, "-o", os.path.join(tmp, "cap_out.wav")])):
+        old_argv, sys.argv = sys.argv, argv
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as cap:
+                try:
+                    mod.main()
+                except SystemExit as e:
+                    assert not e.code, e.code
+            assert "cap" in cap.getvalue(), cap.getvalue()
+        finally:
+            sys.argv = old_argv
+print("ok main with a captured stdout")
