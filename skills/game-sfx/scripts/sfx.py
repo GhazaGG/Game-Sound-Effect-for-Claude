@@ -1323,6 +1323,16 @@ def run_patch(path, args, out):
                       f"{'a patch you passed in' if jkey in args.inputs else 'already written by ' + args.written_by[jkey]} "
                       "(use another -o folder)", file=sys.stderr)
                 return None
+        saved = {}  # what would be written; an existing different file is somebody's edit, never replaced
+        for stem, seed, _, index in jobs:
+            saved[stem] = mutated_text(mutate_patch(patch, mut, seed), patch, stem, out, mut, seed, index)
+            target = os.path.join(out, stem + ".json")
+            if os.path.exists(target):
+                with open(target, encoding="utf-8", newline="") as f:
+                    if f.read() != saved[stem]:
+                        print(f"{path}: --mutate-save would replace {target}, which differs from what would be written "
+                              "(move or delete it, or use another -o folder)", file=sys.stderr)
+                        return None
         for stem, *_ in jobs:
             args.written_by[os.path.normcase(os.path.abspath(os.path.join(out, stem + ".json")))] = path
     for stem, *_ in jobs:
@@ -1350,7 +1360,8 @@ def run_patch(path, args, out):
         x = render(vp, seed, variant, index)
         wav = os.path.join(out, stem + ".wav")
         if args.mutate_save:
-            save_mutated(vp, patch, stem, out, mut, seed, index)
+            with open(os.path.join(out, stem + ".json"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(saved[stem])
         loop = bool(patch.get("duration"))
         write_wav(wav, x, loop)
         written.append((args.ogg and write_ogg(wav, loop)) or wav)
@@ -1380,8 +1391,8 @@ def run_patch(path, args, out):
     return res
 
 
-def save_mutated(mutated, original, stem, out, amount, seed, index=0):
-    """<stem>.json next to <stem>.wav: the mutated patch, so a variant you like can be kept and edited. It renders the same
+def mutated_text(mutated, original, stem, out, amount, seed, index=0):
+    """The text of <stem>.json (written next to <stem>.wav): the mutated patch, so a variant you like can be kept and edited. It renders the same
     timbre, but one-shot and without `vary` (the variant's random pitch/level shift is not part of the patch), so its
     pitch and level can differ from the WAV by up to vary.pitch / vary.gain_db. Sample paths are written relative to `out`;
     a round-robin list keeps only this variant's file (`index`). Noise, pluck excitation and jitter come from the seed, so
@@ -1403,9 +1414,7 @@ def save_mutated(mutated, original, stem, out, amount, seed, index=0):
             except ValueError:  # another drive: keep the absolute path
                 pass
             layer["file"] = files[0] if len(files) == 1 else files
-    with open(os.path.join(out, stem + ".json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(p, f, indent=2)
-        f.write("\n")
+    return json.dumps(p, indent=2) + "\n"
 
 
 def summary(results):

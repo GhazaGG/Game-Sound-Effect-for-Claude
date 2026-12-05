@@ -384,6 +384,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 1 and "overwrite" in r.stderr and read("src", "hit_01.json") == before, r.stderr
     r = run(os.path.join(src, "hit_01.json"), "-o", src, "--variants", "2", "--mutate", "0.2", "--mutate-save")
     assert r.returncode == 1 and "a patch you passed in" in r.stderr and read("src", "hit_01.json") == before, r.stderr
+    # an existing, different <stem>.json that was not an input is somebody's edit: refused (nothing written); the same
+    # deterministic command run twice is fine
+    ed = os.path.join(tmp, "ed")
+    os.makedirs(ed)
+    shutil.copy(os.path.join(RECIPES, "hit.json"), os.path.join(ed, "hit.json"))
+    with open(os.path.join(ed, "hit_01.json"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write('{"layers": [{"wave": "sine"}]}\n')
+    r = run(os.path.join(ed, "hit.json"), "-o", ed, "--variants", "2", "--mutate", "0.2", "--mutate-save")
+    assert r.returncode == 1 and "differs" in r.stderr, r.stderr
+    assert read("ed", "hit_01.json") == b'{"layers": [{"wave": "sine"}]}\n' and not os.path.exists(os.path.join(ed, "hit_02.json"))
+    assert not os.path.exists(os.path.join(ed, "hit_01.wav"))  # refused before rendering anything
+    os.remove(os.path.join(ed, "hit_01.json"))
+    assert run(os.path.join(ed, "hit.json"), "-o", ed, "--variants", "2", "--mutate", "0.2", "--mutate-save").returncode == 0
+    first = read("ed", "hit_01.json")
+    assert run(os.path.join(ed, "hit.json"), "-o", ed, "--variants", "2", "--mutate", "0.2", "--mutate-save").returncode == 0
+    assert read("ed", "hit_01.json") == first
     # render.mutate on a patch with no variants: the one-shot is the patch as written (not mutated); save needs variants
     with open(pj, encoding="utf-8") as fh:
         q = json.load(fh)
