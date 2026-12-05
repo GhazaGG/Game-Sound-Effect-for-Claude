@@ -127,7 +127,8 @@ for bad_patch, want in (({"master": {"reverb": {"mix": 0.1}}}, 'needs "decay"'),
                         ({"layers": [{"partials": [1, 2]}]}, "partials must be"),
                         ({"layers": [{"at": 0.1}]}, "at must be a list"),
                         ({"layers": [{"fm": {"index": "big"}}]}, "fm.index must be"),
-                        ({"layers": [{"filters": {"type": "lowpass"}}]}, "filters must be a list")):
+                        ({"layers": [{"filters": {"type": "lowpass"}}]}, "got {'type': 'lowpass'}"),
+                        ({"master": {"reverb": {"mix": 0.1, "rt60": 0.5}}}, "did you mean 'decay'?")):
     try:
         sfx.validate({"layers": [{"wave": "sine"}], **bad_patch})
         raise AssertionError(f"{bad_patch} accepted")

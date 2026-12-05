@@ -54,7 +54,8 @@ MIN_ZERO = {"layer": {"start"}}
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
            "gain": "gain_db", "volume": "gain_db", "waveform": "wave", "type": "wave", "detune": "detune_cents",
-           "files": "file", "loudness": "lufs", "peak": "peak_db", "hp": "highpass", "q_factor": "q", "freq": "cutoff"}
+           "files": "file", "loudness": "lufs", "peak": "peak_db", "hp": "highpass", "q_factor": "q", "freq": "cutoff",
+           "rt60": "decay", "t60": "decay"}
 
 
 # Modal materials: mode frequency ratios (x the layer's freq) and a decay constant d.
@@ -383,7 +384,7 @@ def validate(patch):
             errors.append(f"{where}.partials must be [[ratio, gain_db], ...] or [[ratio, gain_db, release_scale], ...] "
                           f"with ratio > 0, got {parts!r}")
         if not isinstance(layer.get("filters", []), list):
-            errors.append(f"{where}.filters must be a list of filters, e.g. [{{\"type\": \"lowpass\", \"cutoff\": 2000}}]")
+            errors.append(f"{where}.filters must be a list of filters, e.g. [{{\"type\": \"lowpass\", \"cutoff\": 2000}}], got {layer['filters']!r}")
         for j, flt in enumerate(layer.get("filters", []) if isinstance(layer.get("filters", []), list) else []):
             check(flt, "filter", f"{where}.filters[{j}]")
             if isinstance(flt, dict) and flt.get("type") not in FILTERS:
