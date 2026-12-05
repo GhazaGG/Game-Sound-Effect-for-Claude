@@ -181,6 +181,13 @@ for note in ("C5", "G5"):
     lv = [20 * math.log10(spectrum(sfx.pluck({"freq": note, "pluck": {"decay": 1.0, "brightness": 0.4}}, 4410, 1.0,
                                                 random.Random(s))[:4410], [hz])[hz]) for s in range(30)]
     assert max(lv) - min(lv) < 4.0, (note, max(lv) - min(lv))
+# decay is met at high pitches too (a dark C7 or C8 used to die in 7-50 ms whatever `decay` said): 0.5 s later, about 30 dB down
+for note in ("C5", "C6", "C7", "C8"):
+    for bright in (0.0, 0.5):
+        y = sfx.pluck({"freq": note, "pluck": {"decay": 1.0, "brightness": bright}}, SR, 1.0, random.Random(2))
+        w_ = SR // 20
+        drop = 20 * math.log10(rms(y[SR // 10: SR // 10 + w_]) / (rms(y[SR * 6 // 10: SR * 6 // 10 + w_]) or 1e-9))
+        assert 15 < drop < 45, (note, bright, drop)
 print("ok pluck")
 
 # --- mutate ---

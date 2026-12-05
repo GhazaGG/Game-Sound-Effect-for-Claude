@@ -686,8 +686,10 @@ def pluck(layer, n, pitch, rng):
     C7 (21 samples) is +-24 cents. So N = whole samples, the damping filter's own delay is computed at f, and the allpass
     coefficient is bisected until the allpass phase delay at f makes up the remaining 0.5-1.5 samples, which gets the
     fundamental on pitch to a fraction of a cent.
-    decay: seconds for the fundamental to fall 60 dB (the loop gain; brighter notes also lose a bit more to the filter,
-    capped so the loop stays below 1). brightness 0-1: the damping filter y = a x[n] + (1 - a) x[n-1], a = 0.5 + 0.5 b;
+    decay: seconds for the fundamental to fall 60 dB (the loop gain makes up what the damping filter takes from the
+    fundamental, capped at 0.9999 so the loop stays below 1; when the filter alone would cost more than `decay` allows,
+    which happens for dark high notes, the damping is eased just enough, so brightness is a minimum and a high note
+    rings as long as asked, only brighter). brightness 0-1: the damping filter y = a x[n] + (1 - a) x[n-1], a = 0.5 + 0.5 b;
     0 is the classic KS two-point average (soft, high harmonics die first), 1 is no filter (the noise burst rings as is).
     position 0-0.5: where the string is plucked, as a fraction of its length; the excitation is combed so harmonics at
     multiples of 1/position vanish (0.5 = no even harmonics, hollow; small = thin, nasal). 0 = no comb.
@@ -697,6 +699,17 @@ def pluck(layer, n, pitch, rng):
     decay, bright, pos = spec.get("decay", 0.6), spec.get("brightness", 0.5), spec.get("position", 0.0)
     a = 0.5 + 0.5 * bright
     w = 2 * math.pi * f / SR
+    # The loop gain g stays under 1 (0.9999), so the damping filter alone must not cost the fundamental more than the
+    # whole round-trip loss that `decay` asks for (10^(-3 / (f decay))): at 4 kHz a soft filter loses ~5% a trip and the
+    # note died in 50 ms whatever `decay` said. Raise `a` (less damping) just far enough: brightness is a minimum.
+    need = 10 ** (-3 / (f * decay)) / 0.9999
+    mag = lambda a_: math.sqrt(a_ * a_ + (1 - a_) ** 2 + 2 * a_ * (1 - a_) * math.cos(w))  # noqa: E731
+    if mag(a) < need:
+        lo_a, hi_a = a, 1.0
+        for _ in range(50):
+            mid_a = (lo_a + hi_a) / 2
+            lo_a, hi_a = (mid_a, hi_a) if mag(mid_a) < need else (lo_a, mid_a)
+        a = hi_a
     z = a + (1 - a) * cmath.exp(-1j * w)
     tau_fir = -cmath.phase(z) / w
     want = SR / f - tau_fir  # samples the delay line + allpass must supply
