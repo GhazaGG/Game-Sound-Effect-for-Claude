@@ -344,7 +344,8 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
                 tau += 1
             a0, b0, c0 = cmn[tau - 1], cmn[tau], cmn[tau + 1]
             den = a0 - 2 * b0 + c0
-            return s / (tau + (0.5 * (a0 - c0) / den if den else 0.0))
+            off = 0.5 * (a0 - c0) / den if den else 0.0
+            return s / (tau + (off if abs(off) <= 1 else 0.0))  # a flat or odd dip can throw the parabola far off
 
         f = hz(next((t for t in range(tmin, W - 1) if cmn[t] < 0.15), cmn.index(best, tmin)))
         # Two notes at once (G6 over C6's ringing tail) repeat only at a common sub-multiple (C5): take the
@@ -358,7 +359,8 @@ def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
         if r > 2.5 and abs(12 * math.log2(r / round(r))) < 0.5 and not octave(r, 0.5) \
                 and min(cmn[max(tmin, p - 1):p + 2] or [9]) < 0.8:  # ...and that period still fits this frame
             f = track[-1][1]  # 3, 5, 6... times below the last note: its tail mixed with another, still that note
-        track.append(((st + W / 2) / s, f))
+        if f > 0:
+            track.append(((st + W / 2) / s, f))
     return snap_octaves(track)
 
 

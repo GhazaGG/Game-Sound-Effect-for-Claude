@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "game
 import doctor  # noqa: E402
 import sfx  # noqa: E402
 import tempfile  # noqa: E402
+import test_dsp  # noqa: E402,F401  (Package Y: effects, pluck, mutate; also runs alone)
 
 recipes = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "recipes", "*.json")))
 assert recipes, "no recipes found"
@@ -365,7 +366,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pj = os.path.join(tmp, "item.json")
     with open(pj, "w") as f:
         json.dump(item, f)
-    out = subprocess.run([sys.executable, sfx.__file__, pj, "-o", tmp], capture_output=True, text=True)
+    out = subprocess.run([sys.executable, sfx.__file__, pj, "-o", tmp], capture_output=True, encoding="utf-8", errors="replace")
     assert out.returncode == 0 and "(lead)" in out.stdout, out.stdout + out.stderr
 try:
     sfx.validate({"layers": [{"wave": "sine", "lead": "yes"}]})
@@ -400,9 +401,9 @@ with tempfile.TemporaryDirectory() as tmp:
     w = os.path.join(tmp, "glint.wav")
     sfx.write_wav(w, sfx.render({"layers": by_design["harsh"], "master": {"lufs": -18}}))
     cli = [sys.executable, doctor.__file__, w, "--allow"]
-    out = subprocess.run(cli + ["harsh, flat"], capture_output=True, text=True)
+    out = subprocess.run(cli + ["harsh, flat"], capture_output=True, encoding="utf-8", errors="replace")
     assert out.returncode == 0 and "OK (allowed: harsh)" in out.stdout, out.stdout + out.stderr
-    assert subprocess.run(cli + ["hrsh"], capture_output=True, text=True).returncode == 2
+    assert subprocess.run(cli + ["hrsh"], capture_output=True, encoding="utf-8", errors="replace").returncode == 2
 print("ok expect.allow")
 
 # a sine at SR/4 sampled 45 degrees off its peaks: every sample is 0.707, the real wave reaches 1.0
@@ -592,7 +593,7 @@ RDIR = os.path.dirname(recipes[0])
 
 
 def run_sfx(*a):
-    return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8")
+    return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8", errors="replace")
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -811,7 +812,7 @@ with tempfile.TemporaryDirectory() as tmp:
         json.dump({"name": "coin", "description": "bright <pickup>", "layers": []}, f)
     page = os.path.join(tmp, "r.html")
     r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "**", "*.wav"), "--patches", os.path.join(tmp, "*.json"),
-                        "--title", "Round test", "-o", page], capture_output=True, text=True)
+                        "--title", "Round test", "-o", page], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, r
     text = open(page, encoding="utf-8").read()
     assert "http" not in text.replace("http-equiv", ""), "page must not reference the network"
@@ -836,7 +837,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert review.snapshot(review.expand([os.path.join(src, "*.wav")]), root) == "v3"
     assert sorted(os.listdir(os.path.join(root, "v3"))) == ["coin_01.wav", "coin_02.wav", "jump.wav"]
     os.remove(os.path.join(src, "jump.wav"))
-    r = subprocess.run([sys.executable, REVIEW, os.path.join(src, "*.wav"), "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(src, "*.wav"), "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0 and "v4" in r.stdout, r
     with open(os.path.join(root, "rounds.json"), "w", encoding="utf-8") as f:
         json.dump({"v3": {"verdicts": {"coin": {"line": "redo 4/10 (too thin: the end)"}}},
@@ -844,7 +845,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sounds, label = review.round_sounds(root, {})
     assert label == "v4" and [s["name"] for s in sounds] == ["coin"], sounds  # jump left the latest round
     assert [r["label"] for r in sounds[0]["rounds"]] == ["v4", "v3"] and sounds[0]["rounds"][1]["verdict"] == "redo 4/10 (too thin: the end)"
-    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, encoding="utf-8", errors="replace")
     text = open(os.path.join(root, "review.html"), encoding="utf-8").read()
     assert r.returncode == 0 and "too thin: the end" in text and "added a triangle an octave below" in text, r
 print("ok review rounds")
@@ -858,7 +859,7 @@ with tempfile.TemporaryDirectory() as tmp:
     src = os.path.join(tmp, "results.txt")
     with open(src, "w", encoding="utf-8") as f:
         f.write(pasted)
-    r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v2", src], capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, REVIEW, "--record", tmp, "v2", src], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0 and "WARN explosion" in r.stdout and "WARN these results" not in r.stdout, r
     got = json.load(open(os.path.join(tmp, "rounds.json"), encoding="utf-8"))["v2"]["verdicts"]
     for name, verdict, score, best, notes in cases:
@@ -914,7 +915,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sounds, _ = review.round_sounds(root, {})
     assert [s["name"] for s in sounds] == ["grass/step", "rock/step"] and len(sounds[1]["rounds"][0]["files"]) == 2
     r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "out", "grass", "*.wav"), os.path.join(tmp, "out", "rock", "*.wav"),
-                        "-o", os.path.join(tmp, "p.html")], capture_output=True, text=True)
+                        "-o", os.path.join(tmp, "p.html")], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "step_01" in r.stderr and "Traceback" not in r.stderr, r
 print("ok review sub-folders")
 
@@ -925,7 +926,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root = os.path.join(tmp, "take[2]", "rounds")
     review.snapshot(review.expand([src]), root)
     assert [s["name"] for s in review.round_sounds(root, {})[0]] == ["coin"]
-    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "take[2]", "rounds", "v1", "*.wav")], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, os.path.join(tmp, "take[2]", "rounds", "v1", "*.wav")], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "[[]" in r.stderr, r
 print("ok review brackets")
 
@@ -936,11 +937,11 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(odd, "wb") as f:
         f.write(b"RIFF" + bytes(40))
     root = os.path.join(tmp, "rounds")
-    r = subprocess.run([sys.executable, REVIEW, good, odd, "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, good, odd, "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0 and "not measured" in open(os.path.join(root, "review.html"), encoding="utf-8").read(), r
     with open(junk, "w") as f:
         f.write("not audio")
-    r = subprocess.run([sys.executable, REVIEW, good, junk, "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, good, junk, "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "junk.wav: not a WAV" in r.stderr and review.round_dirs(root)[-1][0] == 1, r
 print("ok review bad files")
 
@@ -976,12 +977,12 @@ with tempfile.TemporaryDirectory() as tmp:
     sfx.write_wav(os.path.join(root, "v007", "coin.wav"), blip)
     assert review.round_sounds(root, {})[1] == "v007"
     open(os.path.join(root, "v8"), "w").close()
-    r = subprocess.run([sys.executable, REVIEW, src, "--snapshot", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, src, "--snapshot", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "not a round folder" in r.stderr, r
     os.remove(os.path.join(root, "v8"))
     with open(os.path.join(root, "rounds.json"), "w") as f:
         json.dump({"v007": {"changes": "louder"}}, f)
-    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "v007.changes" in r.stderr and "Traceback" not in r.stderr, r
     os.remove(os.path.join(root, "rounds.json"))
     subprocess.run([sys.executable, REVIEW, "--rounds", root], capture_output=True, check=True)
@@ -1063,12 +1064,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "3 hits vs 1" in line, line
     dark = wav("dark.wav", _noise(0.05, lp=True))
     r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--png"],
-                       capture_output=True, encoding="utf-8")
+                       capture_output=True, encoding="utf-8", errors="replace")
     assert "ref: " in r.stdout and "over the limit" in r.stdout and os.path.getsize(os.path.join(tmp, "dark.png")) > 0, r.stdout + r.stderr
     r = subprocess.run([sys.executable, _DOCTOR, dark, "--ref", ref, "--ref-distance", "2", "--allow", "ref"],
-                       capture_output=True, encoding="utf-8")
+                       capture_output=True, encoding="utf-8", errors="replace")
     assert "over the limit" not in r.stdout and "ref: " in r.stdout, r.stdout
-    r = subprocess.run([sys.executable, _DOCTOR, ref, "--ref", os.path.join(tmp, "nope.wav")], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, ref, "--ref", os.path.join(tmp, "nope.wav")], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 1 and "not found" in r.stderr and "Traceback" not in r.stderr, r.stderr
 
     os.makedirs(os.path.join(tmp, "p", "refs"))
@@ -1167,12 +1168,12 @@ with tempfile.TemporaryDirectory() as tmp:
     _write_sr(rp, _burst(0.05, sr=22050), 22050)
     op = os.path.join(tmp, "o.wav")
     sfx.write_wav(op, _base)
-    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--png"], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--png"], capture_output=True, encoding="utf-8", errors="replace")
     with open(os.path.join(tmp, "o.png"), "rb") as f:
         assert int.from_bytes(f.read(24)[16:20], "big") == 520, r.stdout + r.stderr  # 400 columns + 120 strip
-    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref-distance", "2"], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref-distance", "2"], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 2 and "--ref" in r.stderr, r.stderr
-    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--ref-distance", "-1"], capture_output=True, encoding="utf-8")
+    r = subprocess.run([sys.executable, _DOCTOR, op, "--ref", rp, "--ref-distance", "-1"], capture_output=True, encoding="utf-8", errors="replace")
     assert r.returncode == 2, r.stderr
     # one patch has a missing ref, the other renders anyway
     os.makedirs(os.path.join(tmp, "p"))
@@ -1195,7 +1196,7 @@ _SCR = os.path.dirname(doctor.__file__)
 
 def _run(script, *args, env=None):
     e = dict(os.environ, **(env or {}))
-    return subprocess.run([sys.executable, os.path.join(_SCR, script), *args], capture_output=True, encoding="utf-8", env=e)
+    return subprocess.run([sys.executable, os.path.join(_SCR, script), *args], capture_output=True, encoding="utf-8", errors="replace", env=e)
 
 
 def _tone(path, n=4410):

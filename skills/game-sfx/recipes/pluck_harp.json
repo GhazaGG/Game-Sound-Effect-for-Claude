@@ -1,0 +1,26 @@
+{
+  "name": "pluck_harp",
+  "description": "Harp-like glissando: a Karplus-Strong string plucked C5 - E5 - G5 - C6, 70 ms apart, each left to ring (pluck wave, plucked a fifth of the way along, soft damping), in a small room. No expect.pitch: the tracker misreads overlapping rings (it called 8 variants rising, falling and steady), so the notes are checked by the key warning and by ear.",
+  "layers": [
+    {
+      "wave": "pluck", "freq": "C5", "at": [0],
+      "pluck": {"decay": 0.9, "brightness": 0.4, "position": 0.2}
+    },
+    {
+      "wave": "pluck", "freq": "E5", "at": [0.07],
+      "pluck": {"decay": 0.9, "brightness": 0.4, "position": 0.2}, "gain_db": -1
+    },
+    {
+      "wave": "pluck", "freq": "G5", "at": [0.14],
+      "pluck": {"decay": 0.9, "brightness": 0.4, "position": 0.2}, "gain_db": -2
+    },
+    {
+      "wave": "pluck", "freq": "C6", "at": [0.21],
+      "pluck": {"decay": 1.1, "brightness": 0.4, "position": 0.2}, "gain_db": -3
+    }
+  ],
+  "key": "C major pentatonic",
+  "master": {"lufs": -21, "peak_db": -1, "highpass": 150, "reverb": {"mix": 0.12, "decay": 0.6}},
+  "vary": {"pitch": 0.2, "gain_db": 1},
+  "expect": {"duration": [0.8, 2.0], "centroid": [500, 4800]}
+}

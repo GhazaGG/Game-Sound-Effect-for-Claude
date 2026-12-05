@@ -1,0 +1,29 @@
+{
+  "name": "zap_fold",
+  "description": "Sci-fi zap: a sine diving 800 -> 150 Hz through a wavefolder, so the fold adds metallic harmonics that sweep with it (a plain saw would only buzz), plus the unfolded sine underneath, 6 dB louder (the clean line the doctor tracks: the fold alone reads as a chord) and a short noise crack.",
+  "layers": [
+    {
+      "wave": "noise",
+      "env": {"attack": 0.0005, "hold": 0.002, "release": 0.008, "curve": 3},
+      "filters": [{"type": "highpass", "cutoff": 3000}, {"type": "lowpass", "cutoff": 9000}],
+      "gain_db": -12
+    },
+    {
+      "wave": "sine",
+      "freq": [[0, 800], [0.2, 150]],
+      "env": {"attack": 0.001, "hold": 0.06, "release": 0.2, "curve": 2},
+      "shape": {"type": "fold", "amount": 3},
+      "filters": [{"type": "lowpass", "cutoff": 2200}],
+      "gain_db": -6
+    },
+    {
+      "wave": "sine",
+      "freq": [[0, 800], [0.2, 150]],
+      "env": {"attack": 0.001, "hold": 0.06, "release": 0.2, "curve": 2},
+      "lead": true
+    }
+  ],
+  "master": {"lufs": -16, "peak_db": -1, "highpass": 150},
+  "vary": {"pitch": 1, "gain_db": 1},
+  "expect": {"pitch": "falling", "duration": [0.15, 0.5], "centroid": [350, 3500]}
+}
