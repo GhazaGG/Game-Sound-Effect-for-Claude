@@ -52,6 +52,8 @@ POSITIVE = {"patch": {"duration"}, "layer": {"length"}, "filter": {"q"}, "reverb
 MIN_ZERO = {"layer": {"start"}}
 # v0.7 textures (code in the Textures section): render.loop = crossfade seamless loop
 SCHEMA["render"] |= {"loop"}
+SCHEMA["layer"] |= {"grains"}
+SCHEMA["grains"] = {"rate", "shape", "freq", "length", "gain_db", "rise"}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -258,7 +260,7 @@ def key_warnings(patch):
         out.append(f"{patch.get('name', '?')}: vary.pitch {vp:g} st moves variants up to {vp * 100:.0f}c off the scale "
                    "(keep it at 0.3 or less in a keyed pack)")
     for i, layer in enumerate(patch["layers"]):
-        if layer.get("wave") in ("sample", "noise"):
+        if layer.get("wave") in ("sample", "noise") or "grains" in layer:
             continue
         for hz, secs in sorted(held_notes(layer).items()):
             if not isinstance(hz, (int, float)) or hz <= 0 or secs < 0.02:  # shorter than 20 ms is a glide, not a note
@@ -632,6 +634,8 @@ def render_layer(layer, rng, pitch, gain_db):
         r = max(0.005, n / SR - a - h)
     elif "modes" in layer:
         x = modal(bank, n, layer.get("strike", {}), rng)
+    elif "grains" in layer:
+        x = grains(layer["grains"], n, pitch, rng)
     else:
         x = synth(layer, kind, n, pitch, rng)
 
@@ -734,9 +738,107 @@ def crossfade_loop(events, n, xf):
     return head
 
 
+GRAIN_SHAPES = ("click", "noise", "ping", "chirp")
+DELTA_RAD = 0.0138  # bubble radiation damping, air in water (see the notes above)
+
+
+def pick(spec, rng):
+    """A number, or [lo, hi]: log-uniform between them (even spread in pitch and in duration ratios)."""
+    return spec if is_num(spec) else spec[0] * (spec[1] / spec[0]) ** rng.random()
+
+
+def grains(g, n, pitch, rng):
+    """n samples of Poisson-timed micro-events (rain drops, crackles, bubbles). The gap to the next event is drawn at
+    the current rate, -ln(U) / rate (exact for a constant rate, close enough when the rate curve moves slowly).
+    Shapes, each event at a random level down to -gain_db dB:
+      click  one sample, random sign: the layer's filters give it its colour (sparks, ticks)
+      noise  white-noise burst, linear decay over `length` (fire crackle, drop on a hard surface)
+      ping   decaying sine at `freq`, T60 = `length` (drip, small resonant tick)
+      chirp  van den Doel bubble: sine at `freq` rising as f (1 + rise * beta t), beta = pi f DELTA_RAD,
+             e^(-beta t) decay to -60 dB, cut at `length` if given (water, rain on water)
+    `freq` (Hz, x the layer pitch) and `length` (s) take a number or [lo, hi] (log-uniform per event)."""
+    rate = sample_curve(g["rate"], n)
+    shape, spread, xi = g.get("shape", "noise"), g.get("gain_db", 6), g.get("rise", 0.1)
+    fspec, lspec = g.get("freq", [800, 2000]), g.get("length", 0.02)
+    out = [0.0] * n
+    t = 0.0
+    while True:
+        r = rate[min(int(t * SR), n - 1)]
+        t += -math.log(1.0 - rng.random()) / r if r > 0 else 0.01
+        s = int(t * SR)
+        if s >= n:
+            return out
+        if r <= 0:
+            continue
+        amp = 10 ** (-rng.uniform(0, spread) / 20)
+        if shape == "click":
+            out[s] += amp if rng.random() < 0.5 else -amp
+        elif shape == "noise":
+            m = min(max(1, int(pick(lspec, rng) * SR)), n - s)
+            k = amp / m
+            for i in range(m):
+                out[s + i] += (amp - k * i) * rng.uniform(-1, 1)
+        elif shape == "ping":
+            w = 2 * math.pi * min(pick(fspec, rng) * pitch, 0.45 * SR) / SR
+            m = min(int(pick(lspec, rng) * SR), n - s)
+            q = math.exp(-6.91 / max(m, 1))
+            c1, c2 = 2 * q * math.cos(w), q * q
+            y1, y2 = amp * q * math.sin(w), 0.0  # y[i] = amp q^i sin(w i): starts at 0, no click
+            for i in range(1, m):
+                out[s + i] += y1
+                y1, y2 = c1 * y1 - c2 * y2, y1
+        else:  # chirp
+            f0 = min(pick(fspec, rng) * pitch, 0.25 * SR)  # the rise can take it up to ~1.7x
+            beta = math.pi * f0 * DELTA_RAD
+            m = int(6.91 / beta * SR)
+            if "length" in g:
+                m = min(m, int(pick(lspec, rng) * SR))
+            m = min(m, n - s)
+            ph, dec, kd = 0.0, amp, math.exp(-beta / SR)
+            dw, ddw = 2 * math.pi * f0 / SR, 2 * math.pi * f0 * xi * beta / (SR * SR)
+            for i in range(m):
+                out[s + i] += dec * math.sin(ph)
+                ph += dw + ddw * i
+                dec *= kd
+
+
 def texture_errors(patch):
-    """Problems with the v0.7 texture keys (render.loop), as messages."""
+    """Problems with the v0.7 texture keys (render.loop, grains), as messages."""
+    import difflib
     out = []
+    for i, layer in enumerate(patch["layers"] if isinstance(patch.get("layers"), list) else []):
+        if not isinstance(layer, dict) or "grains" not in layer:
+            continue
+        where, g = f"layers[{i}].grains", layer["grains"]
+        if not isinstance(g, dict):
+            out.append(f"{where}: expected an object, got {type(g).__name__}")
+            continue
+        for key in g:
+            if key not in SCHEMA["grains"]:
+                hint = next(iter(difflib.get_close_matches(key, SCHEMA["grains"], 1)), None)
+                out.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
+                                                            f" (allowed: {', '.join(sorted(SCHEMA['grains']))})"))
+        if "rate" not in g:
+            out.append(f"{where}: needs \"rate\" (events per second, a number or [[t, value], ...])")
+        elif msg := curve_error(g["rate"], "rate"):
+            out.append(f"{where}.{msg}")
+        elif min([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) < 0:
+            out.append(f"{where}.rate: events per second must be >= 0, got {g['rate']!r}")
+        if g.get("shape", "noise") not in GRAIN_SHAPES:
+            hint = next(iter(difflib.get_close_matches(str(g["shape"]), GRAIN_SHAPES, 1)), None)
+            out.append(f"{where}.shape: unknown shape {g['shape']!r}" + (f", did you mean {hint!r}?" if hint else
+                                                                        f" (use: {', '.join(GRAIN_SHAPES)})"))
+        for k in ("freq", "length"):
+            v = g.get(k, 1)
+            if not ((is_num(v) and v > 0) or (isinstance(v, list) and len(v) == 2 and all(map(is_num, v)) and 0 < v[0] <= v[1])):
+                out.append(f"{where}.{k}: must be a number > 0 or a range [lo, hi] with 0 < lo <= hi, got {v!r}")
+        for k in ("gain_db", "rise"):
+            if k in g and not (is_num(g[k]) and g[k] >= 0):
+                out.append(f"{where}.{k}: must be a number >= 0, got {g[k]!r}")
+        clash = [k for k in ("wave", "freq", "partials", "fm", "vibrato", "detune_cents", "duty", "file", "modes") if k in layer]
+        if clash:
+            out.append(f"layers[{i}]: a 'grains' layer makes its own sound, remove {', '.join(map(repr, clash))} "
+                       "(grain pitch is grains.freq)")
     r = patch.get("render")
     loop = r.get("loop", False) if isinstance(r, dict) else False
     if loop is not False:
