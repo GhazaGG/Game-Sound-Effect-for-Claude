@@ -54,6 +54,8 @@ MIN_ZERO = {"layer": {"start"}}
 SCHEMA["render"] |= {"loop"}
 SCHEMA["layer"] |= {"grains"}
 SCHEMA["grains"] = {"rate", "shape", "freq", "length", "gain_db", "rise"}
+SCHEMA["layer"] |= {"gust"}
+SCHEMA["gust"] = {"rate", "cutoff", "gain_db"}
 
 
 ALIASES = {"decay": "release", "sustain": "hold", "filter": "filters", "frequency": "freq", "pitch": "freq",
@@ -639,15 +641,21 @@ def render_layer(layer, rng, pitch, gain_db):
     else:
         x = synth(layer, kind, n, pitch, rng)
 
+    gust = gust_signal(layer["gust"], n, rng) if "gust" in layer else None
     for flt in layer.get("filters", []):
         if flt.get("type") not in FILTERS:
             raise ValueError(f"unknown filter {flt.get('type')!r}, use one of {FILTERS}")
-        x = svf(x, flt["type"], sample_curve(flt["cutoff"], n, pitch), flt.get("q", 0.707))
+        cut = sample_curve(flt["cutoff"], n, pitch)
+        if gust and layer["gust"].get("cutoff"):
+            cut = [c * 2 ** (0.5 * layer["gust"]["cutoff"] * v) for c, v in zip(cut, gust)]
+        x = svf(x, flt["type"], cut, flt.get("q", 0.707))
 
     drive = layer.get("drive", 0)
     if drive:
         norm = math.tanh(1 + drive)
         x = [math.tanh(v * (1 + drive)) / norm for v in x]
+    if gust and layer["gust"].get("gain_db"):
+        x = [s * 10 ** (layer["gust"]["gain_db"] * (v - 1) / 40) for s, v in zip(x, gust)]
 
     g = 10 ** ((layer.get("gain_db", 0) + gain_db) / 20)
     ai, hi = a * SR, (a + h) * SR
@@ -738,6 +746,21 @@ def crossfade_loop(events, n, xf):
     return head
 
 
+def gust_errors(gust, where):
+    import difflib
+    if not isinstance(gust, dict):
+        return [f"{where}: expected an object, got {type(gust).__name__}"]
+    out = []
+    for key in gust:
+        if key not in SCHEMA["gust"]:
+            hint = next(iter(difflib.get_close_matches(key, SCHEMA["gust"], 1)), None)
+            out.append(f"{where}: unknown key {key!r}" + (f", did you mean {hint!r}?" if hint else
+                                                        f" (allowed: {', '.join(sorted(SCHEMA['gust']))})"))
+        elif not (is_num(gust[key]) and (gust[key] > 0 if key == "rate" else gust[key] >= 0)):
+            out.append(f"{where}.{key}: must be a number {'> 0' if key == 'rate' else '>= 0'}, got {gust[key]!r}")
+    return out
+
+
 GRAIN_SHAPES = ("click", "noise", "ping", "chirp")
 DELTA_RAD = 0.0138  # bubble radiation damping, air in water (see the notes above)
 
@@ -802,11 +825,29 @@ def grains(g, n, pitch, rng):
                 dec *= kd
 
 
+def gust_signal(gust, n, rng):
+    """n samples of slow random movement in [-1, 1]: value noise, a new random target every 1 / rate s, joined by
+    cosine curves (smooth, no corners). A stand-in for Farnell's low-passed-noise gusts (my choice of method).
+    The layer uses it as cutoff x 2^(cutoff / 2 * v) and level 10^(gain_db * (v - 1) / 40): `cutoff` octaves of total
+    swing around the written cutoff, and the level moving between -gain_db and 0 dB, both from the same gust."""
+    step = SR / gust.get("rate", 0.3)
+    rng = random.Random(gust["seed"]) if "seed" in gust else rng  # render() sets the seed per patch seed and rate
+    pts = [rng.uniform(-1, 1) for _ in range(int(n / step) + 2)]
+    out = []
+    for i in range(n):
+        k, x = divmod(i / step, 1.0)
+        a, b = pts[int(k)], pts[int(k) + 1]
+        out.append(a + (b - a) * (1 - math.cos(math.pi * x)) / 2)
+    return out
+
+
 def texture_errors(patch):
     """Problems with the v0.7 texture keys (render.loop, grains), as messages."""
     import difflib
     out = []
     for i, layer in enumerate(patch["layers"] if isinstance(patch.get("layers"), list) else []):
+        if isinstance(layer, dict) and "gust" in layer:
+            out += gust_errors(layer["gust"], f"layers[{i}].gust")
         if not isinstance(layer, dict) or "grains" not in layer:
             continue
         where, g = f"layers[{i}].grains", layer["grains"]
@@ -866,6 +907,8 @@ def render(patch, seed=0, variant=False, index=0, lead=False):
             continue
         if isinstance(layer.get("file"), list):
             layer = {**layer, "file": layer["file"][index % len(layer["file"])]}
+        if "gust" in layer:  # layers with the same gust rate share one gust, like Farnell's single wind speed
+            layer = {**layer, "gust": {**layer["gust"], "seed": f"{seed}/gust/{layer['gust'].get('rate', 0.3)}"}}
         j = layer.get("jitter", {})
         for t in layer.get("at", [0]):
             # Same draw for every layer firing at the same time, so stacked layers move together.
