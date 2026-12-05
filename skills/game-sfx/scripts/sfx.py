@@ -744,9 +744,18 @@ def crossfade_loop(events, n, xf):
         for i, v in enumerate(x[: max(0, total - s)]):
             buf[s + i] += v
     head, tail = buf[:n], buf[n:]
+    # Equal power keeps uncorrelated noise even, but content that lines up across the seam (a steady tone or hum in
+    # phase) would swell by up to +3 dB: above a correlation of 0.5 the fade is linear (equal gain) instead. Content in
+    # anti-phase cancels with either law; nothing a fade can fix (SKILL.md: whole periods for tones).
+    hh, tt = sum(v * v for v in head[:xf]), sum(v * v for v in tail)
+    corr = sum(a * b for a, b in zip(head, tail)) / math.sqrt(hh * tt) if hh and tt else 0.0
     for i in range(xf):
-        a = 0.5 * math.pi * (i + 0.5) / xf
-        head[i] = head[i] * math.sin(a) + tail[i] * math.cos(a)
+        if corr > 0.5:
+            a = (i + 0.5) / xf
+            head[i] = head[i] * a + tail[i] * (1 - a)
+        else:
+            a = 0.5 * math.pi * (i + 0.5) / xf
+            head[i] = head[i] * math.sin(a) + tail[i] * math.cos(a)
     return head
 
 

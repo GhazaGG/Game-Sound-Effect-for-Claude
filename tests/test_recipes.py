@@ -1789,6 +1789,10 @@ assert sfx.render({**_bed, "render": {}}) == sfx.render({**_bed, "render": {"loo
 import contextlib  # noqa: E402
 import io  # noqa: E402
 
+# a steady tone across the seam: in phase (441 Hz, whole periods in 2 s) the fade is linear, no +3 dB swell
+_tone = {"duration": 2, "render": {"loop": 0.4}, "layers": [{"wave": "sine", "freq": 441, "env": {"hold": 2.5}}]}
+_y = sfx.render(_tone)
+assert abs(_db_rms(_y[int(0.1 * SR):int(0.3 * SR)]) - _db_rms(_y[int(0.8 * SR):int(1.6 * SR)])) < 0.5
 for _hold, _warns in ((2.0, True), (1.6, True), (2.5, False)):
     _err = io.StringIO()
     with contextlib.redirect_stderr(_err):
