@@ -164,6 +164,10 @@ def note_hz(v):
     return v
 
 
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def curve_error(spec, what):
     """None if `spec` is a number or [[t, value], ...] of numbers, else a message."""
     num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)  # noqa: E731
@@ -320,6 +324,10 @@ def validate(patch):
     if pitch is not None and pitch not in doctor.PITCH_SHAPES:
         errors.append(f"expect.pitch must be one of {doctor.PITCH_SHAPES}, got {pitch!r}")
     ex = patch["expect"] if isinstance(patch.get("expect"), dict) else {}
+    for k in sorted(set(ex) & SCHEMA["expect"] - {"pitch", "allow", "ref", "ref_distance"}):  # the rest are [lo, hi]
+        r = ex[k]
+        if not (isinstance(r, list) and len(r) == 2 and all(map(is_num, r)) and r[0] <= r[1]):
+            errors.append(f"expect.{k} must be a range [lo, hi] of two numbers with lo <= hi, got {r!r}")
     if "ref" in ex and (not isinstance(ex["ref"], str) or not ex["ref"].strip()):
         errors.append("expect.ref must be a file path (relative to the patch file)")
     if "ref_distance" in ex and (isinstance(ex["ref_distance"], bool) or not isinstance(ex["ref_distance"], (int, float))

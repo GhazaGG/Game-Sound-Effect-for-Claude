@@ -70,6 +70,16 @@ for bad_layer in ({"file": "x.wav"}, {"wave": "noise", "start": 0.1}, {"length":
         assert '"wave": "sample"' in str(e), e
 print("ok sample keys need wave sample")
 
+# expect ranges are checked before rendering, not after the WAV is written ("cannot unpack non-iterable float")
+for bad_ex in ({"duration": 0.3}, {"lufs": -18}, {"centroid": [2000, 500]}, {"hits": [1, "2"]}, {"tail_ms": [1, 2, 3]}):
+    try:
+        sfx.validate({"layers": [{"wave": "sine"}], "expect": bad_ex})
+        raise AssertionError(f"{bad_ex} accepted")
+    except ValueError as e:
+        assert "range [lo, hi]" in str(e), e
+sfx.validate({"layers": [{"wave": "sine"}], "expect": {"hits": [1, 1], "pitch": "steady", "allow": ["harsh"]}})
+print("ok expect ranges validated")
+
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
 import math  # noqa: E402
 import time  # noqa: E402
