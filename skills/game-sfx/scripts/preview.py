@@ -62,6 +62,8 @@ def main():
     ap.add_argument("--repeat", type=int, default=3, help="cycles per set (seq: passes through the files)")
     ap.add_argument("-o", "--out", default="preview.wav")
     args = ap.parse_args()
+    if args.repeat < 1:
+        ap.error("--repeat must be at least 1")
     if args.before and len(args.before) != len(args.sets):
         sys.exit("--before needs one glob per set")
 

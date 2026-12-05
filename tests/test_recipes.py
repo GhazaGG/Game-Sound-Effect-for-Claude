@@ -1270,3 +1270,11 @@ print("ok doctor channel-count note")
 # slice on a source shorter than one envelope frame: 0 hits, no crash
 assert slicer.detect([0.5], 0.06, 0.3) == [] and slicer.detect([], 0.06, 0.3) == []
 print("ok slice on a 1-sample source")
+
+# preview --repeat 0 is a usage error
+with tempfile.TemporaryDirectory() as tmp:
+    w = os.path.join(tmp, "p.wav")
+    _tone(w)
+    r = _run("preview.py", w, "--repeat", "0", "-o", os.path.join(tmp, "o.wav"))
+    assert r.returncode == 2 and "--repeat" in r.stderr and "Traceback" not in r.stderr, r.stderr
+print("ok preview --repeat 0")
