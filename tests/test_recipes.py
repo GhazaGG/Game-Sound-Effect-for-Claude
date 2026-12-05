@@ -1437,3 +1437,15 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("doctor.py", p)
     assert r.returncode == 1 and "sample rate 0" in r.stderr and "Traceback" not in r.stderr, r.stderr
 print("ok riff_pcm RF64, GUID, sample rate 0")
+
+# reading: exact values for 16-bit mono/stereo (the fast paths give what v / 32768 and sum()/ch would)
+with tempfile.TemporaryDirectory() as tmp:
+    p = os.path.join(tmp, "st.wav")
+    with wave.open(p, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(struct.pack("<6h", 1000, -3000, 32767, -32768, 5, 6))
+    assert doctor.read_wav(p)[0] == [(1000 / 32768 + -3000 / 32768) / 2, (32767 / 32768 + -32768 / 32768) / 2, (5 / 32768 + 6 / 32768) / 2]
+    assert doctor.to_mono([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 3) == [2.0, 5.0]  # a trailing partial frame is dropped
+print("ok doctor read fast paths")

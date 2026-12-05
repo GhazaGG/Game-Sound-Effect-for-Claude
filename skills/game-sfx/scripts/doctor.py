@@ -119,7 +119,8 @@ def riff_pcm(path):
         elif w == 3:
             vals = [int.from_bytes(data[i:i + 3], "little", signed=True) / 8388608 for i in range(0, len(data), 3)]
         else:
-            vals = [v / 2 ** (bits - 1) for v in struct.unpack(f"<{len(data) // w}{'h' if w == 2 else 'i'}", data)]
+            inv = 1.0 / 2 ** (bits - 1)  # a power of two: v * inv equals v / 2**(bits-1) exactly, without a pow() per sample
+            vals = [v * inv for v in struct.unpack(f"<{len(data) // w}{'h' if w == 2 else 'i'}", data)]
     elif kind == 3 and bits in (32, 64):
         vals = list(struct.unpack(f"<{len(data) // w}{'f' if w == 4 else 'd'}", data))
     else:
@@ -128,6 +129,8 @@ def riff_pcm(path):
 
 
 def to_mono(vals, ch):
+    if ch == 2:  # the common case, without a slice per frame
+        return [(a + b) / 2 for a, b in zip(vals[::2], vals[1::2])]
     return [sum(vals[i:i + ch]) / ch for i in range(0, len(vals) - ch + 1, ch)] if ch > 1 else vals
 
 
