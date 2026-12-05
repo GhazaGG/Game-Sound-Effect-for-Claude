@@ -1291,7 +1291,7 @@ def run_patch(path, args, out):
         x = render(vp, seed, variant, index)
         wav = os.path.join(out, stem + ".wav")
         if args.mutate_save:
-            save_mutated(vp, patch, stem, out, mut, seed)
+            save_mutated(vp, patch, stem, out, mut, seed, index)
         loop = bool(patch.get("duration"))
         write_wav(wav, x, loop)
         written.append((args.ogg and write_ogg(wav, loop)) or wav)
@@ -1321,14 +1321,16 @@ def run_patch(path, args, out):
     return res
 
 
-def save_mutated(mutated, original, stem, out, amount, seed):
+def save_mutated(mutated, original, stem, out, amount, seed, index=0):
     """<stem>.json next to <stem>.wav: the mutated patch, so a variant you like can be kept and edited. It renders the same
     timbre, but one-shot and without `vary` (the variant's random pitch/level shift is not part of the patch), so its
-    pitch and level can differ from the WAV by up to vary.pitch / vary.gain_db. Sample paths are written relative to `out`."""
+    pitch and level can differ from the WAV by up to vary.pitch / vary.gain_db. Sample paths are written relative to `out`;
+    a round-robin list keeps only this variant's file (`index`). Noise, pluck excitation and jitter come from the seed, so
+    render the saved patch with `--seed <seed>` (in its description) to get the same sound."""
     import copy
     p = copy.deepcopy(mutated)
     p["name"] = stem
-    p["description"] = f"{original.get('description', original.get('name', ''))} (mutate {amount:g}, seed {seed})".strip()
+    p["description"] = f"{original.get('description', original.get('name', ''))} (mutate {amount:g}, seed {seed}: render with --seed {seed})".strip()
     p.pop("vary", None)
     p["render"] = {k: v for k, v in (p.get("render") or {}).items() if k not in ("variants", "mutate")}
     if not p["render"]:
@@ -1336,6 +1338,7 @@ def save_mutated(mutated, original, stem, out, amount, seed):
     for layer in p["layers"]:
         if "file" in layer:
             files = layer["file"] if isinstance(layer["file"], list) else [layer["file"]]
+            files = [files[index % len(files)]]
             try:
                 files = [os.path.relpath(f, out).replace(os.sep, "/") for f in files]
             except ValueError:  # another drive: keep the absolute path

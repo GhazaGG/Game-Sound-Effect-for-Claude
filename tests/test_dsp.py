@@ -282,6 +282,10 @@ with tempfile.TemporaryDirectory() as tmp:
     wavs = sorted(os.listdir(os.path.join(tmp, "a")))
     assert wavs == [f"laser_retro_0{i}.wav" for i in range(1, 5)], wavs
 
+    def read_abs(p):
+        with open(p, "rb") as fh:
+            return fh.read()
+
     def read(d, f):
         with open(os.path.join(tmp, d, f), "rb") as fh:
             return fh.read()
@@ -342,6 +346,23 @@ with tempfile.TemporaryDirectory() as tmp:
     r = run(pj, "-o", os.path.join(tmp, "h"), "--mutate", "0.3")
     assert "--mutate ignored" in r.stdout and read("h", "laser_retro.wav") == read("g", "laser_retro.wav")
     assert run(pj, "-o", os.path.join(tmp, "i"), "--mutate", "0.3", "--mutate-save").returncode == 1
+    # round-robin sample lists: the saved patch keeps this variant's file only, and re-renders to the same WAV with --seed
+    hd = os.path.join(tmp, "hd")
+    shutil.copytree(os.path.join(RECIPES, "samples"), os.path.join(hd, "samples"))
+    shutil.copy(os.path.join(RECIPES, "hoof_dirt_foley.json"), hd)
+    r = run(os.path.join(hd, "hoof_dirt_foley.json"), "-o", os.path.join(hd, "o"), "--variants", "3", "--mutate", "0.1",
+            "--mutate-save", "--seed", "4")
+    assert r.returncode == 0, r.stdout + r.stderr
+    for i in (1, 2, 3):
+        sj = os.path.join(hd, "o", f"hoof_dirt_foley_0{i}.json")
+        with open(sj, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        assert all(isinstance(ly.get("file", ""), str) for ly in saved["layers"]), saved["layers"]
+        assert run(sj, "-o", os.path.join(hd, "re"), "--seed", str(4 + i - 1)).returncode == 0
+        assert all(ly["file"].endswith(f"_0{i}.wav") for ly in saved["layers"] if "file" in ly), saved["layers"]
+        # the recipe has vary: the saved patch drops it, so the re-render is the same take within the vary pitch/level shift
+        n1, n2 = (len(read_abs(os.path.join(hd, d, f"hoof_dirt_foley_0{i}.wav"))) for d in ("o", "re"))
+        assert abs(n1 - n2) / n1 < 0.05, (n1, n2)
     # bad amounts
     assert run(pj, "-o", tmp, "--mutate", "1.5").returncode == 2
     p["render"] = {"mutate": 2}
