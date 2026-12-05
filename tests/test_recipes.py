@@ -1513,3 +1513,12 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write(b"OggS" + b"\x00" * 40)
     assert doctor.riff_pcm(p) is None
 print("ok riff_pcm formats and chunk layouts")
+
+# doctor --set: the off-the-set warning names the folder when two files share a name
+with tempfile.TemporaryDirectory() as tmp:
+    for sub, amp in (("a", 0.5), ("b", 0.5), ("c", 0.02)):
+        os.makedirs(os.path.join(tmp, sub))
+        sfx.write_wav(os.path.join(tmp, sub, "hit.wav"), [amp * math.sin(i * 0.1) * (1 - i / 4410) for i in range(4410)])
+    r = _run("doctor.py", os.path.join(tmp, "*", "hit.wav"), "--set")
+    assert "WARN " + os.path.join("c", "hit.wav") + " is" in r.stdout, r.stdout
+print("ok doctor --set labels")

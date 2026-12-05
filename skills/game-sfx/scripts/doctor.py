@@ -593,7 +593,7 @@ def report(path, m, issues, name=None):
 
 def set_report(results, tolerance=1.5):
     """Loudness spread across a set (variants, one sound family). Files more than `tolerance` dB
-    from the set's median LUFS stand out when the game plays them in turn."""
+    from the set's median LUFS stand out when the game plays them in turn. `results` names are shown as given."""
     import statistics
     vals = {p: m["lufs"] for p, m in results if "lufs" in m}
     if len(vals) < 2:
@@ -601,7 +601,7 @@ def set_report(results, tolerance=1.5):
     mid = statistics.median(vals.values())
     out = [f"set: {len(vals)} files, median {mid:.1f} LUFS, spread {max(vals.values()) - min(vals.values()):.1f} dB"]
     odd = [(p, v - mid) for p, v in vals.items() if abs(v - mid) > tolerance]
-    out += [f"  WARN {os.path.basename(p)} is {d:+.1f} dB off the set: change its gain by {-d:+.1f} dB" for p, d in odd]
+    out += [f"  WARN {p} is {d:+.1f} dB off the set: change its gain by {-d:+.1f} dB" for p, d in odd]
     return "\n".join(out + ([] if odd else [f"  OK every file within {tolerance} dB of the median"]))
 
 
@@ -888,7 +888,7 @@ def main():
                 os.makedirs(os.path.dirname(png), exist_ok=True)
             write_png(x, sr, png, ref=(m["ref_power"], expect["ref"]) if args.ref and "ref_power" in m else None)
         failed |= any(lv == "FAIL" for lv, _ in issues)
-        results.append((path, m))
+        results.append((labels.get(path) or os.path.basename(path), m))
     if args.set:
         print(set_report(results))
     sys.exit(1 if failed else 0)
