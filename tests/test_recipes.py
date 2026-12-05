@@ -31,19 +31,22 @@ for path in recipes:
     print("ok", os.path.basename(path))
 
 # 8 variants of every recipe pass their own expect (seed 0 alone hid coin_cartoon reading falling at seed 7), through
-# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, 4 at a time (texture renders hold
-# big pure-Python lists; every recipe at once ran a machine low on memory).
+# the real CLI: lead layers, variant LUFS slack and all. One process per recipe, at most 4 running (texture renders
+# hold big pure-Python lists; every recipe at once ran a machine low on memory).
 import subprocess  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 import tempfile  # noqa: E402
 
 with tempfile.TemporaryDirectory() as tmp:
     _sfx = os.path.join(os.path.dirname(__file__), "..", "skills", "game-sfx", "scripts", "sfx.py")
-    done = []
-    for k in range(0, len(recipes), 4):
-        procs = [(p, subprocess.Popen([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
-                 for i, p in enumerate(recipes[k:k + 4], k)]
-        done += [(p, proc.communicate()[0], proc.returncode) for p, proc in procs]  # all finish before tmp is removed
+    def _variants(job):
+        i, p = job
+        r = subprocess.run([sys.executable, _sfx, p, "--variants", "8", "-o", os.path.join(tmp, str(i))],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+        return p, r.stdout, r.returncode
+
+    with ThreadPoolExecutor(4) as pool:  # all finish before tmp is removed
+        done = list(pool.map(_variants, enumerate(recipes)))
 for p, out, rc in done:
     levels = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(("OK", "WARN", "FAIL"))]
     assert rc == 0 and levels == ["OK"] * 8, f"{os.path.basename(p)} variants:\n{out}"
