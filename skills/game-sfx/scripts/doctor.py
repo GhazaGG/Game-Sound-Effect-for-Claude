@@ -819,7 +819,7 @@ def main():
             continue
         loop = args.loop or wav_loop(path) is not None
         m, issues = analyze(x, sr, expect, loop)
-        print(report(path, m, issues) + (f"\n  INFO stereo file analyzed as mono sum" if ch > 1 else ""))
+        print(report(path, m, issues) + (f"\n  INFO {'stereo' if ch == 2 else f'{ch}-channel'} file analyzed as mono sum" if ch > 1 else ""))
         if (args.png or args.png_dir) and x:  # no samples, nothing to draw
             png = os.path.splitext(path)[0] + ".png"
             if args.png_dir:

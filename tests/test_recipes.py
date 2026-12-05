@@ -1257,3 +1257,12 @@ for bad_range in ("0.3", "a:b", "1:2:3", ""):
     r = _run("doctor.py", "x.wav", "--duration", bad_range)
     assert r.returncode == 2 and "expects A:B" in r.stderr and "Traceback" not in r.stderr, (bad_range, r.stderr)
 print("ok doctor range flag errors")
+
+# doctor names the channel count it folded to mono
+with tempfile.TemporaryDirectory() as tmp:
+    for ch, word in ((2, "stereo file"), (6, "6-channel file")):
+        w = os.path.join(tmp, f"c{ch}.wav")
+        _riff(w, [0.4 * math.sin(i * 0.1) * (1 - i / (4410 * ch)) for i in range(4410 * ch)], 1, 16, 44100, ch=ch)
+        r = _run("doctor.py", w)
+        assert f"INFO {word} analyzed as mono sum" in r.stdout, r.stdout + r.stderr
+print("ok doctor channel-count note")
