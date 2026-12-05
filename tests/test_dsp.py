@@ -331,7 +331,7 @@ print("ok mutate x doctor over every recipe")
 
 with tempfile.TemporaryDirectory() as tmp:
     def run(*a):
-        return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8")
+        return subprocess.run([sys.executable, SFX, *a], capture_output=True, encoding="utf-8", errors="replace")
 
     pj = os.path.join(tmp, "laser.json")
     shutil.copy(os.path.join(RECIPES, "laser_retro.json"), pj)
