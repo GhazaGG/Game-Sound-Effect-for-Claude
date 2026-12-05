@@ -1243,3 +1243,11 @@ with tempfile.TemporaryDirectory() as tmp:
     r = _run("slice.py", src, "-o", os.path.join(tmp, "o"), "--pick", "0:0", "--count", "1")
     assert r.returncode in (0, 1) and os.path.exists(os.path.join(tmp, "o", "hit_01.wav")), r.stdout + r.stderr
 print("ok slice --pick and no-hit exits")
+
+# doctor --png on a file with no samples: the FAIL line, no crash
+with tempfile.TemporaryDirectory() as tmp:
+    e = os.path.join(tmp, "empty.wav")
+    sfx.write_wav(e, [])
+    r = _run("doctor.py", e, "--png")
+    assert r.returncode == 1 and "silent" in r.stdout and "Traceback" not in r.stderr, r.stdout + r.stderr
+print("ok doctor --png on an empty file")
