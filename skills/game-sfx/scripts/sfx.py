@@ -775,6 +775,7 @@ def gust_errors(gust, where):
 
 
 GRAIN_SHAPES = ("click", "noise", "ping", "chirp")
+MAX_GRAIN_RATE = 2000  # events/s; my choice: 20000 noise bursts took 8 s per second of sound, 1e12 never finished
 DELTA_RAD = 0.0138  # bubble radiation damping, air in water (see the notes above)
 
 
@@ -830,7 +831,8 @@ def grains(g, n, pitch, rng):
                 out[s + i] += y1
                 y1, y2 = c1 * y1 - c2 * y2, y1
         else:  # chirp
-            f0 = min(pick(fspec, rng) * pitch, 0.25 * SR)  # the rise can take it up to ~1.7x
+            # at -60 dB (beta t = 6.91) the pitch has risen to f0 (1 + 6.91 rise): keep that under 0.45 SR (no aliasing)
+            f0 = min(pick(fspec, rng) * pitch, 0.45 * SR / (1 + 6.91 * xi))
             beta = math.pi * f0 * DELTA_RAD
             m = int(6.91 / beta * SR)
             kd = math.exp(-beta / SR)
@@ -887,6 +889,9 @@ def texture_errors(patch):
             out.append(f"{where}.{msg}")
         elif min([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) < 0:
             out.append(f"{where}.rate: events per second must be >= 0, got {g['rate']!r}")
+        elif max([g["rate"]] if is_num(g["rate"]) else [v for _, v in g["rate"]]) > MAX_GRAIN_RATE:
+            out.append(f"{where}.rate: at most {MAX_GRAIN_RATE} events per second (denser is plain noise, and slow to "
+                       f"render: use a noise layer), got {g['rate']!r}")
         if g.get("shape", "noise") not in GRAIN_SHAPES:
             hint = next(iter(difflib.get_close_matches(str(g["shape"]), GRAIN_SHAPES, 1)), None)
             out.append(f"{where}.shape: unknown shape {g['shape']!r}" + (f", did you mean {hint!r}?" if hint else

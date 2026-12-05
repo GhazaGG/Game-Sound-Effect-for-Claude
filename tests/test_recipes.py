@@ -1726,6 +1726,14 @@ for _shape, _extra in (("noise", {}), ("ping", {}), ("chirp", {}), ("chirp", {"l
     assert len(_ends) > 5 and all(abs(_x[i - 1]) < 2e-3 * _pk for i in _ends), (_shape, _extra, max(abs(_x[i - 1]) for i in _ends) / _pk)
     if _shape != "noise":  # noise bursts crack in on purpose (Farnell's crackle: full level, linear decay)
         assert all(abs(_x[i]) < 0.2 * _pk for i in _starts), (_shape, _extra)
+# a huge rise keeps the whole sweep under 0.45 SR (freq 8000, rise 5 once swept to ~284 kHz and aliased): zero
+# crossings per 10 ms climb steadily and never pass 0.9 per sample
+_x = sfx.grains({"rate": 0.5, "shape": "chirp", "freq": 8000, "rise": 5, "gain_db": 0}, 4 * SR, 1.0, random.Random(1))
+_s = next(i for i, v in enumerate(_x) if v)
+_ev = _x[_s:_s + SR // 2]
+_end = max(i for i, v in enumerate(_ev) if abs(v) > 0.01 * max(map(abs, _ev)))
+_zc = [sum(1 for i in range(k + 1, k + 441) if (_ev[i - 1] < 0) != (_ev[i] < 0)) for k in range(0, _end - 441, 441)]
+assert len(_zc) > 5 and all(b >= a for a, b in zip(_zc, _zc[1:])) and max(_zc) <= 0.9 * 441, _zc
 # a chirp rises: the zero crossings of one bubble get closer together (van den Doel: f0 (1 + 0.1 beta t))
 _b = sfx.grains({"rate": 0.5, "shape": "chirp", "freq": 1000, "gain_db": 0}, 4 * SR, 1.0, random.Random(5))
 _s = next(i for i, v in enumerate(_b) if v)
@@ -1754,6 +1762,8 @@ for _bad, _want in (({"layers": [{"grains": {"rate": 5, "shap": "click"}}]}, "di
                     ({"layers": [{"grains": {"rate": 5, "shape": "pong"}}]}, "did you mean 'ping'"),
                     ({"layers": [{"grains": {"shape": "click"}}]}, 'needs "rate"'),
                     ({"layers": [{"grains": {"rate": [[0, 5], [1, -1]]}}]}, "must be >= 0"),
+                    ({"layers": [{"grains": {"rate": 1e12}}]}, "at most 2000 events per second"),
+                    ({"layers": [{"grains": {"rate": [[0, 5], [1, 3000]]}}]}, "at most 2000 events per second"),
                     ({"layers": [{"grains": {"rate": 5, "length": [0.2, 0.1]}}]}, "grains.length"),
                     ({"layers": [{"grains": {"rate": 5}, "wave": "noise"}]}, "remove 'wave'"),
                     ({"layers": [{"wave": "noise", "gust": {"rate": 1, "gain": 3}}]}, "did you mean 'gain_db'"),
