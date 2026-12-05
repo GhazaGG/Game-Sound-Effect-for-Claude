@@ -270,6 +270,18 @@ def modal_warnings(patch):
     return out
 
 
+def name_error(name):
+    """None if `name` is safe as a file name on every OS (it becomes <out>/<name>.wav), else a message."""
+    if not isinstance(name, str) or not name.strip():
+        return f"must be a non-empty string, got {name!r}"
+    bad = sorted({c for c in name if c in '\\/:*?"<>|' or ord(c) < 32})
+    if bad:
+        return f"{name!r} has {' '.join(map(repr, bad))}, which a file name cannot hold (use letters, digits, _ and -)"
+    if ".." in name or name[-1] in ". ":
+        return f"{name!r} must not contain '..' or end with a dot or space (it becomes the file name)"
+    return None
+
+
 def validate(patch):
     """Raise ValueError listing every unknown key or bad value, with a 'did you mean' hint."""
     import difflib
@@ -289,6 +301,8 @@ def validate(patch):
                                                                 f" (allowed: {', '.join(sorted(SCHEMA[kind]))})"))
 
     check(patch, "patch", "patch")
+    if "name" in patch and (msg := name_error(patch["name"])):
+        errors.append(f"name: {msg}")
     if not patch.get("layers"):
         errors.append("patch: 'layers' must be a non-empty list")
     for name in ("master", "vary", "expect", "render"):

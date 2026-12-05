@@ -51,6 +51,16 @@ except ValueError as e:
     assert "'filters'" in str(e) and "'release'" in str(e), e
 print("ok patch validation")
 
+# the name becomes <out>/<name>.wav: no path tricks, no characters NTFS turns into streams or rejects
+for bad_name in ("coin: big", "../../escaped", "a/b", "", "  ", "coin.", "coin ", "tab\there", 5):
+    try:
+        sfx.validate({"name": bad_name, "layers": [{"wave": "sine"}]})
+        raise AssertionError(f"name {bad_name!r} accepted")
+    except ValueError as e:
+        assert "name:" in str(e), e
+sfx.validate({"name": "coin_big-02 v2", "layers": [{"wave": "sine"}]})
+print("ok patch name is a safe file name")
+
 # modal synthesis: every material is one clean hit; damping orders the decay like the real materials
 import math  # noqa: E402
 import time  # noqa: E402
