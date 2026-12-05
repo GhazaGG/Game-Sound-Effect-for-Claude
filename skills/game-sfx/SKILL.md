@@ -154,6 +154,7 @@ Texture keys (sources and the formulas in `sfx.py`, section "Textures"):
 
 Rules for textures:
 - **Make every continuous layer last at least duration + crossfade**: `"env": {"hold": <duration + 0.6>}`. A shorter bed fades in from silence across the crossfade, and `sfx.py` WARNs (`WARN render.loop`).
+- **Place one-shot events after the crossfade** (`at` later than its length): a thunder clap or a log pop inside the first crossfade seconds is faded down with the head (at 0.1 s of a 0.4 s crossfade, about 8 dB quieter).
 - **No `expect.hits`** on textures: the count depends on the seed. Set `centroid`, `lufs` and `duration`, and check them over `--variants 8`.
 - Loops sit at -18 to -20 LUFS. Watch `harsh`: flat white noise between 300 Hz and 5 kHz puts half its energy in 2-5 kHz; darken the bed (low-pass 2 kHz) and keep the bright detail in the sparse events.
 - Read the spectrogram: drops and crackles are thin vertical lines, bubble chirps short rising strokes, gusts slow swells in the top strip.

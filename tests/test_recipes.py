@@ -1810,6 +1810,12 @@ assert sfx.render({**_bed, "render": {}}) == sfx.render({**_bed, "render": {"loo
 import contextlib  # noqa: E402
 import io  # noqa: E402
 
+# a one-shot inside the crossfade is faded down with the head (SKILL.md: place one-shots after it): two identical
+# clicks at 0.1 s (sin(pi/2 * 0.25) = 0.38, -8.3 dB) and 1.0 s (untouched)
+_two = sfx.render({"duration": 2, "render": {"loop": 0.4}, "master": {"highpass": 10},
+                   "layers": [{"wave": "sine", "freq": 1000, "env": {"attack": 0.001, "release": 0.02}, "at": [0.1, 1.0]}]})
+_p1, _p2 = max(map(abs, _two[: int(0.5 * SR)])), max(map(abs, _two[int(0.9 * SR):int(1.2 * SR)]))
+assert abs(20 * math.log10(_p1 / _p2) + 8.3) < 0.5, 20 * math.log10(_p1 / _p2)
 # a steady tone across the seam: in phase (441 Hz, whole periods in 2 s) the fade is linear, no +3 dB swell
 _tone = {"duration": 2, "render": {"loop": 0.4}, "layers": [{"wave": "sine", "freq": 441, "env": {"hold": 2.5}}]}
 _y = sfx.render(_tone)
