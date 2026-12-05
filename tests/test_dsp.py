@@ -329,6 +329,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r.returncode == 1 and "overwrite" in r.stderr and read("src", "hit_01.json") == before, r.stderr
     r = run(os.path.join(src, "hit_01.json"), "-o", src, "--variants", "2", "--mutate", "0.2", "--mutate-save")
     assert r.returncode == 1 and "a patch you passed in" in r.stderr and read("src", "hit_01.json") == before, r.stderr
+    # render.mutate on a patch with no variants: the one-shot is the patch as written (not mutated); save needs variants
+    with open(pj, encoding="utf-8") as fh:
+        q = json.load(fh)
+    q["render"] = {"mutate": 0.3}
+    pj3 = os.path.join(tmp, "laser_os.json")
+    with open(pj3, "w", encoding="utf-8") as fh:
+        json.dump({**q, "name": "laser_retro"}, fh)
+    run(pj3, "-o", os.path.join(tmp, "f"))
+    run(pj, "-o", os.path.join(tmp, "g"))
+    assert read("f", "laser_retro.wav") == read("g", "laser_retro.wav")
+    r = run(pj, "-o", os.path.join(tmp, "h"), "--mutate", "0.3")
+    assert "--mutate ignored" in r.stdout and read("h", "laser_retro.wav") == read("g", "laser_retro.wav")
+    assert run(pj, "-o", os.path.join(tmp, "i"), "--mutate", "0.3", "--mutate-save").returncode == 1
     # bad amounts
     assert run(pj, "-o", tmp, "--mutate", "1.5").returncode == 2
     p["render"] = {"mutate": 2}

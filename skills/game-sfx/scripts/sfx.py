@@ -1233,8 +1233,12 @@ def run_patch(path, args, out):
     name = patch.get("name") or os.path.splitext(os.path.basename(path))[0]
     nvar = args.variants if args.variants is not None else patch.get("render", {}).get("variants", 0)
     mut = args.mutate if args.mutate is not None else patch.get("render", {}).get("mutate", 0)
+    if mut and not nvar:  # mutate makes variants; the patch as written is the one-shot, so it is never mutated
+        if args.mutate is not None:
+            print(f"WARN {name}: --mutate ignored, a one-shot patch is rendered as written (add --variants N)")
+        mut = 0
     if args.mutate_save and not mut:
-        print(f"{path}: --mutate-save needs --mutate AMOUNT (or render.mutate in the patch)", file=sys.stderr)
+        print(f"{path}: --mutate-save needs --mutate AMOUNT and variants (--variants N, or render.variants in the patch)", file=sys.stderr)
         return None
     key_warn = key_warnings(patch) + modal_warnings(patch)
     for w in key_warn:
