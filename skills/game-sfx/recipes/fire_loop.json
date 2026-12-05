@@ -1,6 +1,6 @@
 {
   "name": "fire_loop",
-  "description": "Synth campfire loop, AWAITING EAR CHECK: Farnell's fire (Designing Sound; SuperCollider port figs 34.3-34.12): sparse 20-30 ms noise-burst crackles + tiny high clicks for sparks + a hiss high-passed at 1 kHz whose level wanders about once a second + a driven low noise band for the lapping roar. 4 s, crossfaded seamless loop.",
+  "description": "Synth campfire loop, AWAITING EAR CHECK: Farnell's fire (Designing Sound; SuperCollider port figs 34.3-34.12): sparse 20-30 ms noise-burst crackles + tiny high clicks for sparks + a hiss high-passed at 1 kHz whose level wanders about once a second + a driven low noise band for the lapping roar. Balance is crackle-led, tuned by measurement: Farnell mixes lapping 0.6, hiss 0.3, crackles 0.1, so his fire is roar-first (raise the last layer if the ear check wants a bigger blaze). 4 s, crossfaded seamless loop.",
   "duration": 4,
   "render": {"loop": true},
   "layers": [
