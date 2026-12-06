@@ -930,9 +930,9 @@ def doppler_errors(layer, where):
 
 def doppler(x, spec):
     """The layer as heard from `distance` m while it moves past at `speed` m/s, closest at `pass` s. Each output sample
-    hears the source at its emission time tau, where t = tau + (r(tau) - distance) / c (the closest point arrives
-    undelayed), read with linear interpolation: that is the physical pitch curve f*c/(c - v cos). The level follows
-    distance / r, and a one-pole lowpass at 500 kHz*m / r dulls far sound."""
+    hears the source at its emission time tau, where t = tau + (r(tau) - distance) / c, read with linear interpolation: that is the physical pitch curve f*c/(c - v cos). The level follows
+    distance / r, and a one-pole lowpass at 500 kHz*m / r dulls far sound. The travel time of the first sample is cut
+    (a game sound starts when it is triggered), so the closest point is heard (r(0) - distance) / c before `pass`."""
     v, d, p = float(spec["speed"]), float(spec["distance"]), float(spec.get("pass", 0))
     n = len(x)
     if n < 2:
@@ -941,8 +941,8 @@ def doppler(x, spec):
     def r(k):
         return math.hypot(d, v * (k / SR - p))
     arrive = [k + (r(k) - d) / SPEED_OF_SOUND * SR for k in range(n)]  # rising, since v < c
-    out, k, lp = [0.0] * int(arrive[0]), 0, 0.0
-    for i in range(int(arrive[0]), int(arrive[-1])):
+    out, k, lp = [], 0, 0.0
+    for i in range(math.ceil(arrive[0]), int(arrive[-1])):
         while arrive[k + 1] <= i:
             k += 1
         frac = (i - arrive[k]) / (arrive[k + 1] - arrive[k])

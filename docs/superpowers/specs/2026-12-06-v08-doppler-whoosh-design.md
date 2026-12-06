@@ -17,7 +17,7 @@ Sounds that move past the listener: a car, a drone, a bullet, a swung sword.
   - The source moves in a straight line at that speed.
 - The physics is a time-varying delay, applied to the finished layer after its envelope and gain:
   - Each output moment hears the source at its emission time τ: `t = τ + (r(τ) − distance) / 343`.
-  - The closest point arrives without delay, so `pass` keeps its timing.
+  - The travel time of the first sample is cut, because a game sound must start when it is triggered. The closest point is therefore heard `(r(0) − distance) / 343` s before `pass`.
   - The source is read with linear interpolation.
   - This gives the real pitch curve, f' = f·c / (c − v·cosθ): higher while the source approaches, lower after it passes.
   - The level follows `distance / r`, so it is 1 at the closest point.

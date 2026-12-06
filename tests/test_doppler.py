@@ -44,6 +44,7 @@ def rms(x, a, b):
 v, d, f = 30.0, 5.0, 440.0
 src = [math.sin(2 * math.pi * f * i / SR) for i in range(2 * SR)]
 y = sfx.doppler(src, {"speed": v, "distance": d, "pass": 1.0})
+lag = (math.hypot(d, v) - d) / C  # the cut travel time of the first sample, ~0.074 s
 
 
 def expect_hz(tau):
@@ -52,17 +53,18 @@ def expect_hz(tau):
     return f * C / (C - v * cos)
 
 
-# received time ~ emission time + (r - d) / c; check early (approaching) and late (receding) windows
-early, late = hz(y, 0.15, 0.35), hz(y, 1.75, 1.95)
+# output time = emission time + (r - d) / c - lag; check early (approaching) and late (receding) windows
+assert abs(y[0]) < 0.05 and abs(len(y) / SR - 2.0) < 0.1  # no leading silence
+early, late = hz(y, 0.15 - lag, 0.35 - lag), hz(y, 1.75 - lag, 1.95 - lag)
 assert abs(early - expect_hz(0.25 - 0.06)) < 3, early  # ~481 Hz
 assert abs(late - expect_hz(1.85 - 0.06)) < 3, late   # ~405 Hz
 assert 478 < early < 485 and 402 < late < 409, (early, late)
 # loudest at the pass
 peak = max(range(0, len(y) - 2205, 441), key=lambda i: rms(y, i / SR, i / SR + 0.05))
-assert abs(peak / SR + 0.025 - 1.0) < 0.06, peak / SR
-assert rms(y, 0.98, 1.02) > 3 * rms(y, 0.1, 0.14)
+assert abs(peak / SR + 0.025 - (1.0 - lag)) < 0.06, peak / SR
+assert rms(y, 0.98 - lag, 1.02 - lag) > 3 * rms(y, 0.1, 0.14)
 
-# far away is duller: white noise about 120 m out (it first arrives after 0.45 s) vs. its closest point
+# far away is duller: white noise about 120 m out vs. its closest point (output times are 0.45 s earlier: the cut lag)
 rng = random.Random(1)
 noise = [rng.uniform(-1, 1) for _ in range(4 * SR)]
 far = sfx.doppler(noise, {"speed": 80, "distance": 20, "pass": 2.0})
@@ -73,7 +75,7 @@ def hf_ratio(x, a, b):  # first difference energy / energy: grows with brightnes
     return sum((s[i + 1] - s[i]) ** 2 for i in range(len(s) - 1)) / sum(v * v for v in s)
 
 
-assert hf_ratio(far, 0.6, 0.9) < 0.7 * hf_ratio(far, 1.95, 2.05), (hf_ratio(far, 0.6, 0.9), hf_ratio(far, 1.95, 2.05))
+assert hf_ratio(far, 0.15, 0.45) < 0.7 * hf_ratio(far, 1.5, 1.6), (hf_ratio(far, 0.15, 0.45), hf_ratio(far, 1.5, 1.6))
 
 # a patch with a doppler layer renders, also for every layer type that has one in a recipe
 for p in glob.glob(os.path.join(HERE, "..", "skills", "game-sfx", "recipes", "*.json")):
