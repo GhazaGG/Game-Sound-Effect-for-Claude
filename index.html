@@ -75,6 +75,22 @@ pre{background:var(--sheet);border:1px solid var(--ink);padding:12px 14px;overfl
 .notice{font:13px var(--mono);color:var(--acc)}
 footer{border-top:1px solid var(--ink);padding:22px 0 56px;color:var(--dim);font:13px var(--mono);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 footer a{color:var(--ink2)}
+.ab{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:720px){.ab{grid-template-columns:1fr}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.chip{background:var(--sheet);border:1px solid var(--rule);font:12px var(--mono);padding:5px 10px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.rec{border-top:1px solid var(--ink)}
+.row{display:grid;grid-template-columns:auto minmax(150px,1fr) 128px 60px 88px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule);font:13px var(--mono)}
+.row .nm{background:none;border:0;padding:0;text-align:left;font:600 13px var(--mono);text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px}
+.row .nm[aria-expanded=true]{color:var(--acc)}
+.row .ds{grid-column:2/-1;font:14px/1.45 var(--sans);color:var(--ink2);margin-top:-6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.detail .full{font-size:14px;color:var(--ink2);margin:0 0 10px}
+.row .st,.row .ln,.row .lu{color:var(--ink2)}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;padding:14px 0 18px;border-bottom:1px solid var(--rule)}
+.detail pre{max-height:320px;margin:0}
+.detail .cp{margin-top:8px;padding:7px 12px}
+@media(max-width:720px){.row{grid-template-columns:auto 1fr auto}.row .st,.row .lu{display:none}.detail{grid-template-columns:1fr}}
 /*SECTION-CSS*/
 </style>
 </head>
@@ -206,9 +222,41 @@ function docTable(s,prev){
   return `<table><tr><th>metric</th><th>value</th></tr>${rows}<tr><th colspan="2">findings</th></tr>${iss}</table>`;
 }
 
-function buildCompare(){}
 function buildWalk(){}
-function buildRecipes(){}
+function buildCompare(){
+  const side=(id,label,cap)=>{const s=D.sounds[id],c=document.createElement("div");
+    c.innerHTML=`<figure><img src="${s.png}" alt="Spectrogram of ${id}" loading="lazy" width="400" height="248"><figcaption><b>Fig. 1${label}</b> · ${esc(cap)}</figcaption></figure><div class="pv"></div>${docTable(s)}`;
+    $(".pv",c).replaceWith(player(s,{label:id}));return c};
+  const box=$("#compare");box.className="demo ab";
+  box.append(side("naive_beep","a","What an agent usually writes: a full-scale beep, flat and clipped."),
+             side("coin_cartoon","b","coin_cartoon with game-sfx: a two-note FM bell that decays to silence."));
+}
+
+function buildRecipes(){
+  const box=$("#rec"),styles=["all",...new Set(D.recipes.map(n=>D.sounds[n].style))];
+  box.innerHTML=`<div class="chips" role="group" aria-label="Filter by style">${styles.map((s,i)=>`<button class="chip" aria-pressed="${!i}" data-s="${s}">${s}</button>`).join("")}</div><div class="rec"></div>`;
+  const list=$(".rec",box);
+  for(const n of D.recipes){const s=D.sounds[n],row=document.createElement("div");
+    row.className="row";row.dataset.style=s.style;
+    row.innerHTML=`<span class="pv"></span><button class="nm" aria-expanded="false">${n}</button><span class="st">${s.loop?"loop · ":""}${s.style}</span><span class="ln">${s.dur.toFixed(2)}s</span><span class="lu">${s.lufs.toFixed(1)} LUFS</span><span class="ds">${esc(s.desc)}</span>`;
+    $(".pv",row).replaceWith(player(s,{label:n,compact:true,loop:s.loop}));
+    $(".t",row).remove();
+    const nm=$(".nm",row);let det=null;
+    nm.onclick=async()=>{const open=nm.getAttribute("aria-expanded")==="true";nm.setAttribute("aria-expanded",!open);
+      if(open){det.hidden=true;return}
+      if(!det){det=document.createElement("div");det.className="detail";
+        det.innerHTML=`<figure><img src="${s.png}" alt="Spectrogram of ${n}" width="400" height="248"><figcaption><b>${n}</b> · what Claude reads. Top: amplitude. Below: log-frequency spectrogram, 50 Hz to 22 kHz.</figcaption></figure><div><p class="full">${esc(s.desc)}</p><pre>loading…</pre><button class="btn cp">Copy patch</button></div>`;
+        row.after(det);
+        const txt=await fetch(s.patch).then(r=>r.text()).catch(()=>"couldn't load "+s.patch);
+        $("pre",det).textContent=txt;
+        $(".cp",det).onclick=e=>navigator.clipboard.writeText(txt).then(()=>{e.target.textContent="Copied";setTimeout(()=>e.target.textContent="Copy patch",1500)})}
+      det.hidden=false};
+    list.append(row)}
+  $(".chips",box).onclick=e=>{const b=e.target.closest(".chip");if(!b)return;
+    $$(".chip",box).forEach(c=>c.setAttribute("aria-pressed",c===b));
+    $$(".row",box).forEach(r=>{const hide=b.dataset.s!=="all"&&r.dataset.style!==b.dataset.s;r.hidden=hide;
+      const d=r.nextElementSibling;if(d&&d.classList.contains("detail")&&hide){d.hidden=true;$(".nm",r).setAttribute("aria-expanded","false")}})};
+}
 function buildLoops(){}
 function buildVariants(){}
 
