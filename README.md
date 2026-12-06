@@ -129,7 +129,7 @@ Listen to them in [`examples/`](examples/).
 | `rain_loop` | synth texture | Noise wash + dense soft patter + a few puddle plinks, seamless 4 s loop (approved by ear) |
 | `wind_loop` | synth texture | Gusting band-passed wind with a doorway whistle, seamless 5 s loop (approved by ear) |
 | `fire_loop` | synth texture | Campfire: low roar, wandering hiss, soft crackles and sparks, seamless 4 s loop (approved by ear) |
-| `stream_loop` | synth texture | Babbling brook of rising bubble chirps, seamless 4 s loop (approved by ear) |
+| `stream_loop` | synth texture | Babbling brook: moving flow hiss with sparse, clustered bubbles, seamless 8 s loop (approved by ear, v0.8) |
 
 Styles are first-class. Tell Claude your game's look and every sound comes from the same palette (see [SKILL.md](skills/game-sfx/SKILL.md#style)).
 

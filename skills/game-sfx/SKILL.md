@@ -142,7 +142,7 @@ Ambience textures are thousands of tiny events over a drifting noise floor, whic
 | `rain_loop` | Broad noise wash (150 Hz-5 kHz) + 900 soft, very short noise drops a second (1.2-6 kHz) that merge into a patter + 4 low, quiet bubble plinks a second. Version 1 (300 sharp drops above 2 kHz, 25 chirps at 1-3 kHz a second) read as a glitch by ear: keep drops dense and soft, chirps rare and low | Audiokinetic's pure-synthesis rain, Farnell's spike rain, van den Doel bubbles |
 | `wind_loop` | Noise band-passed at 800 Hz (q 1) whose cutoff and level gust together + a doorway whistle at 400 Hz (q 40) | Farnell, Designing Sound, Practical 18 |
 | `fire_loop` | 6 soft crackles a second (20-30 ms noise bursts, 400 Hz-3.5 kHz) + 10 quiet spark clicks + hiss above 1 kHz wandering once a second + a driven low roar, closer to Farnell's roar-first mix (lapping 0.6, hiss 0.3, crackles 0.1). Loud, bright crackles read as error ticks by ear | Farnell's fire (SuperCollider port) |
-| `stream_loop` | 170 rising bubble chirps a second at 800-2000 Hz + 50 smaller ones at 2-4.5 kHz + a quiet low wash | Farnell's running water, van den Doel bubbles |
+| `stream_loop` | Flow hiss first: three band-passed noise layers (400 Hz, 1.2 kHz, 3 kHz) on their own gusts + 35 quiet bubble chirps a second at 500-2500 Hz, clustered by a gust on their level, + 20 small ones at 2-4.5 kHz; 8 s loop. Version 1 (170 dense chirps a second over a quiet wash) scored 1/10 by ear, too bloopy and flat; dense raw chirps read as cartoon, so keep bubbles sparse, quiet and under the hiss | Farnell's running water, van den Doel bubbles |
 
 Texture keys (sources and the formulas in `sfx.py`, section "Textures"):
 

@@ -1,27 +1,134 @@
 {
   "name": "stream_loop",
-  "description": "Synth babbling stream loop, approved by ear: dense rising bubble chirps, 170 per second at 800-2000 Hz (Farnell's running water, SuperCollider port fig 36.4; van den Doel bubble pitch rise), a sparser layer of smaller, higher bubbles, and a quiet low wash. 4 s, crossfaded seamless loop.",
-  "duration": 4,
-  "render": {"loop": true},
+  "description": "Synth babbling stream loop, v2 approved by ear (9/10; v1 was too bloopy and flat): the flowing hiss carries it, three band-passed noise layers (400 Hz, 1.2 kHz, 3 kHz) each drifting on its own gust, with 35 quiet rising bubble chirps a second at 500-2500 Hz that come in clusters (a gust on their level) and 20 smaller ones at 2-4.5 kHz. 8 s, crossfaded seamless loop.",
+  "duration": 8,
+  "render": {
+    "loop": true
+  },
   "layers": [
     {
-      "grains": {"rate": 170, "shape": "chirp", "freq": [800, 2000], "gain_db": 10},
-      "env": {"attack": 0.002, "hold": 4.6, "release": 0.1}
-    },
-    {
-      "grains": {"rate": 50, "shape": "chirp", "freq": [2000, 4500], "gain_db": 10},
-      "env": {"attack": 0.002, "hold": 4.6, "release": 0.1},
-      "gain_db": -8
+      "wave": "noise",
+      "env": {
+        "attack": 0.01,
+        "hold": 8.6,
+        "release": 0.1
+      },
+      "filters": [
+        {
+          "type": "bandpass",
+          "cutoff": 400,
+          "q": 1
+        }
+      ],
+      "gust": {
+        "rate": 0.35,
+        "cutoff": 0.6,
+        "gain_db": 6
+      },
+      "gain_db": -3
     },
     {
       "wave": "noise",
-      "env": {"attack": 0.01, "hold": 4.6, "release": 0.1},
-      "filters": [{"type": "highpass", "cutoff": 150}, {"type": "lowpass", "cutoff": 900}],
-      "gust": {"rate": 0.7, "cutoff": 0.5, "gain_db": 4},
-      "gain_db": -14
+      "env": {
+        "attack": 0.01,
+        "hold": 8.6,
+        "release": 0.1
+      },
+      "filters": [
+        {
+          "type": "bandpass",
+          "cutoff": 1200,
+          "q": 1.5
+        }
+      ],
+      "gust": {
+        "rate": 0.8,
+        "cutoff": 0.6,
+        "gain_db": 6
+      },
+      "gain_db": -5
+    },
+    {
+      "wave": "noise",
+      "env": {
+        "attack": 0.01,
+        "hold": 8.6,
+        "release": 0.1
+      },
+      "filters": [
+        {
+          "type": "bandpass",
+          "cutoff": 3000,
+          "q": 2
+        }
+      ],
+      "gust": {
+        "rate": 1.6,
+        "cutoff": 0.6,
+        "gain_db": 6
+      },
+      "gain_db": -11
+    },
+    {
+      "grains": {
+        "rate": 35,
+        "shape": "chirp",
+        "freq": [
+          500,
+          2500
+        ],
+        "gain_db": 12
+      },
+      "env": {
+        "attack": 0.002,
+        "hold": 8.6,
+        "release": 0.1
+      },
+      "gust": {
+        "rate": 0.6,
+        "gain_db": 9
+      },
+      "gain_db": -10
+    },
+    {
+      "grains": {
+        "rate": 20,
+        "shape": "chirp",
+        "freq": [
+          2000,
+          4500
+        ],
+        "gain_db": 10
+      },
+      "env": {
+        "attack": 0.002,
+        "hold": 8.6,
+        "release": 0.1
+      },
+      "gain_db": -18
     }
   ],
-  "master": {"lufs": -20, "peak_db": -1, "highpass": 100},
-  "vary": {"pitch": 1, "gain_db": 1},
-  "expect": {"duration": [3.9, 4.1], "centroid": [1000, 2000], "lufs": [-21, -19]}
+  "master": {
+    "lufs": -20,
+    "peak_db": -1,
+    "highpass": 80
+  },
+  "vary": {
+    "pitch": 1,
+    "gain_db": 1
+  },
+  "expect": {
+    "duration": [
+      7.9,
+      8.1
+    ],
+    "centroid": [
+      1200,
+      2600
+    ],
+    "lufs": [
+      -21,
+      -19
+    ]
+  }
 }
