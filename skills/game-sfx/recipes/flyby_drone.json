@@ -1,0 +1,29 @@
+{
+  "name": "flyby_drone",
+  "description": "Small quadcopter passing at 20 m/s, 4 m away, approved by ear (round 3): four rotors at 292-305 Hz (thin pulses, each wavering slowly at its own rate, so they beat like real props) + propeller-wash noise around 3 kHz + a faint motor whine at 1.19 and 2.38 kHz, every layer through the same doppler. Lower rotors (120-140 Hz) read as a motorbike, a single detuned saw as a UFO.",
+  "ucs": {"cat": "AERORadio", "fx": "Drone Flyby"},
+  "caption": {"text": "drone buzzes past", "type": "gameplay"},
+  "layers": [
+    {"wave": "square", "freq": 292, "duty": 0.25, "vibrato": {"rate": 0.5, "depth": 0.05}, "gain_db": -6,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "filters": [{"type": "lowpass", "cutoff": 6000}],
+     "doppler": {"speed": 20, "distance": 4, "pass": 2.0}},
+    {"wave": "square", "freq": 296, "duty": 0.25, "vibrato": {"rate": 0.7, "depth": 0.05}, "gain_db": -6,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "filters": [{"type": "lowpass", "cutoff": 6000}],
+     "doppler": {"speed": 20, "distance": 4, "pass": 2.0}},
+    {"wave": "square", "freq": 301, "duty": 0.25, "vibrato": {"rate": 0.6, "depth": 0.05}, "gain_db": -6,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "filters": [{"type": "lowpass", "cutoff": 6000}],
+     "doppler": {"speed": 20, "distance": 4, "pass": 2.0}},
+    {"wave": "square", "freq": 305, "duty": 0.25, "vibrato": {"rate": 0.8, "depth": 0.05}, "gain_db": -6,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "filters": [{"type": "lowpass", "cutoff": 6000}],
+     "doppler": {"speed": 20, "distance": 4, "pass": 2.0}},
+    {"wave": "noise", "gain_db": -13,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "filters": [{"type": "bandpass", "cutoff": 3000, "q": 0.8}],
+     "doppler": {"speed": 20, "distance": 4, "pass": 2.0}},
+    {"wave": "sine", "freq": 1190, "vibrato": {"rate": 0.6, "depth": 0.05}, "gain_db": -16,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "doppler": {"speed": 20, "distance": 4, "pass": 2.0}},
+    {"wave": "sine", "freq": 2380, "vibrato": {"rate": 0.6, "depth": 0.05}, "gain_db": -22,
+     "env": {"attack": 0.02, "hold": 3.58, "release": 0.4, "curve": 1}, "doppler": {"speed": 20, "distance": 4, "pass": 2.0}}
+  ],
+  "master": {"lufs": -18, "peak_db": -1, "highpass": 80},
+  "expect": {"pitch": "falling", "duration": [3.8, 4.2], "centroid": [400, 900], "lufs": [-19, -17]}
+}
