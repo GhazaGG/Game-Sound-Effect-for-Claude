@@ -99,7 +99,18 @@ footer a{color:var(--ink2)}
 .stepbody{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}
 .stepbody .note{font:17px/1.5 var(--serif);margin:0 0 12px}
 @media(max-width:720px){.stepbody{grid-template-columns:1fr}}
-/*SECTION-CSS*/
+.loops{display:grid;gap:0;border-top:1px solid var(--ink)}
+.lp{display:grid;grid-template-columns:200px 1fr 1fr;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.lp h3{margin:0;font:600 13px var(--mono)}.lp small{display:block;font:12px var(--mono);color:var(--dim)}
+.lp .pl{margin:0}.lp .lab{font:11px var(--mono);color:var(--dim);margin-bottom:2px}
+@media(max-width:720px){.lp{grid-template-columns:1fr}}
+.vbtns{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.vbtns .btn{padding:10px 14px}
+.vgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.vgrid figure{padding:8px}.vgrid figure.on{outline:2px solid var(--acc)}
+.vgrid figcaption{font-size:12px}
+@media(max-width:560px){.vgrid{grid-template-columns:repeat(2,1fr)}}
+
 </style>
 </head>
 <body>
@@ -198,7 +209,7 @@ function player(s,o={}){
   const name=o.label||s.src.split("/").pop();
   el.innerHTML=`<button class="play" aria-label="Play ${esc(name)}">${ICON}</button><div class="wave" tabindex="0" role="slider" aria-label="Seek ${esc(name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas></canvas></div><span class="t">${s.dur.toFixed(2)}s</span>`;
   const cv=$("canvas",el),wave=$(".wave",el);let a=null,pos=0,raf=0;
-  const at=()=>a?a.currentTime:pos;
+  const at=()=>a&&!a.paused?a.currentTime:pos;
   const draw=()=>{
     const d=devicePixelRatio||1,w=cv.clientWidth*d,h=cv.clientHeight*d;if(!w)return;
     cv.width=w;cv.height=h;const g=cv.getContext("2d"),n=Math.floor(w/(3*d)),prog=at()/s.dur;
@@ -209,11 +220,11 @@ function player(s,o={}){
   };
   const tick=()=>{draw();if(a&&!a.paused)raf=requestAnimationFrame(tick)};
   const ensure=()=>{if(a)return a;a=new Audio(s.src);a.loop=!!o.loop;a.currentTime=pos;
-    a.onpause=()=>{el.classList.remove("playing");cancelAnimationFrame(raf);draw()};
-    a.onended=()=>{a.currentTime=0;el.classList.remove("playing");draw()};return a};
-  const ctl={pause:()=>a&&a.pause(),play:()=>{stopAll();ensure();if(a.ended)a.currentTime=0;a.play();el.classList.add("playing");current=ctl;tick()}};
+    a.onpause=()=>{pos=a.ended?0:a.currentTime;el.classList.remove("playing");cancelAnimationFrame(raf);draw()};
+    a.onended=()=>{pos=0;el.classList.remove("playing");draw()};return a};
+  const ctl={pause:()=>a&&a.pause(),play:()=>{stopAll();ensure();a.currentTime=pos;a.play();el.classList.add("playing");current=ctl;tick()}};
   $(".play",el).onclick=()=>a&&!a.paused?(a.pause(),current=null):ctl.play();
-  const seek=f=>{f=Math.min(Math.max(f,0),.999);pos=f*s.dur;if(a)a.currentTime=pos;draw()};
+  const seek=f=>{f=Math.min(Math.max(f,0),.999);pos=f*s.dur;if(a&&!a.paused)a.currentTime=pos;draw()};
   wave.onclick=e=>{const r=wave.getBoundingClientRect();seek((e.clientX-r.left)/r.width)};
   wave.onkeydown=e=>{const k={ArrowRight:.05,ArrowLeft:-.05}[e.key];if(k!=null){e.preventDefault();seek(at()/s.dur+k)}
     else if(e.key===" "||e.key==="Enter"){e.preventDefault();$(".play",el).click()}};
@@ -279,8 +290,31 @@ function buildRecipes(){
     $$(".row",box).forEach(r=>{const hide=b.dataset.s!=="all"&&r.dataset.style!==b.dataset.s;r.hidden=hide;
       const d=r.nextElementSibling;if(d&&d.classList.contains("detail")&&hide){d.hidden=true;$(".nm",r).setAttribute("aria-expanded","false")}})};
 }
-function buildLoops(){}
-function buildVariants(){}
+function buildLoops(){
+  const box=$("#loopsBox");box.className="demo loops";
+  for(const n of D.recipes.filter(n=>D.sounds[n].loop)){const s=D.sounds[n],v=s.issues[0][0],r=document.createElement("div");r.className="lp";
+    r.innerHTML=`<div><h3>${n}</h3><small>${s.dur.toFixed(1)} s · doctor <span class="${v}">${v}</span></small></div><div><div class="lab">on repeat</div><span class="a"></span></div><div><div class="lab">seam: last 1 s → first 1 s</div><span class="b"></span></div>`;
+    $(".a",r).replaceWith(player(s,{label:n+" on repeat",loop:true}));
+    $(".b",r).replaceWith(player(s.seam,{label:n+" seam",mark:.5}));
+    box.append(r)}
+}
+
+let seqTimer=0;
+function buildVariants(){
+  const box=$("#var"),V=D.variants,one=D.sounds[V[0].replace(/_\d+$/,"")];
+  box.innerHTML=`<div class="vbtns"><button class="btn" data-m="same">▶ One file ×8</button><button class="btn" data-m="vary">▶ 8 variants, shuffled</button></div><div class="vgrid"></div>`;
+  const grid=$(".vgrid",box);
+  V.forEach(id=>{const s=D.sounds[id],f=document.createElement("figure");f.dataset.id=id;
+    f.innerHTML=`<img src="${s.png}" alt="Spectrogram of ${id}" loading="lazy" width="400" height="248"><figcaption><b>${id.slice(-2)}</b> · ${s.lufs.toFixed(1)} LUFS · doctor <span class="${s.issues[0][0]}">${s.issues[0][0]}</span></figcaption><span class="pv"></span>`;
+    $(".pv",f).replaceWith(player(s,{label:id,compact:true}));grid.append(f)});
+  const run=list=>{stopAll();clearTimeout(seqTimer);let i=0;
+    const step=()=>{$$("figure",grid).forEach(f=>f.classList.toggle("on",f.dataset.id===list[i]));
+      if(i>=list.length)return;
+      const a=new Audio(D.sounds[list[i]]?.src||one.src);a.play();i++;seqTimer=setTimeout(step,420)};step()};
+  $(".vbtns",box).onclick=e=>{const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.m==="same")run(Array(8).fill("coin_cartoon"));
+    else{const l=[...V];for(let i=l.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[l[i],l[j]]=[l[j],l[i]]}run(l)}};
+}
 
 fetch("docs/demo/data.json").then(r=>{if(!r.ok)throw r.status;return r.json()}).then(d=>{
   D=d;$("#ver").textContent="v"+d.version;$("#nrec").textContent=d.recipes.length;
