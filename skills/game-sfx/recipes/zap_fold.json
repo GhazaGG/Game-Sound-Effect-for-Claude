@@ -2,6 +2,7 @@
   "name": "zap_fold",
   "description": "Sci-fi zap: a sine diving 800 -> 150 Hz through a wavefolder, so the fold adds metallic harmonics that sweep with it (a plain saw would only buzz), plus the unfolded sine underneath, 6 dB louder (the clean line the doctor tracks: the fold alone reads as a chord) and a short noise crack.",
   "ucs": {"cat": "ELECZap", "fx": "Zap Wavefold"},
+  "caption": {"text": "electric zap", "type": "gameplay"},
   "layers": [
     {
       "wave": "noise",

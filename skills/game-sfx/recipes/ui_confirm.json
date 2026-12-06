@@ -2,6 +2,7 @@
   "name": "ui_confirm",
   "description": "Menu confirm: two soft triangle notes rising a perfect 5th (A5 -> E6), short then ringing, high-passed and quiet.",
   "ucs": {"cat": "UIBeep", "fx": "Confirm"},
+  "caption": {"text": "confirm chime", "type": "ui"},
   "layers": [
     {
       "wave": "triangle",

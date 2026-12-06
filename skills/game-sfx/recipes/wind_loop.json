@@ -2,6 +2,7 @@
   "name": "wind_loop",
   "description": "Synth wind loop, approved by ear: Farnell's wind (Designing Sound, Practical 18): a band-passed noise body at 800 Hz (q 1, low-passed at 1.2 kHz) whose cutoff and level gust together, plus a doorway whistle (band-pass 400 Hz, q 40) that swells with the same gusts. 5 s, crossfaded seamless loop.",
   "ucs": {"cat": "WIND", "fx": "Wind Doorway Loop"},
+  "caption": {"text": "wind blowing", "type": "ambient"},
   "duration": 5,
   "render": {"loop": true},
   "layers": [

@@ -2,6 +2,7 @@
   "name": "hit_cartoon",
   "description": "Cartoon 'bonk': rounded driven thump 300 -> 70 Hz + woody knock (bar modes) + soft cloth slap, small room.",
   "ucs": {"cat": "TOONImpt", "fx": "Bonk"},
+  "caption": {"text": "bonk", "type": "gameplay"},
   "layers": [
     {
       "wave": "sine",

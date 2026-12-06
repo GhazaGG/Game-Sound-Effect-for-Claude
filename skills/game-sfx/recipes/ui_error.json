@@ -2,6 +2,7 @@
   "name": "ui_error",
   "description": "Menu deny: two low square notes falling a minor 3rd (233 -> 196 Hz), softened with a low-pass so it says no without buzzing.",
   "ucs": {"cat": "UIBeep", "fx": "Error Deny"},
+  "caption": {"text": "error buzz", "type": "ui"},
   "layers": [
     {
       "wave": "square", "duty": 0.5, "detune_cents": 12,

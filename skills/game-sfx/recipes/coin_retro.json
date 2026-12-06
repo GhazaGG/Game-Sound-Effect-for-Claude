@@ -2,6 +2,7 @@
   "name": "coin_retro",
   "description": "Classic pickup: two square-wave notes a 4th apart (B5 -> E6), quick body, bright decay.",
   "ucs": {"cat": "GAMEVideo", "fx": "Coin Pickup Retro"},
+  "caption": {"text": "coin collected", "type": "gameplay"},
   "layers": [
     {
       "wave": "square", "duty": 0.5,

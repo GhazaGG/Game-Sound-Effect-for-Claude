@@ -2,6 +2,7 @@
   "name": "horse_gallop",
   "description": "Procedural PLACEHOLDER, not for shipping: synth hooves sound toy-like. For real hooves use samples (hoof_dirt_foley.json, SKILL.md 'Synth or samples'). Kept as a quick stand-in: a seamless 4-stride gallop loop.",
   "ucs": {"cat": "FEETHors", "fx": "Gallop Placeholder Loop"},
+  "caption": {"text": "horse galloping", "type": "ambient"},
   "duration": 1.68,
   "layers": [
     {

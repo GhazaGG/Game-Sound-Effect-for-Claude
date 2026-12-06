@@ -2,6 +2,7 @@
   "name": "rain_loop",
   "description": "Synth steady rain loop: a broad noise wash (150 Hz-5 kHz, slowly drifting, after Audiokinetic's pure-synthesis rain) + very dense, soft, short noise drops low-passed at 6 kHz so they merge into a patter instead of ticking (Farnell's rain) + a few low, quiet bubble plinks for puddles (van den Doel). 4 s, crossfaded seamless loop. v2 after ear check: the first version's high chirps and sharp drops read as a glitch.",
   "ucs": {"cat": "RAIN", "fx": "Rain Loop"},
+  "caption": {"text": "rain falling", "type": "ambient"},
   "duration": 4,
   "render": {"loop": true},
   "layers": [

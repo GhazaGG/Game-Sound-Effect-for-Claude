@@ -2,6 +2,7 @@
   "name": "coin_8bit",
   "description": "Lo-fi pickup: coin_retro's two-note square pickup (B5 -> E6) run through a 5-bit, 12 kHz crusher. The grit is aliasing from the sample-and-hold (the point of a crusher), so the doctor's harsh WARN is allowed. A quiet clean sine is the `lead`: the crusher's aliasing otherwise misleads the doctor's pitch tracker (one variant in 40 read falling).",
   "ucs": {"cat": "GAMEVideo", "fx": "Coin Pickup 8bit"},
+  "caption": {"text": "coin collected", "type": "gameplay"},
   "layers": [
     {
       "wave": "square", "duty": 0.25,

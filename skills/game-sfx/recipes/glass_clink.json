@@ -2,6 +2,7 @@
   "name": "glass_clink",
   "description": "Two wine glasses touching: glass modes on two near-identical glasses (A5 = 880 and 886 Hz, the second one quieter) struck hard at the rim, so they beat at 6 Hz as they ring, plus a tiny bright contact tick.",
   "ucs": {"cat": "GLASImpt", "fx": "Glass Clink"},
+  "caption": {"text": "glasses clink", "type": "gameplay"},
   "layers": [
     {
       "modes": "glass",

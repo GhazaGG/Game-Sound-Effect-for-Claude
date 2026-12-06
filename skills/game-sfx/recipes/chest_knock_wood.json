@@ -2,6 +2,7 @@
   "name": "chest_knock_wood",
   "description": "Knuckle knock on a hollow wooden chest: wood-plate modes struck with a soft knuckle, a low air-cavity boom inside the box, a dry skin tick. Short, no room.",
   "ucs": {"cat": "WOODImpt", "fx": "Knock Wooden Chest"},
+  "caption": {"text": "knocking on wooden chest", "type": "gameplay"},
   "layers": [
     {
       "modes": "wood_plate",

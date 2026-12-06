@@ -2,6 +2,7 @@
   "name": "fire_loop",
   "description": "Synth campfire loop: Farnell's fire (Designing Sound; SuperCollider port figs 34.3-34.12): sparse soft 20-30 ms noise-burst crackles (400 Hz-3.5 kHz) + a few quiet high clicks for sparks + a hiss high-passed at 1 kHz whose level wanders about once a second + a driven low noise band for the lapping roar. v2 after ear check: crackles softened and the roar and hiss raised, so it sits closer to Farnell's roar-first mix (lapping 0.6, hiss 0.3, crackles 0.1) and no longer reads as error ticks. 4 s, crossfaded seamless loop.",
   "ucs": {"cat": "FIREBurn", "fx": "Campfire Loop"},
+  "caption": {"text": "fire crackling", "type": "ambient"},
   "duration": 4,
   "render": {"loop": true},
   "layers": [
