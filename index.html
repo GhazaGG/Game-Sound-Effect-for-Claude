@@ -91,6 +91,14 @@ footer a{color:var(--ink2)}
 .detail pre{max-height:320px;margin:0}
 .detail .cp{margin-top:8px;padding:7px 12px}
 @media(max-width:720px){.row{grid-template-columns:auto 1fr auto}.row .st,.row .lu{display:none}.detail{grid-template-columns:1fr}}
+.steps{display:flex;border:1px solid var(--ink);margin:0 0 16px;overflow-x:auto}
+.steps button{flex:1;min-width:110px;background:var(--sheet);border:0;border-right:1px solid var(--ink);padding:10px 12px;text-align:left;font:12px var(--mono)}
+.steps button:last-child{border-right:0}
+.steps button[aria-selected=true]{background:var(--ink);color:var(--paper)}
+.steps .v{display:block;font-weight:700;margin-top:2px}
+.stepbody{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}
+.stepbody .note{font:17px/1.5 var(--serif);margin:0 0 12px}
+@media(max-width:720px){.stepbody{grid-template-columns:1fr}}
 /*SECTION-CSS*/
 </style>
 </head>
@@ -217,12 +225,26 @@ function player(s,o={}){
 const ROWS=[["length","dur",v=>v.toFixed(2)+" s"],["peak","peak",v=>v.toFixed(1)+" dBFS"],["loudness","lufs",v=>v.toFixed(1)+" LUFS"],
   ["crest","crest",v=>v.toFixed(1)+" dB"],["brightness","centroid",v=>v+" Hz"],["pitch","pitch",v=>v]];
 function docTable(s,prev){
-  const rows=ROWS.map(([lab,k,f])=>`<tr><td>${lab}</td><td${prev&&prev[k]!==s[k]?' class="chg"':""}>${esc(f(s[k]))}</td></tr>`).join("");
+  const rows=ROWS.map(([lab,k,f])=>`<tr><td>${lab}</td><td${prev&&f(prev[k])!==f(s[k])?' class="chg"':""}>${esc(f(s[k]))}</td></tr>`).join("");
   const iss=s.issues.map(([lv,msg])=>`<tr><td class="${lv}">${lv}</td><td>${esc(msg)}</td></tr>`).join("");
   return `<table><tr><th>metric</th><th>value</th></tr>${rows}<tr><th colspan="2">findings</th></tr>${iss}</table>`;
 }
 
-function buildWalk(){}
+function buildWalk(){
+  const box=$("#walk"),W=D.walkthrough;
+  const verdict=s=>s.issues.some(i=>i[0]==="FAIL")?"FAIL":s.issues.some(i=>i[0]==="WARN")?"WARN":"OK";
+  box.innerHTML=`<div class="steps" role="tablist" aria-label="Doctor loop steps">${W.map((w,i)=>{const v=verdict(D.sounds[w.id]);
+    return `<button role="tab" aria-selected="${!i}" data-i="${i}">step ${i+1}<span class="v ${v}">${v}</span></button>`}).join("")}</div><div class="stepbody" role="tabpanel"></div>`;
+  const body=$(".stepbody",box);
+  const show=i=>{const w=W[i],s=D.sounds[w.id],prev=i?D.sounds[W[i-1].id]:null;
+    $$(".steps button",box).forEach((b,j)=>b.setAttribute("aria-selected",j===i));
+    body.innerHTML=`<div><figure><img src="${s.png}" alt="Spectrogram of step ${i+1}" width="400" height="248"><figcaption><b>Fig. 2.${i+1}</b> · ${esc(w.id)}${i===W.length-1?" (the shipped recipe)":""}</figcaption></figure><div class="pv"></div></div><div><p class="note">${esc(w.note)}</p><pre>${esc(w.diff).replace(/^(\+.*)$/gm,"<b>$1</b>").replace(/^(-.*)$/gm,"<span>$1</span>")}</pre>${docTable(s,prev)}</div>`;
+    $(".pv",body).replaceWith(player(s,{label:"step "+(i+1)}))};
+  $(".steps",box).onclick=e=>{const b=e.target.closest("button");if(b){stopAll();show(+b.dataset.i)}};
+  $(".steps",box).onkeydown=e=>{const k={ArrowRight:1,ArrowLeft:-1}[e.key];if(!k)return;
+    const i=(+document.activeElement.dataset.i+k+W.length)%W.length;$$(".steps button",box)[i].focus();show(i)};
+  show(0);
+}
 function buildCompare(){
   const side=(id,label,cap)=>{const s=D.sounds[id],c=document.createElement("div");
     c.innerHTML=`<figure><img src="${s.png}" alt="Spectrogram of ${id}" loading="lazy" width="400" height="248"><figcaption><b>Fig. 1${label}</b> · ${esc(cap)}</figcaption></figure><div class="pv"></div>${docTable(s)}`;
