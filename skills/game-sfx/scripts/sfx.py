@@ -63,6 +63,8 @@ SCHEMA["patch"] |= {"ucs"}
 SCHEMA["ucs"] = {"cat", "fx"}
 SCHEMA["patch"] |= {"caption"}
 SCHEMA["caption"] = {"text", "type"}
+SCHEMA["layer"] |= {"doppler"}
+SCHEMA["doppler"] = {"speed", "distance", "pass"}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
 WAVES = WAVES + ("pluck",)  # Karplus-Strong string; its own keys are in `pluck`
@@ -438,6 +440,7 @@ def validate(patch):
                           'did you mean to add "wave": "sample"?')
         errors += modes_errors(layer, where)
         errors += fx_errors(layer, where)
+        errors += doppler_errors(layer, where)
     errors += texture_errors(patch)
     errors += ucs_errors(patch)
     errors += caption_errors(patch)
@@ -899,7 +902,57 @@ def render_layer(layer, rng, pitch, gain_db):
         else:
             amp = max(0.0, 1 - (s - hi) / rn) ** curve  # always lands on 0 = no end click
         x[s] *= amp * g
+    if "doppler" in layer:
+        x = doppler(x, layer["doppler"])
     return x
+
+
+# --- v0.8 Doppler: a source moving in a straight line past the listener -----------------------------------------------
+SPEED_OF_SOUND = 343.0  # m/s, air at 20 C
+
+
+def doppler_errors(layer, where):
+    d = layer.get("doppler")
+    if d is None:
+        return []
+    if not isinstance(d, dict):
+        return [f'{where}: doppler must be an object like {{"speed": 30, "distance": 5, "pass": 1.0}}, got {d!r}']
+    out = [f"{where}.doppler: unknown key {k!r} (allowed: speed, distance, pass)" for k in d if k not in SCHEMA["doppler"]]
+    v, dist, p = d.get("speed"), d.get("distance"), d.get("pass", 0)
+    if not (is_num(v) and 0 < v < SPEED_OF_SOUND):
+        out.append(f"{where}.doppler.speed: m/s, above 0 and below the speed of sound ({SPEED_OF_SOUND:g}), got {v!r}")
+    if not (is_num(dist) and dist > 0):
+        out.append(f"{where}.doppler.distance: the closest distance in m, above 0, got {dist!r}")
+    if not (is_num(p) and p >= 0):
+        out.append(f"{where}.doppler.pass: the second into the layer when the source is closest, 0 or more, got {p!r}")
+    return out
+
+
+def doppler(x, spec):
+    """The layer as heard from `distance` m while it moves past at `speed` m/s, closest at `pass` s. Each output sample
+    hears the source at its emission time tau, where t = tau + (r(tau) - distance) / c (the closest point arrives
+    undelayed), read with linear interpolation: that is the physical pitch curve f*c/(c - v cos). The level follows
+    distance / r, and a one-pole lowpass at 500 kHz*m / r dulls far sound."""
+    v, d, p = float(spec["speed"]), float(spec["distance"]), float(spec.get("pass", 0))
+    n = len(x)
+    if n < 2:
+        return x
+
+    def r(k):
+        return math.hypot(d, v * (k / SR - p))
+    arrive = [k + (r(k) - d) / SPEED_OF_SOUND * SR for k in range(n)]  # rising, since v < c
+    out, k, lp = [0.0] * int(arrive[0]), 0, 0.0
+    for i in range(int(arrive[0]), int(arrive[-1])):
+        while arrive[k + 1] <= i:
+            k += 1
+        frac = (i - arrive[k]) / (arrive[k + 1] - arrive[k])
+        dist = r(k + frac)
+        # ponytail: a rough fit (about 5 kHz at 100 m), not an air-absorption model; per-band ISO 9613-1 if it matters
+        fc = 500000.0 / dist
+        a = 1.0 if fc >= 20000 else 1 - math.exp(-2 * math.pi * fc / SR)
+        lp += a * (x[k] + (x[k + 1] - x[k]) * frac - lp)
+        out.append(lp * d / dist)
+    return out
 
 
 def synth(layer, kind, n, pitch, rng):
@@ -1299,6 +1352,10 @@ def mutate_patch(patch, amount, seed):
             layer["ring"]["freq"] = curve(freq_hz(layer["ring"]["freq"]), 1.0, 0.45 * SR, fmul)
             if "mix" in layer["ring"]:
                 layer["ring"]["mix"] = add(layer["ring"]["mix"], 0.5, 0.0, 1.0)
+        if isinstance(layer.get("doppler"), dict):  # a pass at another speed and distance; validate below keeps it under c
+            for k in ("speed", "distance"):
+                if k in layer["doppler"]:
+                    layer["doppler"][k] = layer["doppler"][k] * mul()
         if isinstance(layer.get("shape"), dict) and "amount" in layer["shape"]:
             layer["shape"]["amount"] = layer["shape"]["amount"] * mul()
         at = layer.get("at")
