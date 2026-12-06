@@ -1,0 +1,755 @@
+# Universal Category System v8.2.1 category list (public domain; universalcategorysystem.com).
+# CatID<TAB>Category<TAB>SubCategory<TAB>Explanation. Copied from 'UCS v8.2.1 Full List.xlsx'; the list is final.
+AIRBlow	AIR	BLOW	Steady air blows, like from a compressed can of air.
+AIRBrst	AIR	BURST	Sharp air releases, pressure releases, a tennis ball can popping open, a fire extinguisher
+AIRHiss	AIR	HISS	Slow air releases, a flat tire, leak in an air pipe.
+AIRMisc	AIR	MISC	Air sounds not fitting another category in this list.
+AIRSuck	AIR	SUCTION	Air being sucked in, a vacuum sucking in air, the rush of air in a shopvac.
+AERODoor	AIRCRAFT	DOOR	Aircraft doors, some possible overlap with other DOOR categories, or VEHICLES-DOOR.
+AEROHeli	AIRCRAFT	HELICOPTER	For all manner of helicopters, gyrocopters.
+AEROInt	AIRCRAFT	INTERIOR	Interior recordings (mainly complex ambiences) of aircraft, from cockpit interiors, to passenger jet interiors.
+AEROJet	AIRCRAFT	JET	All commercial and private jet powered aircraft, military jets would go under AIRCRAFT-MILITARY.
+AEROMech	AIRCRAFT	MECHANISM	Mechanical components of aircraft, for example landing gear, or levers and switches.
+AEROMil	AIRCRAFT	MILITARY	Military aircraft, military fighter jets, stealth bombers, but any military aircraft goes here. Also military drones. Military helicopters could go here or in AIRCRAFT-HELICOPTER.
+AEROMisc	AIRCRAFT	MISC	Aircraft not fitting another category in this list.
+AEROProp	AIRCRAFT	PROP	Aircraft using props as means of propulsion. A propeller airplane.
+AERORadio	AIRCRAFT	RADIO CONTROLLED	Toy hobby radio controlled, UAV, quadcopters, RC jets and RC helicopters.
+AERORckt	AIRCRAFT	ROCKET	Jet powered rockets and rocket engines., missiles.
+ALRMBell	ALARMS	BELL	All alarms which use bells, a school bell, fire alarm bell, a railroad crossing bell.
+ALRMBuzr	ALARMS	BUZZER	All alarms using buzzers, or buzzers in general even if not technically an alarm, would probably go here. A front door buzzer.
+ALRMClok	ALARMS	CLOCK	Specifically alarm clocks, digital or analog. A bit of overlap with ALARMS-BELL, but clock alarms of all kinds probably best to go here.
+ALRMElec	ALARMS	ELECTRONIC	All electronic alarms, pure electronic tone alarms. Home burglar alarms, smoke detectors, etc. Car alarms would go to VEHICLES-ALARMS.
+ALRMMisc	ALARMS	MISC	Alarm sounds not fitting another category in this list.
+ALRMSirn	ALARMS	SIREN	Mechanical sirens, like old klaxons. Vehicle sirens such a police, fire and ambulance to go to VEHICLES-SIREN.
+AMBAir	AMBIENCE	AIR	Quiet exterior 'air' with little activity, like exterior room tones, very simple exterior ambiences. The exterior equivalent of a room tone. If noticable activity find a better fitting category.
+AMBAlpn	AMBIENCE	ALPINE	Mountain ambiences, for recordings and ambiences geographically linked to Alpine Environments. Some overlap with AMBIENCE-RURAL.
+AMBAmus	AMBIENCE	AMUSEMENT	Theme parks and carnivals. Beware of possible rights issues with uncleared music. Carnivals, fairs, festivals. Probably arcades too.
+AMBBird	AMBIENCE	BIRDSONG	Group songbirds, like a dawn chorus of pretty birds, where the birds are the prominent sound. Single birds would go in BIRDS-SONGBIRD.
+AMBCele	AMBIENCE	CELEBRATION	Parties, New Years Eve. Not pure crowds, as that would go in CROWDS, but i.e. exterior city new years. Also see AMBIENCES-AMUSEMENT for something like a fair or festival.
+AMBCnst	AMBIENCE	CONSTRUCTION	Construction scenes with things like jackhammers, cranes, pile drivers, composite construction scene, road construction also.
+AMBDsrt	AMBIENCE	DESERT	Quiet desert ambiences with appropriate insects and birds. Maybe tumbleweeds.
+AMBDsgn	AMBIENCE	DESIGNED	Artificial designed ambience. V8.2 adds AMBIENCE-FANTASY and AMBIENCE-SCIFI which may be better fit for most 'designed' categories.
+AMBEmrg	AMBIENCE	EMERGENCY	Crime scenes, firefighting scenes, accident scenes, with things like firefighters, police, ambulances and medics. Also see VEHICLES-EMERGENCY.
+AMBFant	AMBIENCE	FANTASY	Magical or other wordly composite ambiences, soundscapes, think Middle Earth or Pandora.
+AMBFarm	AMBIENCE	FARM	Specifically farm ambiences, with animals, maybe tractors working, chickens, etc. Isolated farm animals would go into ANIMALS-FARM.
+AMBForst	AMBIENCE	FOREST	Forest recordings or forest composite files. Trees and birds, maybe wind in trees all together. Some overlap with AMBIENCE-RURAL or AMBIENCE-ALPINE.
+AMBGras	AMBIENCE	GRASSLAND	Prairies, meadows, grazing patures, etc. But FARMS has own category if farm animals or human activity are present.
+AMBHist	AMBIENCE	HISTORICAL	Old West scenes, Roman street scenes. Composite history and ancient ambiences.
+AMBTech	AMBIENCE	HITECH	Hi-tech machine rooms. Data centers, control rooms. James Bond type lairs. Spaceship interiors.
+AMBHosp	AMBIENCE	HOSPITAL	Hospital ambiences of all kinds, surgery and emergency rooms too. Possibly veterinarian hospitals too.
+AMBInd	AMBIENCE	INDUSTRIAL	Industrial warehouses and factories, plants or any ambience with an industrial feeling.
+AMBInsc	AMBIENCE	INSECT	Thick ambiences of insects, cicada and cricket beds mainly. May contain over sounds but main sound being large presence of insects. See also ANIMALS-INSECT for more isolated sounds.
+AMBLake	AMBIENCE	LAKESIDE	Ambiences relating to lakes, not isolated lapping, but the lake version of AMBIENCE-SEASIDE. See also WATER-LAPPING.
+AMBMrkt	AMBIENCE	MARKET	Busy exterior or interior market activity and crowds. Think vibrant international markets in Istanbul or Africa, but any market.
+AMBMisc	AMBIENCE	MISC	Ambience sounds not fitting another category in this list.
+AMBNaut	AMBIENCE	NAUTICAL	Relating to ships at sea, shipyards, things revolving around ships. (compare to AMBIENCE-SEASIDE). Water only recordings would go to a WATER category.
+AMBOffc	AMBIENCE	OFFICE	Workplaces, offices, people working, typing, telephones. General offices of various sizes.
+AMBPark	AMBIENCE	PARK	Parks, mostly city or suburban, probably usually with some human activity, city activity. Not pure nature sounds.
+AMBPrisn	AMBIENCE	PRISON	Prisons and jails, reverberant inmate walla, jail doors, buzzers, that sort of thing.
+AMBPrtst	AMBIENCE	PROTEST	Protests, Rallies, Riots. Big mixed ambiences of crowds, shouting, yelling, chanting. Opposed to AMBIENCE-CHEERING.
+AMBPubl	AMBIENCE	PUBLIC PLACE	Except for restaurants, for any other usually indoor public places such as stores, lobbies, hotels, malls, museums. Lots of possible overlap with other categories. Use if not fitting elsewhere.
+AMBRlgn	AMBIENCE	RELIGIOUS	Church and temples, church services, religious gatherings, pilgrimages. Any ambience relating to religion.
+AMBHome	AMBIENCE	RESIDENTIAL	Something busier than a room tone, an Apartment, a House with some activity from outside etc. Interior with exterior sounds coming through closed or open doors, windows.
+AMBRest	AMBIENCE	RESTAURANT & BAR	Restaurants and bars, pubs, places of eating and drinking, mixed crowd with glass clinks or silverware.
+AMBRoom	AMBIENCE	ROOM TONE	Simple room tones with little or no activity. Also see now AMBIENCE-RESIDENTIAL if more than just air is present, as it might be a better fit.
+AMBRurl	AMBIENCE	RURAL	Rural and countryside ambiences that don't fit somewhere else in this list. Nature, away from signs of people, overlap with AMBIENCE-ALPINE, DESERT, FOREST, PRAIRIE, etc.
+AMBSchl	AMBIENCE	SCHOOL	Schools of any age, kindergarten through college, hallways, lockers, voices, school bells.
+AMBSci	AMBIENCE	SCIFI	A composite sci-fi ambience, a complex background layered with many sci-fi elements. A complex spacehip bridge, or high-tech lab. See also SCIFI for individual elements.
+AMBSea	AMBIENCE	SEASIDE	Relating to beach and oceanside scenes with people. (Compare to AMBIENCE-NAUTICAL). Water only recordings would go to a WATER category.
+AMBSprt	AMBIENCE	SPORT	Sporting events, little league baseball to major league. Use CROWDS-SPORT for clean crowd recordings.
+AMBSubn	AMBIENCE	SUBURBAN	Suburban streets, average residential neighborhood, not dense like URBAN. Lawnmowers, sprinklers, birds.
+AMBSwmp	AMBIENCE	SWAMP	A wetland often partially or intermittently covered with water; especially : one dominated by woody vegetation. Marshes, although tecnically different, are included here. Any wetland.
+AMBTown	AMBIENCE	TOWN	Something in between a CITY and a SUBURB. Activity, cars, pedestrians, that 'small town' or village sound. May be confusion between this, AMBIENCE-URBAN and AMBIENCE-SUBURBAN.
+AMBTraf	AMBIENCE	TRAFFIC	Specifically traffic without people. Not for a single car by, but for clean busy traffic, clean highway traffic for example. Rush hour where the sound is predominantly cars.
+AMBTran	AMBIENCE	TRANSPORTATION	Not VEHICLES, but public train stations, airports, bus stations, subway stations. Not the airplane or train itself. But public places centering around transportation.
+AMBTrop	AMBIENCE	TROPICAL	Jungles and rainforests, lush animal life and vegetation.
+AMBTndra	AMBIENCE	TUNDRA	Treeless environments where the ground is permanently frozen, arctic, antarctic.
+AMBUndr	AMBIENCE	UNDERGROUND	Subterranean, underground ambiences like sewers, bunkers, tunnels, dungeons, caves.
+AMBUndwtr	AMBIENCE	UNDERWATER	Underwater sounding ambiences, deep bubbles and that classic undersea world sound. See also WATER-UNDERWATER.
+AMBUrbn	AMBIENCE	URBAN	Dense cities and environments. New York City or London or Mumbai. Often Dense Traffic, horns, pedestrians, buses, but really any city. Overlap with AMBIENCE-TOWN possible.
+AMBWar	AMBIENCE	WARFARE	Battles, warfare, full ambiences here. Not for isolated WEAPONS or VEHICLES which have their own categories. Composite sounds of war.
+ANMLAmph	ANIMALS	AMPHIBIAN	Technically any amphibian, but most likely used for frogs and toads.
+ANMLAqua	ANIMALS	AQUATIC	All manner of marine and sea animals, not just mammals, but anything that lives in water.
+ANMLBat	ANIMALS	BAT	Bat chirps, echolocation and communicative vocalization. Wings would go under WINGS-MISC.
+ANMLCat	ANIMALS	CAT DOMESTIC	Domesticated house cats. See also ANIMALS-CAT WILD.
+ANMLWcat	ANIMALS	CAT WILD	Wild cats as opposed to domesticated cats. Tigers and Lions.
+ANMLDog	ANIMALS	DOG	All Domesticated dogs, excluding wild dogs. Pet dogs. See also ANIMALS-WILD DOG for non-domesticated dogs.
+ANMLWdog	ANIMALS	DOG WILD	Wild dogs and canines like Wolves, Foxes, Coyotes etc.
+ANMLFarm	ANIMALS	FARM	Domesticated mammals you'd find on a farm. For farm birds see BIRDS-FOWL. See also AMBIENCE-FARM.
+ANMLHors	ANIMALS	HORSE	All members of the horse family, including donkeys and mules. See also FOOTSTEPS-HORSE and EQUIPMENT-BRIDLE.
+ANMLInsc	ANIMALS	INSECT	All manner of traditional insect sounds, crickets, cicada, flies and bees. And singular insect recordings. See also AMBIENCE-INSECT now for dense ambience style recordings.
+ANMLMisc	ANIMALS	MISC	Other animals not finding a clear category.
+ANMLPrim	ANIMALS	PRIMATE	All members of the primate family except humans. Apes, Chimps, etc.
+ANMLRept	ANIMALS	REPTILE	All reptiles including snakes, turtles and lizzards.
+ANMLRdnt	ANIMALS	RODENT	All manner 'gnawing' animals like rats and mice. Rodents.
+ANMLWild	ANIMALS	WILD	Any wild animal not explicitly defined by the list, and not domesticated. Wolves and Coyotes now to go ANIMALS-DOG WILD
+ADR	ARCHIVED	ADR	Re-recorded lines via the ADR process.
+ASSET	ARCHIVED	ASSET	A delivered or stored asset, most likely for video game use, but something used in the development of a project.
+BNCE	ARCHIVED	BOUNCE	Bounces made for picture department, layered bounces.
+IR	ARCHIVED	IMPULSE RESPONSE	Impulse Responses, reverb and otherwise.
+LPGRP	ARCHIVED	LOOP GROUP	Loop group crowds or lines. Specifically recorded in a loop group envirment and needing to tracked as such.
+MIX	ARCHIVED	MIX	Premixes, final mixes, mixdowns, stems.
+PFX	ARCHIVED	PFX	FX Stolen from production takes only. Beware of possible rights issues.
+PROD	ARCHIVED	PRODUCTION	Production takes, dialog lines and other spoken line production takes.
+RAW	ARCHIVED	RAW	Raw recording files, for example a load of a full DAT tape.
+REF	ARCHIVED	REFERENCE	Reference material, often restricted, used for reference only. Beware of possible rights issues.
+SCNE	ARCHIVED	SCENE	Pre-built scenes and soundscapes, designed scenes. For example a fully build old-west scene.
+TEST	ARCHIVED	TEST TONE	Test tones used for calibration, ADR beeps, Pink Noise, Sine wave Sweeps.
+TMARK	ARCHIVED	TRADEMARKED	For trademarked or copyright sounds that you need to store in your library. Jingles, logos.
+WIP	ARCHIVED	WORK IN PROGRESS	Files that aren't fully metadata'd, or mastered, tag to remind you there is work to do. Recordings awaiting mastering.
+WTF	ARCHIVED	WTF	Literally what it says 'What the F_ck' is THIS sound... Strange otherwise uncategorizable sounds.
+BEEPAppl	BEEPS	APPLIANCE	Microwave oven beeps, dishwasher beeps.
+BEEP	BEEPS	GENERAL	Beep sounds not fitting another category in this list. User Interface beeps go to UI-BEEPS.
+BEEPLofi	BEEPS	LOFI	Very low fidelity, old 8-bit beeps.
+BEEPMed	BEEPS	MEDICAL	Beeps from various medical devices, EKG, Life Support.
+BEEPTimer	BEEPS	TIMER	Specifically timer beeps, counting down. Classic time bomb beeps.
+BEEPVeh	BEEPS	VEHICLE	Backup beeps from a large truck or construction vehicle.
+BELLAnml	BELLS	ANIMAL	Bells attached to animals, like cow and sheep bells, or a dog or cat collar with a bell on it.
+BELLDoor	BELLS	DOORBELL	Mechanical doorbells. Would also maybe electronic doorbells in here as well to avoid confusion probably. Also see ALARMS-BUZZERS for a door buzzer.
+BELLGong	BELLS	GONG	A large flat circular disc hit with a mallet. With v8.2 of the list most of these would now go into MUSICAL-BELLS instead.
+BELLHand	BELLS	HANDBELL	Small to medium hand bells, dinner bells. Musical bells like HANDBELLS and CARILLION now go into MUSICAL-BELLS.
+BELLLrg	BELLS	LARGE	Large bells like a church bell or tower bell, or city hall bells, Big Ben. Any large bell.
+BELLMisc	BELLS	MISC	Bell sounds not fitting another category in this list.
+BIRDPrey	BIRDS	BIRD OF PREY	Birds that prey on vertebrates, especially rodents. Raptors.
+BIRDCrow	BIRDS	CROW	Birds in Corvid family, which includes crows and ravens.
+BIRDFowl	BIRDS	FOWL	Landfowl, wildfowl and waterfowl, also poultry. Ground feeding and many water feeding birds.
+BIRDMisc	BIRDS	MISC	Bird sounds not fitting another category in this list.
+BIRDSea	BIRDS	SEA	Birds that live mostly near the ocean. Seagulls, pelicans.
+BIRDSong	BIRDS	SONGBIRD	Specifically singing birds, warblers, robins, thrushes, what you imagine pretty dawn chorus birds.
+BIRDTrop	BIRDS	TROPICAL	Birds living in tropical locations, jungle and tropical rainforest birds. Parrots and Toucans.
+BIRDWade	BIRDS	WADING	Long-legged, long-billed birds that feed primarily in shallow water. Think Herons and Egrets.
+BOATAir	BOATS	AIR BOAT	Specifically large fan airboats used in swamps. Think the type of boat used in the Everglades. Also hovercraft.
+BOATWash	BOATS	BOW WASH	The waves pushed up by a boat or ship going through the water, a relatively clean recording.
+BOATDoor	BOATS	DOOR	Boat or Submarine doors. Some possible overlap with over DOOR categories or VEHICLES-DOOR.
+BOATElec	BOATS	ELECTRIC	Any boat powered by electricity. Fairly rare. Possible a a radio controlled boat, or electric trolling motor.
+BOATFish	BOATS	FISHING	Industrial fishing boats, crab boats, trawlers. Simple fishing boats to BOATS-MOTORBOAT.
+BOATHorn	BOATS	HORN	Horns on boats and ships. Fog horns would go in HORNS-AIR category.
+BOATInt	BOATS	INTERIOR	Interior ambiences on boats and ships, ferries, cruise ships, navy ships.
+BOATMech	BOATS	MECHANISM	All manner of boat mechanisms. Sailing ship rigging, pulleys, ropes, ship wheels. See also BOATS-DOOR.
+BOATMil	BOATS	MILITARY	Specifically military boats and ships, destroyers, aircraft carriers. Any military boat.
+BOATMisc	BOATS	MISC	Boat sounds not fitting another category in this list.
+BOATMotr	BOATS	MOTORBOAT	General small boats, personal fishing boats, speedboats, pontoon boats. You average recreational boat.
+BOATRace	BOATS	RACING	Powered racing boats, not for human powered racing boats, those would go under BOATS-ROWING.
+BOATRow	BOATS	ROWBOAT	Canoes, rowboats, kayaks probably, human powered boats that use oars and paddles, even racing rowboats.
+BOATSail	BOATS	SAILBOAT	Composite recordings of rigging and sails, isolated elements to CLOTH-FLAP for close sails, or BOATS-MECHANISM for rigging.
+BOATShip	BOATS	SHIP	Large ship, passenger cruise ships, oil tankers, things relating to these.
+BOATStm	BOATS	STEAM	Old steam paddle boats, big steam ship sounds.
+BOATSub	BOATS	SUBMARINE	Relating to a submarine, include sonar pings. Classic 'Dive' alarm would go in ALARMS-SIREN with keyword Klaxon.
+BOATUndwtr	BOATS	UNDERWATER	Specifically boats and ships recorded underwater, usually hydrophone recordings. SUBMARINES have their own subcategory.
+BLLTBy	BULLETS	BY	Bullet pass bys in air, or underwater.
+BLLTImpt	BULLETS	IMPACT	Bullet hits and impacts, on a bullet hit on any material from the ground, to wood, to a person.
+BLLTMisc	BULLETS	MISC	Bullet sounds not fitting another category in this list.
+BLLTRico	BULLETS	RICOCHET	Bullet ricochets, that classic old west 'ping' when a bullet bounces off something.
+BLLTShel	BULLETS	SHELL	Bullet shells ejecting and dropping to the ground. See also GUNS-HANDLING for things like loading or unloading a gun.
+TOONAnml	CARTOON	ANIMAL	Cartoon animals, made from animals calls, props, etc. Very silly or stylized animals calls for use in Cartoons.
+TOONBoing	CARTOON	BOING	Cartoon boings, like for a bouncing cartoon character. Roger Rabbit or Tigger from Winnie the Pooh.
+TOONClang	CARTOON	CLANG	Cartoon clangs, like a funny anvil hit. Most likely a very metallic resonant hit.
+TOONCreak	CARTOON	CREAK	Cartoon creaks, some overlap or confusion with CARTOON-STRETCH possible.
+TOONHorn	CARTOON	HORN	Cartoon horns, as in bulb horns, clown horns.
+TOONImpt	CARTOON	IMPACT	Cartoon hits, bonk, boink, doink..
+TOONMach	CARTOON	MACHINE	Cartoon machines, an overly comical sounding machine or contraption. A Rube Goldberg contraption.
+TOONMisc	CARTOON	MISC	Cartoon sounds not fitting another category in this list.
+TOONMx	CARTOON	MUSICAL	Cartoon musical phrases. String plucks for a cartoon character sneaking up on another. Perhaps a cartoon musical phrase.
+TOONPluk	CARTOON	PLUCK	Cartoon string plucks, violin plucks, dental floss plucks.
+TOONPop	CARTOON	POP	Cartoon funny pops, mouth pops, suction cup pops.
+TOONShake	CARTOON	SHAKE	Cartoon shake, like a noisemaker toy, maraca.
+TOONSplt	CARTOON	SPLAT	Cartoon splats, funny liquid and mud like splats and things.
+TOONSqk	CARTOON	SQUEAK	Cartoon squeaks. funny little sounding squeaks of things.
+TOONStrch	CARTOON	STRETCH	Cartoon stretches, funny rubber or other type stretching sounds, exaggerated.
+TOONSwsh	CARTOON	SWISH	Cartoon swishes, specifically very funny cartoony swishes.
+TOONTwang	CARTOON	TWANG	Cartoon twangs, that classic ruler twang type sound.
+TOONVeh	CARTOON	VEHICLE	Cartoon vehicles, think Jetsons spaceship or Flintstones cars.
+TOONVox	CARTOON	VOCAL	Cartoon vocals, specifically very silly. See also CARTOON-ANIMALS for non-human vocals.
+TOONWarb	CARTOON	WARBLE	Cartoon warble.
+TOONWhis	CARTOON	WHISTLE	Cartoon whistles, most likely slide whistles, other very silly whistles. A Wolf-Whistle.
+TOONZip	CARTOON	ZIP	Cartoon zips. Very fast 'zip' type sounds, often for fast movement aways.
+CERMBrk	CERAMICS	BREAK	Ceramics break of a more singular nature, a plate shatter, breaking, cracking, crunching. Mostly for single items breaking. See also CERAMICS-CRASH & DEBRIS.
+CERMCrsh	CERAMICS	CRASH & DEBRIS	Ceramics destruction of more of a group nature, multiple crashes and debris. See also CERAMICS-BREAK.
+CERMFric	CERAMICS	FRICTION	Ceramics friction, scraping, squeaking, screeching.
+CERMHndl	CERAMICS	HANDLE	Ceramics handling, picking up a coffee mug, handling a plant pot. Some overlap with CERAMICS-MOVEMENT.
+CERMImpt	CERAMICS	IMPACT	Ceramics impacts without breaking, so hits drops, clunks and clinks. See also CERAMICS-BREAK.
+CERMMisc	CERAMICS	MISC	Ceramics sounds not fitting another category in this list.
+CERMMvmt	CERAMICS	MOVEMENT	Ceramics single or group movement, so dragging, shaking and rattling. See also CERAMICS-HANDLE.
+CERMTonl	CERAMICS	TONAL	Ceramics ringing, as in being bowed.
+CHAINBrk	CHAINS	BREAK	Chain snapping or breaking, that sharp sound of a chain failing.
+CHAINHndl	CHAINS	HANDLE	Chain handling, repairing a bike chain, a prisoner moving around in chains. Some overlap with CHAINS-MOVEMENT.
+CHAINImpt	CHAINS	IMPACT	Chain impacts, such a big chain hit or slam, or a tension snap of a chain being pulled taut.
+CHAINMisc	CHAINS	MISC	Chain sounds not fitting another category in this list.
+CHAINMvmt	CHAINS	MOVEMENT	Chain handling, particularly being pulled through pulleys or across surfaces. See also CHAINS-HANDLE.
+CHEMAcid	CHEMICALS	ACID	Chemical acid burning and sizzling, bubbling. A vat of acid.
+CHEMMisc	CHEMICALS	MISC	Chemical sounds not fitting another category in this list.
+CHEMReac	CHEMICALS	REACTION	Chemical reactions, chemistry set, bubbling, foaming, bunsen burner reactions. Overlap perhaps with LIQUID & MUD category.
+CLOCKChim	CLOCKS	CHIME	Chimes, bells specifically for a clock, Grandfather clock chimes. Alarm clocks would go to ALARMS-CLOCK.
+CLOCKMech	CLOCKS	MECHANICS	Clocks winding, complex mechanical clock mechanisms.
+CLOCKMisc	CLOCKS	MISC	Clock sounds not fitting another category in this list. Also see ALARMS-CLOCK
+CLOCKTick	CLOCKS	TICK	Analog ticking clocks and watches of all sizes, also mechanical stop watches.
+CLOTHFlp	CLOTH	FLAP	Cloth flapping, as in a flag flapping, or superman's cape. Also ship sails and parachutes.
+CLOTHHndl	CLOTH	HANDLE	Cloth handling, grabbing a jacket, clothy arm grabs, etc. Some overlap with CLOTH-MOVEMENT. See also possibly OBJECTS-FASHION.
+CLOTHImpt	CLOTH	IMPACT	Cloth impacts, throwing a jacket forcefully to the floor, a wet towel snap. Some overlap with CLOTH-MOVEMENT possible.
+CLOTHMisc	CLOTH	MISC	Cloth sounds not fitting another category in this list.
+CLOTHMvmt	CLOTH	MOVEMENT	Varied cloth movement except flapping which has its own category. Variety of cloth movement. Cloth zuzz. See also CLOTH-FLAP.
+CLOTHRip	CLOTH	RIP	Various cloth rips and tears, short to long. Velcro would best fit here too.
+COMAv	COMMUNICATIONS	AUDIO VISUAL	Various AV devices such a projector or tape recorder, video cameras here too. Some overlap or confusion with COMMUNICATIONS-CAMERA.
+COMCam	COMMUNICATIONS	CAMERA	Still camera shutters, automatic winding, old flash-bulbs. Movie and video cameras to COMMUNICATIONS-AV.
+COMCell	COMMUNICATIONS	CELLPHONE	Cellphones and Smartphones., clicks and rings, tones.
+COMMic	COMMUNICATIONS	MICROPHONE	Feedback and mic bumps and handling. Megaphones would go here too.
+COMMisc	COMMUNICATIONS	MISC	Communication sounds not fitting another category in this list.
+COMPhono	COMMUNICATIONS	PHONOGRAPH	Turntable, Victrola, motors and mechanics. STATIC has its own subcategory here.
+COMRadio	COMMUNICATIONS	RADIO	Tuning, radio and shortwave sounds. STATIC has its own subcategory here. A radio broadcast would go here too. Overlap with VOICES-FUTZED.
+COMStatic	COMMUNICATIONS	STATIC	Static from any electronic source, radio, CB, television, optical noise, phonograph noise.
+COMTelm	COMMUNICATIONS	TELEMETRY	Fax machine tones, modem tones, telegraph, teletype. UI is it's own category
+COMTelph	COMMUNICATIONS	TELEPHONE	Old school rotary dial and digital telephones. Technically any telephone that isn't a mobile or cell phone.
+COMTv	COMMUNICATIONS	TELEVISION	Television programs, on and off, channel changes, TV Remote controls. STATIC has its own subcategory here. A television broadcast would go here too. Overlap with VOICES-FUTZED.
+COMTran	COMMUNICATIONS	TRANSCEIVER	Walkie Talkies, CBs, Ham Radios, all two-way transceivers and radios go here. Put voices into VOICES-FUTZED.
+COMType	COMMUNICATIONS	TYPEWRITER	Old school typewriters, not modern computer keyboards.
+CMPTDriv	COMPUTERS	HARD DRIVE	Laptop or other hard drive seeking sounds, data reading.
+CMPTKey	COMPUTERS	KEYBOARD & MOUSE	Typing on computer keyboard, and mouse movement.
+CMPTMisc	COMPUTERS	MISC	Computer sounds not fitting another category in this list. Printers would go to MACHINES-OFFICE.
+CREAAqua	CREATURES	AQUATIC	Giant mutant squids or sea monsters, kraken, leviathans.
+CREAAvian	CREATURES	AVIAN	Alien or Fantasy birds, or weird birdlike creatures. A giant mutant parakeet would go here.
+CREABeast	CREATURES	BEAST	Big four legged creatures and beasts. Wooly Mammoth, a mutant elephant, Mumakil.
+CREABlob	CREATURES	BLOB	Gelatinous and gooey type creatures, gelatinous cube.
+CREADino	CREATURES	DINOSAUR	Dinosaurs of all types, Jurassic Park.
+CREADrgn	CREATURES	DRAGON	Game of Thrones, Lord of the Rings, dragons of all types. See also CREATURES-REPTILIAN.
+CREAElem	CREATURES	ELEMENTAL	Creatures based on elements, rock giants, fire creatures, ice monsters, such a the Balrog, or a Rock Giant.
+CREAEthr	CREATURES	ETHEREAL	Ghosts, spirits, ethereal vocals and wispy movement, apparitions.
+CREAHmn	CREATURES	HUMANOID	Human sized mythical creatures, so zombies and vampires, elves etc. Troll, Ogres, Orcs. Two legged creatures.
+CREAInsc	CREATURES	INSECTOID	Giant spiders or other insect like creatures. The creature from The Fly. A giant Tarantula.
+CREAMisc	CREATURES	MISC	Creature sounds not fitting another category in this list.
+CREAMnstr	CREATURES	MONSTER	Godzilla, scary monsters, horror monsters. See also CREATURES-HUMANOID.
+CREARept	CREATURES	REPTILIAN	Giant lizards and snakes, large giant hissing monsters.
+CREASmall	CREATURES	SMALL	Specifically small mythical creatures. Fairies, pixies, small rodent like creatures, etc. Distinguished by small size.
+CREASrce	CREATURES	SOURCE	Source recordings meant for creature design, like prop recordings, human voice packs for design, etc.
+CRWDAngr	CROWDS	ANGRY	Crowds of upset or angry people, as in a riot, protest, a schoolyard fight. See also AMBIENCE-PROTEST.
+CRWDApls	CROWDS	APPLAUSE	Crowds where the applause is predominantly featured. Use CROWDS-CHEERING for recordings that are mainly vocals.
+CRWDBatl	CROWDS	BATTLE	Crowds in battle, fighting, yelling screaming, dying. If including gunfire, explosions. use AMBIENCE-WARFARE.
+CRWDCele	CROWDS	CELEBRATION	Crowds celebrating holidays, parties, rowdy crowds. If not clean, use AMBIENCE-CELEBRATION.
+CRWDCheer	CROWDS	CHEERING	Could include applause, but cheering crowds where the crowd vocals are predominant. Overlap with CROWDS-CELEBRATION.
+CRWDChld	CROWDS	CHILDREN	Relatively clean vocals of children together, playing in a playground, in a school classroom, recess, school hallway. See also AMBIENCE-SCHOOL.
+CRWDConv	CROWDS	CONVERSATION	A small enough group chat that you can discern words, smaller and less active than a walla. A chatter.
+CRWDLaff	CROWDS	LAUGHTER	Crowds laughing, a comedy show, canned television laughter, groups of kids laughing, at a party for example.
+CRWDLoop	CROWDS	LOOP GROUP	For loop group type walla, usually performed for or to picture, specific environments, specific callouts. See also ARCHIVED-LOOP GROUP for official loop group recordings.
+CRWDMisc	CROWDS	MISC	Crowd sounds not fitting another category in this list. See also MOVEMENT-CROWD.
+CRWDPanic	CROWDS	PANIC	Distressed crowds, mixed screams and crying and reactions… crowds in a natural disaster or crowds in a giant monster attack...
+CRWDQuiet	CROWDS	QUIET	Very quiet crowds, mostly mumbling or murmuring. Like crowds whispering in church or a courtroom scene. See also VOICES-WHISPER for single person recordings.
+CRWDReac	CROWDS	REACTION	Big Ooos, and Aaahs and Booos, big group responses to events happening. Shocked reactions.
+CRWDSing	CROWDS	SINGING	Singing during sporting events, New Year's Eve crowds singing Auld Lang Syne, Christmas carols. Not large choral music, which would go in MUSICAL category.
+CRWDSprt	CROWDS	SPORT	Clean crowds at sporting events, Baseball, football. For mixed ambience used AMBIENCE-SPORT. A sports chant.
+CRWDWalla	CROWDS	WALLA	Specifically very clean crowd walla, with non-discernible words. See also various AMBIENCE categories.
+DSGNBass	DESIGNED	BASS DIVE	Deep descending bass notes. Bass Drops.
+DSGNBoom	DESIGNED	BOOM	Deep short and tight, low end stingers, big trailer deep hits. LFE type low end sweeteners.
+DSGNBram	DESIGNED	BRAAM	Long deep horn like sounds. Like a War of the World's type long sound, or like a long french horn braam type sound.
+DSGNDist	DESIGNED	DISTORTION	Particulary distored designed sounds and distortion elements.
+DSGNDron	DESIGNED	DRONE	Designed drones, eerie tense drones, long stylized sounds with not much activity or movement.
+DSGNErie	DESIGNED	EERIE	Often designed, but tense strange undefined sounds that are eerie, tense, suspenseful. Some overlap with DESIGNED-DRONE possible.
+DSGNEthr	DESIGNED	ETHEREAL	Ethereal wispy designed sounds. Ghostlike whispers, or heavenly tones. Otherworldly. See also DESIGNED-EERIE.
+DSGNGran	DESIGNED	GRANULAR	Granular synthesis, sounds that have a gritty textural type sound, think PaulStretch, sounds broken down into tiny slices and recompiled.
+DSGNImpt	DESIGNED	IMPACT	Designed huge impacts, collisions, stylized big hits. Possible overlap with DESIGNED-STINGER.
+DSGNMisc	DESIGNED	MISC	Designed sounds not fitting another category in this list.
+DSGNMorph	DESIGNED	MORPH	A stylized blending of elements, something transitioning into another thing.
+DSGNRise	DESIGNED	RISER	Tension risers, things rising in tone, something similar to a rising string line to create tension.
+DSGNRmbl	DESIGNED	RUMBLE	Designed rumbles for layering into a mix. Earthquake rumbles. Composite rumble.
+DSGNRythm	DESIGNED	RHYTHMIC	Stattaco or glitchy machine type loops, things with definied starts, stops, rhythmic stutters.
+DSGNSrce	DESIGNED	SOURCE	For recordings meant to be used as source for other designed sounds, experimental recordings, elements, etc.
+DSGNStngr	DESIGNED	STINGER	Stings, stylized screen sweeteners. Big trailer type sounds. Big shock scare type sounds. Stylized stings, hits and impacts. Overlap with DESIGNED-IMPACT.
+DSGNSynth	DESIGNED	SYNTHETIC	Very synthesized sounds, very electronic synth stuff. Raw work files of synth-play.
+DSGNTonl	DESIGNED	TONAL	Designed sounds with a particularly tonal nature. The ringing in your ear of tinnitus for example.
+DSGNVocl	DESIGNED	VOCAL	Design specifically around vocals, ghostly whispers, enchanted spells, reversed talking etc. Not for Creatures.
+DSGNWhsh	DESIGNED	WHOOSH	Stylized designed big whooshes, definite possible overlap confusion with SHOOSHES-WHOOSH, but this for less natural and more stylized versions.
+DESTRClpse	DESTRUCTION	COLLAPSE	Buildings and large mixed complex collapses, a barn collapse, Godzilla pushing over a building.
+DESTRCrsh	DESTRUCTION	CRASH & DEBRIS	Mixed crashes, complex crashes involving more than one material. So a combo huge glass and metal crash. See also individual material categories like METAL, WOOD etc.
+DESTRMisc	DESTRUCTION	MISC	Destruction sounds not fitting another category in this list.
+DIRTCrsh	DIRT & SAND	CRASH & DEBRIS	Dirt or sand settling, as in after an explosion, big sprays of dirt and sand. DUST has its own subcategory.
+DIRTDust	DIRT & SAND	DUST	Settling dust, dust clouds, much lighter sound than DIRT & SAND-DEBRIS
+DIRTHndl	DIRT & SAND	HANDLE	Handling dirt & sand, hands digging through dirt, children making a sand castle. Some overlap with DIRT & SAND-MOVEMENT.
+DIRTImpt	DIRT & SAND	IMPACT	Big hits and impacts of dirt of sand, dirt clods. Think the huge dirt ball impacts in WHERE THE WILD THINGS ARE.
+DIRTMisc	DIRT & SAND	MISC	Dirt, Sand and Earth sounds not fitting another category in this list.
+DIRTMvmt	DIRT & SAND	MOVEMENT	Pouring, flowing of dirt or sand, a big sand pour. See also DIRT & SAND-HANDLE.
+DIRTTonl	DIRT & SAND	TONAL	Singing sand dunes. Probably pretty rare.
+DOORAntq	DOORS	ANTIQUE	Very old sounding doors, as in an old castle or abbey. But massive doors of this type probably to DOOR-DUNGEON.
+DOORAppl	DOORS	APPLIANCE	Appliance doors such as oven, dishwasher, refrigerator or microwave.
+DOORCab	DOORS	CABINET	Cabinet doors, such as kitchen cabinet, tool cabinets.
+DOORComp	DOORS	COMPOSITE	Fiberglass, wood steel combination, doors that don't sound like a specific material. A modern front door. Some confusion or overlap with DOORS-WOOD likely.
+DOORCreak	DOORS	CREAK	Door creaks, wood or metal, overlap with WOOD-FRICTION and METAL-FRICTION, but specifically door creaks.
+DOORDungn	DOORS	DUNGEON	That big old classic wood and/or metal heavy dungeon, castle type door.
+DOORElec	DOORS	ELECTRIC	Electric doors of all kinds, garage doors, big soundstage doors, sliding store doors. See also DOORS-REVOLVING.
+DOORGate	DOORS	GATE	Non-motorized gates, metal or wood. So a garden gate, a park gate. A farm gate.
+DOORGlas	DOORS	GLASS	Glass doors, manual shopping store doors, glass home front doors. Most store doors would probably fit here.
+DOORHdwr	DOORS	HARDWARE	Door knobs, door locks, deadbolts, chain locks, push bars. Lock Picking, Doorknob Jiggles.
+DOORTech	DOORS	HITECH	James bond type doors, something not quite sci-fi but more advanced, Modern lab, or air sealed chamber, vaults. See also SCIFI-DOOR.
+DOORHydr	DOORS	HYDRAULIC & PNEUMATIC	Self closing doors, lots of office and store doors are of this type. Also automatic doors if hydraulic or pneumatic.
+DOORKnck	DOORS	KNOCK	Knocking on various door surfaces.
+DOORMetl	DOORS	METAL	Metal doors, like a vault door or heavy door. PRISON doors have their own category, as they are quite specific sounding.
+DOORMisc	DOORS	MISC	Door sounds not fitting another category in this list.
+DOORPlas	DOORS	PLASTIC	Doors made out of plastic. Not very common but maybe a door to a child's play house.
+DOORPrisn	DOORS	PRISON	Big metal jail and prison doors. Sliding prison doors, or swinging jail doors.
+DOORRevl	DOORS	REVOLVING	Classic revolving doors used as entries to hotels, banks, malls.
+DOORSlid	DOORS	SLIDING	Manual sliding doors, such as a patio door, sliding shower doors. Electric sliding doors to DOORS-ELECTRIC.
+DOORSton	DOORS	STONE	Mostly a fantasy type door, but think Gates of Moria, big tombstone vault doors.
+DOORSwng	DOORS	SWINGING	Swinging doors, like old-west saloon or church pulpit doors. Doors on swinging springs.
+DOORWood	DOORS	WOOD	Wood doors, home, school, most general door category probably.
+DRWRMetl	DRAWERS	METAL	Metal drawers like on a toolbox.
+DRWRMisc	DRAWERS	MISC	Drawer sounds not fitting another category in this list.
+DRWRPlas	DRAWERS	PLASTIC	Plastic drawers, maybe on a parts bin.
+DRWRWood	DRAWERS	WOOD	Kitchen drawers, bathroom drawers. Most drawers would probably fall into this category.
+ELECArc	ELECTRICITY	ARC	A longer movement of electricity, think Jacob's ladder, or a power station switching arc when decoupled.
+ELECBuzz	ELECTRICITY	BUZZ & HUM	Ground hum, buzzes, steady electrical hums, guitar pickup hum, amp hum. Any steady electric hum or buzz.
+ELECEmf	ELECTRICITY	ELECTROMAGNETIC	Electromagnetic field recordings specifically.
+ELECMisc	ELECTRICITY	MISC	Electric sounds not fitting another category in this list.
+ELECSprk	ELECTRICITY	SPARKS	Think sparklers, or a downed power line emitting sparks, welding... A singular spark would probably be a ZAP.
+ELECZap	ELECTRICITY	ZAP	A short, shocking fast percussive electrical sound. Or a repetition of short fast sounds. A taser is a series of ZAPS.
+EQUIPBridle	EQUIPMENT	BRIDLE & TACK	Equipment for animals use. Horse bridle, reigns, leashes, harnesses, dog leashes, saddle straps.
+EQUIPTech	EQUIPMENT	HITECH	Hi-Tech gear, things like spacesuits, complex suits with lots of gizmos or complex parts.
+EQUIPMisc	EQUIPMENT	MISC	Equipment sounds not fitting another category in this list. See also TOOLS and OBJECT categories.
+EQUIPRec	EQUIPMENT	RECREATIONAL	Recreational gear, like backpacks, hiking gear, rock climbing harnesses, camping tents. Specifically outdoor recreation. See also OBJECTS-GYM.
+EQUIPSprt	EQUIPMENT	SPORT	Gear worn while playing sports, American football shoulder pads, hockey gear, etc.
+EQUIPTact	EQUIPMENT	TACTICAL	Military and police belts, bandoliers, ammo belts. Military gear, troop gear.
+EXPLDsgn	EXPLOSIONS	DESIGNED	Designed or stylized explosions and sweeteners. Hyperreal explosions.
+EXPLMisc	EXPLOSIONS	MISC	Explosion sounds not fitting another category in this list.
+EXPLReal	EXPLOSIONS	REAL	Real explosion recordings, realistic explosions, not overly stylized. (FIREWORKS has its own category)
+FARTDsgn	FARTS	DESIGNED	Fake or designed farts, whoopie cushion, flarp, mouth farts.
+FARTMisc	FARTS	MISC	Fart sounds not fitting another category in this list.
+FARTReal	FARTS	REAL	Real recordings of farts.
+FGHTBf	FIGHT	BODYFALL	Bodyfalls, but probably also body scuffles on ground, from simple to complex. On any surface.
+FGHTClth	FIGHT	CLOTH	Active or big scuffling cloth, big fight cloth movement.
+FGHTGrab	FIGHT	GRAB	Big arm grabs, hand or arm blocks as well as they're similar sounds, grappling during wrestling or martial arts.
+FGHTImpt	FIGHT	IMPACT	Fight impacts, blocks, kicks and punches. BODYFALLS has its own subcategory here, as do GRABS.
+FGHTMisc	FIGHT	MISC	Fight sounds not fitting another category in this list.
+FIREBurn	FIRE	BURNING	Covers normal fire burning, mostly roars, not isolate fire crackle, which have their own category. See also new FIRE-TURBULENT category.
+FIREBrst	FIRE	BURST	A sharp and loud release of fire, covers fire bursts, big flare ups. Think a backdraft explosion of fire. A flamethrower. Usually a single event.
+FIRECrkl	FIRE	CRACKLE	Specifically crackly fire elements, isolated crackle, or a very crackly fire, good for layering to other fire.
+FIREGas	FIRE	GAS	Gas burners as you'd find in a kitchen stove or gas grill. That sort of hissy or airy fire burn. Crematoriums and furnaces.
+FIREIgn	FIRE	IGNITE	Fire ignites, including matches, lighters. That initial spark of ignition of a fire.
+FIREMisc	FIRE	MISC	Fire sounds not fitting another category in this list.
+FIRESizz	FIRE	SIZZLE	Glowing red pokers, fuses, coal embers when extinguished, sauna rocks when water is poured on them. Glowing red hot.
+FIRETrch	FIRE	TORCH	Constant torches and torch movement, that phasey fire sound as a torch is moved around.
+FIRETurb	FIRE	TURBULENT	Wildly whooshing turbulent violent fire. Larger than just burning, think fire tornado. Extreme moving fire.
+FIREWhsh	FIRE	WHOOSH	Big whooshy fire events like a fireball through the air.
+FRWKComr	FIREWORKS	COMMERCIAL	Large commercial fireworks, mortars, as on the 4th of July. Full displays or single large mortars.
+FRWKMisc	FIREWORKS	MISC	Firework sounds not fitting another category in this list.
+FRWKRec	FIREWORKS	RECREATIONAL	Small store-bought, recreational fireworks, firecrackers and roman candles and bottle rockets.
+FOLYClth	FOLEY	CLOTH	Used for 'performed' official and very clean Foley done to picture. For your own wild recordings use FOOTSTEPS and OBJECT categories.
+FOLYFeet	FOLEY	FEET	Used for 'performed' official and very clean Foley done to picture. For your own wild recordings use FOOTSTEPS and OBJECT categories.
+FOLYHand	FOLEY	HANDS	Used for 'performed' official and very clean Foley done to picture. For your own wild recordings use FOOTSTEPS and OBJECT categories.
+FOLYMisc	FOLEY	MISC	Used for 'performed' official and very clean Foley done to picture. For your own wild recordings use FOOTSTEPS and OBJECT categories.
+FOLYProp	FOLEY	PROP	Used for 'performed' official and very clean Foley done to picture. For your own wild recordings use FOOTSTEPS and OBJECT categories.
+FOODCook	FOOD & DRINK	COOKING	Things overtly related to cooking, baking, preparation, chopping.
+FOODDrnk	FOOD & DRINK	DRINKING	Specifically drinking, would also cover animals drinking, dogs lapping water, a horse drinking.
+FOODEat	FOOD & DRINK	EATING	Specifically eating, would also cover animals eating, a dog eating or a horse eating. Swallowing, chewing.
+FOODGware	FOOD & DRINK	GLASSWARE	Glass and bottle movement, specifically at a restaurant or bar. Isolated glassware recordings.
+FOODIngr	FOOD & DRINK	INGREDIENTS	Nuts, seeds, grains, things like that. Raw food recordings often used for other design purposes, vegetable recordings. See also GORE-SOURCE.
+FOODKware	FOOD & DRINK	KITCHENWARE	Pots and pans movement, big metal bowls, prep bowls.
+FOODMisc	FOOD & DRINK	MISC	Food and Drink sounds not fitting another category in this list.
+FOODPour	FOOD & DRINK	POUR	Pouring liquid, water, beer, wine, champagne, etc. Some overlap with WATER-POUR, but specifically consumption liquids.
+FOODTware	FOOD & DRINK	TABLEWARE	Silverware and/or plate movement, in a restaurant or dinner at home. GLASSWARE it's own subcategory.
+FEETAnml	FOOTSTEPS	ANIMAL	Individual animal footsteps, dog, elephant. Group animals like a herd or stampede to MOVEMENT-ANIMALS. See also FOOTSTEPS-HORSE,
+FEETCrea	FOOTSTEPS	CREATURE	Monster feet, Put dinosaur feet in here too, but also for small fantasy creatures.
+FEETHors	FOOTSTEPS	HORSE	All manner of horse feet, from single to running.
+FEETHmn	FOOTSTEPS	HUMAN	Human feet, any surface, barefoot, shoes, it all goes here.
+FEETMisc	FOOTSTEPS	MISC	Footstep sounds not fitting another category in this list.
+GAMEArcd	GAMES	ARCADE	Not for arcade ambience, which would go under AMBIENCE-AMUSMENT, but for specific Pinball machines, upright video games, games of skill like Skeeball.
+GAMEBoard	GAMES	BOARD	Board games with pieces, think Monopoly, Risk, chess, checkers.
+GAMECas	GAMES	CASINO	Casino slot machines, Keno machines, roulette, craps.
+GAMEMisc	GAMES	MISC	Game sounds not fitting another category in this list. Cards would go here. Jenga.
+GAMEVideo	GAMES	VIDEO	Console video games from Atari to PS5, designed fake video games for consoles like Playstation.
+GEOFuma	GEOTHERMAL	FUMAROLE	Geothermal steam vent. A hole, crack or fizzure releasing gases.
+GEOGeyser	GEOTHERMAL	GEYSER	Geysers and eruptions, as you'd find in Yellowstone.
+GEOLava	GEOTHERMAL	LAVA	Lava flows, crackles, could be some overlap with FIRE, but overtly lava sounding things go here.
+GEOMisc	GEOTHERMAL	MISC	Geothermal sounds not fitting another category in this list.
+GEOMudpot	GEOTHERMAL	MUD POTS	Mudpots and paint pots, popping liquidy mud sounds.
+GLASBrk	GLASS	BREAK	Glass singular breaks, so a bottle smash, or a window shatter.
+GLASCrsh	GLASS	CRASH & DEBRIS	Glass crashes and debris, so multiple items crashing, and isolated glass shards and debris.
+GLASFric	GLASS	FRICTION	Glass friction, such as a scrape or squeak. Could be some overlap with GLASS-TONAL.
+GLASHndl	GLASS	HANDLE	Glass objects being handled, grabbing a bottle or glass. Some overlap with GLASS-MOVEMENT.
+GLASImpt	GLASS	IMPACT	Glass impacts without breaking, so a bottle hit that doesn't break, a bottle dropping to the ground but not breaking.
+GLASMisc	GLASS	MISC	Glass sounds not fitting another category in this list.
+GLASMvmt	GLASS	MOVEMENT	Glass movement, such as a case of bottles rattling, or a bottle rolling on the floor. See also GLASS-HANDLE.
+GLASTonl	GLASS	TONAL	Glass tonal sounds, like bowed blass, a glass harmonica, or a bowed crystal bowl.
+GOREBlood	GORE	BLOOD	Gore blood sounds, dripping and flowing. Likely some overlap with LIQUID & MUD, but this for particularly 'gory' versions.
+GOREBone	GORE	BONE	Gore bones, bones crunching, snapping, break. Put creature JAW SNAPS here too.
+GOREBurn	GORE	BURN	Gore flesh sizzling, possible overlap with FIRE-SIZZLING, but this more exaggerated for flesh burning.
+GOREFlsh	GORE	FLESH	Gore flesh tearing, ripping, peeling. Very graphic flesh sounds. A monster ripping someone apart.
+GOREMisc	GORE	MISC	Gore sounds not fitting another category in this list.
+GOREOoze	GORE	OOZE	Gore gross oozing liquid, open wounds, possible overlap with LIQUID categories, but this hyperreal and over the top.
+GORESrce	GORE	SOURCE	Recordings meant as source for GORE sounds, smashing a watermelon, stabbing a pumpkin, etc.
+GORESplt	GORE	SPLAT	Gore splats, gross splats of gooey stuff. A body or head exploding and hitting the wall. Hyperreal.
+GORESqsh	GORE	SQUISH	Gore squishes, disgusting squishes or flesh and organs. A dinosaur stepping on a person and squishing them.
+GOREStab	GORE	STAB	Gore sharp stabs and sword pulls. That classic sound of someone being impaled. More crunchy than a SQUISH.
+GUNAntq	GUNS	ANTIQUE	Old black powder weapons, muskets.
+GUNArtl	GUNS	ARTILLERY	Modern big guns, guns that launch shells. Not CANNONS which have their own group.
+GUNAuto	GUNS	AUTOMATIC	Fully automatic capable weapons, even when firing singly. Machine guns.
+GUNCano	GUNS	CANNON	Pirate and Civil War cannons, for modern artillery see GUNS-ARTILLERY.
+GUNHndl	GUNS	HANDLE	Alongside GUN-MECHANISM, but specifically gun handling, grabs, holstering, dropping, catching.
+GUNTech	GUNS	HITECH	Not quite a sci-fi Laser Gun, but something more advanced than a normal gun, a rail gun for example.
+GUNMech	GUNS	MECHANISM	Gun various mechanical sounds, clips, cocking, bolt slides.
+GUNMisc	GUNS	MISC	Gun sounds not fitting another category in this list. BULLETS has its own category.
+GUNPis	GUNS	PISTOL	Handguns and pistols.
+GUNRif	GUNS	RIFLE	Rifles, single shot and semi-automatic.
+GUNShotg	GUNS	SHOTGUN	Shotguns, single, dual, pump.
+GUNSupr	GUNS	SUPPRESSED	Silenced Weapons, silencers.
+HORNAir	HORNS	AIR POWERED	Air horns, as in handheld compressed air horns, huge factory air horns. A fog horn. BOATS-HORN has it's own category for ship and ferry horns, as does TRAINS-HORN.
+HORNCele	HORNS	CELEBRATION	Party horns, from small party horns to vuvuzelas.
+HORNMisc	HORNS	MISC	Horn sounds not fitting another category in this list, for example hunting calls. Not brass musical instruments which has it's own category in MUSICAL.
+HORNTrad	HORNS	TRADITIONAL	Rams horns, conches, alpine horns, old traditional horns, medieval battle horns.
+HMNBlow	HUMAN	BLOW	Blowing air, blowing up a balloon, blowing out candles, etc. See also HUMAN-BREATH for less forceful breathing.
+HMNBrth	HUMAN	BREATH	Breathing, normal to heavy, big inhales, sighs.
+HMNBurp	HUMAN	BURP	Human belches, burps.
+HMNCough	HUMAN	COUGH	Human coughs and coughing.
+HMNHart	HUMAN	HEARTBEAT	Heartbeats, both literal as in a Dr. office, and stylized or designed heartbeats.
+HMNKiss	HUMAN	KISS	Human kissing.
+HMNMisc	HUMAN	MISC	Human sounds not fitting another category in this list.
+HMNPee	HUMAN	PEE	Human urinating.
+HMNSkin	HUMAN	SKIN	Human skin, Scratching, handshakes, skin on skin action, back rubbing, etc.
+HMNSneez	HUMAN	SNEEZE	Human sneezing.
+HMNSniff	HUMAN	SNIFF	Human sniffing, smelling.
+HMNSnor	HUMAN	SNORE	Human snoring.
+HMNSpit	HUMAN	SPIT	Human spits.
+HMNVomit	HUMAN	VOMIT	Human vomiting.
+ICEBrk	ICE	BREAK	Ice cracks, breaks, shatters. Any ice breaking that is fairly singular or isolated, large or small.
+ICECrsh	ICE	CRASH & DEBRIS	Ice large crashes and isolated debris go here. Iceberg calving.
+ICEFric	ICE	FRICTION	Dry ice may go here, but often it's a metallic sound too, but ice scrapes, squeaks, creaks.
+ICEHndl	ICE	HANDLE	Ice handling, picking up ice. Some overlap with ICE-MOVEMENT possible.
+ICEImpt	ICE	IMPACT	Pieces of ice dropping (without breaking). Ice hits, solid ice impacts that don't break.
+ICEMisc	ICE	MISC	Ice sounds not fitting another category in this list.
+ICEMvmt	ICE	MOVEMENT	Ice sliding or rattling, maybe an object sliding across ice. See also ICE-HANDLE.
+ICETonl	ICE	TONAL	Tonal ice sounds, probably fairly rare, but that ice ping on a frozen lake would be one example.
+LASRBeam	LASERS	BEAM	Steady laser beams, not a laser gun. So a James Bond style laser, a scientific laser.
+LASRGun	LASERS	GUN	Classic laser guns, blasters, laser cannons. That thing that Ben Burtt made famous.
+LASRImpt	LASERS	IMPACT	Classic laser impact sounds, from blaster hits.
+LASRMisc	LASERS	MISC	Laser sounds not fitting another category in this list.
+LETHRCreak	LEATHER	CREAK	Leather creaks, jacket and bag creaks, saddle movements. Any creaking leather.
+LETHRHndl	LEATHER	HANDLE	Leather handling, picking up a leather bag, putting on a leather jacket maybe. Some overlap with LEATHER-MOVEMENT possible.
+LETHRImpt	LEATHER	IMPACT	Hits and impacts of leather, leather bag or saddle dropping.
+LETHRMisc	LEATHER	MISC	Leather sounds not fitting another category in this list.
+LETHRMvmt	LEATHER	MOVEMENT	Movement of Leather, definitely overlap with LEATHER-CREAK and LEATHER-HANDLE.
+LIQBubl	LIQUID & MUD	BUBBLES	Mud and thicker than water, thick bubbles, viscous liquid. Things like Oil, gloopy thick liquids.
+LIQImpt	LIQUID & MUD	IMPACT	Mud and thicker than water, Splats and hit. Things like Oil, gloopy thick liquids.
+LIQMisc	LIQUID & MUD	MISC	Mud and thicker than water sounds not fitting another category in this list.
+LIQMvmt	LIQUID & MUD	MOVEMENT	Mud and thicker than water, oozing, slime, glooping. Things like Oil, gloopy thick liquids.
+LIQSuct	LIQUID & MUD	SUCTION	Thicker than water, disgusting liquidy suction, plunger sucks. Things like Oil, gloopy thick liquids.
+MACHAmus	MACHINES	AMUSEMENT	Theme park rides such as rollercoasters and carnival rides. Carnival game machines. General ambiences to go in AMBIENCE-AMUSEMENT.
+MACHAntq	MACHINES	ANTIQUE	Old mechanical sewing machines, ancient looms, olive presses, a bit ambiguous but a very old mechanical machine.
+MACHAppl	MACHINES	APPLIANCE	General appliances, refrigerator, stove, oven, vacuum cleaner... AC and fans have their own category.
+MACHCnst	MACHINES	CONSTRUCTION	A machine for construction that isn't a vehicle or a tool. For example a cement mixer, a woodchipper.
+MACHElev	MACHINES	ELEVATOR	Elevator movement and doors would go here.
+MACHEscl	MACHINES	ESCALATOR	Escalators and moving walkways would go here.
+MACHFan	MACHINES	FAN	Fans of all types, box fans, ceiling fans. For air conditioning use MACHINES-HVAC.
+MACHGrdn	MACHINES	GARDEN	Powered landscaping machines, lawnmowers, weed-whackers, edgers, hedge trimmers. See also TOOLS-GARDEN and OBJECTS-GARDEN.
+MACHGym	MACHINES	GYM	Exercise bikes, weight machines, treadmill, all things fitness. See also OBJECTS-GYM
+MACHTech	MACHINES	HITECH	Think cool James Bond machines, big elaborate death traps, maybe Rube Goldberg type machines. See also SCIFI-MACHINE.
+MACHHvac	MACHINES	HVAC	Furnaces, Air Conditioners. Fans go in MACHINES-FAN. A close up gas furnace flame would go to FIRE-GAS.
+MACHInd	MACHINES	INDUSTRIAL	Big industrial presses, factory machines, industrial robots, any heavy manufacturing machines.
+MACHMech	MACHINES	MECHANISM	Complex mechanical smaller machines and gadgets, puzzle boxes that open portals to hell. Usually smaller devices.
+MACHMed	MACHINES	MEDICAL	Machines typically found in a hospital, medical lab or Doctor's office.
+MACHMisc	MACHINES	MISC	Machine sounds not fitting another category in this list. See also MOTOR category.
+MACHOffc	MACHINES	OFFICE	Machines typically found in an office, such as printers and copy machines.
+MACHPump	MACHINES	PUMP	Air or water pumps, fish tank aquarium pumps, sump pumps. Air compressors would fall into this category.
+MAGAngl	MAGIC	ANGELIC	Angelic, Holy, Benevolent magic. The opposite of evil. Think choral tones and healing magic.
+MAGElem	MAGIC	ELEMENTAL	Magic centered around elements, fire, water, ice. Think the movie Frozen type stuff.
+MAGEvil	MAGIC	EVIL	Evil magic, ominous, dark magic. Voldemort type stuff.
+MAGMisc	MAGIC	MISC	Magic sounds not fitting another category in this list.
+MAGPoof	MAGIC	POOF	Shorter magic phrases, often for transforming, short 'turn you into a rabbit' type stuff.
+MAGShim	MAGIC	SHIMMER	Glassy or chime-like shimmers, waves of particle type magic.
+MAGSpel	MAGIC	SPELL	Something complex for a spell being cast. Think Maleficent swirling green magic or weird vocal-ish spells.
+MECHClik	MECHANICAL	CLICK	Short clicks, could be from button presses, things like that. Some confusion and overlap with MECHANICAL-SWITCH.
+MECHGear	MECHANICAL	GEARS	A toothed cog, turning or grinding gears, complex gear mechanisms. Small clock gears would go in CLOCKS-MECHANICS.
+MECHHydr	MECHANICAL	HYDRAULIC & PNEUMATIC	Various hydraulic or pneumatic sounds, like on a self-closing door. Isolated hydraulics and pneumatics. See also DOORS-HYDRAULIC & PNEUMATIC for a complete door.
+MECHLtch	MECHANICAL	LATCH	Latch, as in a briefcase latch, or a luggage latch.
+MECHLvr	MECHANICAL	LEVER	A sliding or switching lever. Train track lever, lever to turn on an electric chair. Old Frankenstein machine levers, breaker levers.
+MECHLock	MECHANICAL	LOCK	A padlock, bicycle lock, or a locking mechanism. Door locks to go into DOORS-HARDWARE.
+MECHMisc	MECHANICAL	MISC	Mechanical sounds not fitting another category in this list.
+MECHPuly	MECHANICAL	PULLEY	An isolated recording of a pulley, or system of pulleys.
+MECHRtch	MECHANICAL	RATCHET	That sound a ratchet makes.
+MECHRelay	MECHANICAL	RELAY	Old train station counting board flipping. A old communications relay board.
+MECHRolr	MECHANICAL	ROLLER	Like a rolling conveyor belt, or something on a roller.
+MECHSwtch	MECHANICAL	SWITCH	Basic and heavy switches, light switches, power switches. Some overlap or confusion with MECHANICAL-CLICK.
+METLBrk	METAL	BREAK	Metal breaking, snaps, cracks, rips, shatters.
+METLCrsh	METAL	CRASH & DEBRIS	Metal crashing and debris. Complex metal crashes, group metal crashes, metal debris falls.
+METLFric	METAL	FRICTION	Metal friction, stress, so scrapes, creaks, squeaks, squeals, screeches. Metal sounds caused by friction.
+METLHndl	METAL	HANDLE	Metal handling, handling metal objects. Some overlap with METAL-MOVEMENT possible.
+METLImpt	METAL	IMPACT	Metal single item impacts, so anvil hits, dropping something that doesn't break. Clangs, clunks, bangs.
+METLMisc	METAL	MISC	Metal sounds not fitting another category in this list.
+METLMvmt	METAL	MOVEMENT	Metal movement, so drag, roll, rattle, shake. Single or metal items moving. Or movement on a metal surface. See also METAL-HANDLE.
+METLTonl	METAL	TONAL	Metal tonal, resonating, ringing, wronks and warps. Bending sheet metal, a singing bowl ringing, metal shinging.
+MOTRAntq	MOTORS	ANTIQUE	Old motors, usually combustion, so old oil pump engines, old compressors. An antique gas pump for example.
+MOTRComb	MOTORS	COMBUSTION	Non-vehicle combustion engines. Combustion motors, generators. Isolated engine recordings.
+MOTRElec	MOTORS	ELECTRIC	Non-vehicle electric motors. Any motor that runs on electricity. An isolated electric motor. See also TOOLS-POWER.
+MOTRMisc	MOTORS	MISC	Motor sounds not fitting another category in this list.
+MOTRSrvo	MOTORS	SERVO	Specifically servo motors, from robot, to radio controlled servos. Clean isolated servos.
+MOTRTurb	MOTORS	TURBINE	Turbines, water or air. That classic 'whine' power up and down are usually turbines. A jet engine is a turbine.
+MOVEActv	MOVEMENT	ACTIVITY	Crowds moving but also performing activities, cleaning, moving boxes. Clean recordings with no vocals. See MOVEMENT-HUMAN for Single activity.
+MOVEAnml	MOVEMENT	ANIMAL	Group animal movement, individual feet go to FOOTSTEPS-ANIMAL or FOOTSTEPS-HORSE. But think herds of grazing animals, stampedes.
+MOVECrea	MOVEMENT	CREATURE	Slithering Dragons, Gooey Zombie Movement.
+MOVECrwd	MOVEMENT	CROWD	Groups of people milling or walking. Usually mostly just recordings of group footsteps in real locations. No vocals. Compare to MOVEMENT-ACTIVITY.
+MOVEHmn	MOVEMENT	HUMAN	Movement of single human, aside from footsteps, standing, sitting, shuffe. Some overlap or confusion with FOOTSTEP-HUMAN or MOVEMENT-ACTIVITY.
+MOVEInsc	MOVEMENT	INSECT	Group insects, footsteps, movement, swarms, spiders, locusts. Swarms of flying insects here too, bees, flies. Overlap with ANIMALS-INSECT or AMBIENCE-INSECT.
+MOVEMisc	MOVEMENT	MISC	Movement sounds not fitting another category in this list.
+MOVEPres	MOVEMENT	PRESENCE	Very light movement, people in church adjusting, people on church pews. Again, recordings without vocals. Compare to MOVEMENT-ACTIVITY and MOVEMENT-CROWD.
+MUSCBell	MUSICAL	BELLS	Specifically musical bells, tuned bells, think Tubular bells or hand bells. See also the BELL category for non-musical uses. BELL-GONG is older and this is a better fit.
+MUSCBrass	MUSICAL	BRASS	Brass musical instruments, trumpets, tuba, french horn.
+MUSCChim	MUSICAL	CHIME	Wind chimes, bell trees, Tinkerbell type magic chimes.
+MUSCChor	MUSICAL	CHORAL	Choir pieces, choral, not for 'designed type vocally stuff'.
+MUSCExpr	MUSICAL	EXPERIMENTAL	Strange or wierdly modified instruments, exotic instruments, prepared instruments like a prepared piano.
+MUSCInst	MUSICAL	INSTRUMENT	Various instruments that don't have a home in the other MUSICAL categories.
+MUSCKeyd	MUSICAL	KEYED	Keyed Instruments, such as pianos and harpsichord. For synthesizer though see MUSICAL-SYNTHESIZED.
+MUSCLoop	MUSICAL	LOOP	For looping musical phrases, sampled loops.
+MUSCMisc	MUSICAL	MISC	Music sounds not fitting another category in this list. Hopefully rarely needed.
+MUSCPerc	MUSICAL	PERCUSSION	Drums and percussion, including deep timpani or big war drums. Mainly meant for true membrane instruments, also see MUSICAL-TUNED PERCUSSION
+MUSCTnprc	MUSICAL	PERCUSSION TUNED	Tuned percussion mostly played with mallets, Xylophones, Vibraphones, etc.
+MUSCPrfm	MUSICAL	PERFORMANCE	A musical performance, or warm-up, a live musical act, a street musican, high school band. If a mixed ambience, look to AMBIENCE categories, like PUBLIC PLACE.
+MUSCPluck	MUSICAL	PLUCKED	Guitars, Banjos, Harps, instruments that are mainly plucked when played. See also MUSICAL-STRINGED.
+MUSCSmpl	MUSICAL	SAMPLE	Musical samples. Single triggered samples, not loops, which has its own subcategory here.
+MUSCShake	MUSICAL	SHAKEN	Shaken musical instruments, rattles, tamourines.
+MUSCSong	MUSICAL	SONG & PHRASE	Complete musical pieces, songs as ringtones, car music bys. See also MUSICAL-PERFORMANCE which is a better fit for 'live performances'.
+MUSCStngr	MUSICAL	STINGER	A short musical phrase or accent, like a horror 'string' sting. A big pitching cello note. But musical in nature.
+MUSCStr	MUSICAL	STRINGED	Bowed string instruments like violin, cello, viola. Harp probably now goes to MUSICAL-PLUCKED.
+MUSCSynth	MUSICAL	SYNTHESIZED	Synth samples, musical synth performances. Some overlap with MUSICAL-SAMPLE, but this meant for more than simple triggered samples.
+MUSCToy	MUSICAL	TOY	Toys that play musical phrases, also music boxes would go here.
+MUSCWind	MUSICAL	WOODWIND	Woodwind instruments like flute, oboe, bassoon, clarinet.
+NATDAval	NATURAL DISASTER	AVALANCHE	Composite big movements of sliding, falling earth, landslides, mudslides. This category often for big hollywood versions of these types of sound.
+NATDQuak	NATURAL DISASTER	EARTHQUAKE	Composite and complex earthquake rumbles and rattles. This category often for big hollywood versions of these types of sound.
+NATDMisc	NATURAL DISASTER	MISC	Natural Disaster sounds not fitting another category in this list.
+NATDTorn	NATURAL DISASTER	TORNADO	Composite tornado sounds, layered and created massive tornadoes. This category often for big hollywood versions of these types of sound.
+NATDTsun	NATURAL DISASTER	TSUNAMI	Composite tidal wave or tsunami scenes, layered and created. This category often for big hollywood versions of these types of sound.
+NATDThyp	NATURAL DISASTER	TYPHOON	Composite typhoons, cyclones or hurricanes. Massive swirling storms. This category often for big hollywood versions of these types of sound.
+NATDVolc	NATURAL DISASTER	VOLCANO	Composite big volcano eruptions. Lava, lava bombs, eruptions. This category often for big hollywood versions of these types of sound. See also GEOTHERMAL-LAVA.
+OBJBag	OBJECTS	BAG	Bags and purses, shopping bags, lunch bags. Really any bag, except Luggage which would go to OBJECTS-LUGGAGE.
+OBJBook	OBJECTS	BOOK	Books, magazines, sounds relating to these. Handling particularly. Some overlap or confusion with PAPER-HANDLE.
+OBJCoin	OBJECTS	COIN	Coins land, toss, drop, handle. Coins being counted, sorted. A bag of coins.
+OBJCont	OBJECTS	CONTAINER	Boxes, tupperware, jewelry boxes, things that hold things, lids, handling, opens and closes.
+OBJFash	OBJECTS	FASHION	Shoes, belts, clothes, actions involding fashion objects. Makeup, lipstick, etc. Some overlap possible with CLOTH categories. See also OBJECTS-JEWELRY. And OBJECTS-BAG.
+OBJFurn	OBJECTS	FURNITURE	Chairs movement, couch movement, things like that. Wood chair creaks could go in WOOD-FRICTION.
+OBJGrdn	OBJECTS	GARDEN	Flower pots, bird feeders, things that you might find and use in a garden. See also TOOLS-GARDEN and MACHINES-GARDEN.
+OBJGym	OBJECTS	GYM	Objects found in a fitness center or school gym, maybe a yoga mat, dumbells. See also MACHINES-GYM.
+OBJHsehld	OBJECTS	HOUSEHOLD	Cleaning products, hangers, towel racks, things around the house that don't fit somewhere else.
+OBJJewl	OBJECTS	JEWELRY	Bracelets, necklaces, rings.
+OBJKey	OBJECTS	KEYS	Keys jingling, keys movement in lock.
+OBJLug	OBJECTS	LUGGAGE	Suitcases, luggage related sounds, handling, opening, packing.
+OBJMed	OBJECTS	MEDICAL	Common objects in hospital or medical office.
+OBJMisc	OBJECTS	MISC	Object sounds not fitting another category in this list.
+OBJOffc	OBJECTS	OFFICE	Things found in an office, staplers, paper cutter etc. Not machines like a printer which would go in MACHINES-OFFICE.
+OBJPack	OBJECTS	PACKAGING	Items commonly used in packaging or packing, so bubblewrap, styrofoam, labels, food packaging.
+OBJTape	OBJECTS	TAPE	Tape and other tacky sticky type sounds as well. Velcro probably better into CLOTH-RIP as that matches the 'sound' better.
+OBJUmbr	OBJECTS	UMBRELLA	Umbrella opens and closes. Not for rain on umbrella, which would go in RAIN-CLOTH.
+OBJWhled	OBJECTS	WHEELED	Non-motorized wheeled carts and dollies. Shopping cart, food cart, baggage cart, baby stroller, dolly, wheelchairs.
+OBJWrite	OBJECTS	WRITING	Any writing object or performance of writing on any surface. Pens, pencils, crayons, markers.
+OBJZipr	OBJECTS	ZIPPER	Pant zippers, bag zippers, luggage zippers.
+PAPRFltr	PAPER	FLUTTER	Paper and Cardboard. Tossing a group of pages or a book in the air, money flutters as it falls to the ground. Confetti.
+PAPRFric	PAPER	FRICTION	Paper and Cardboard. Sliding paper or scraping paper.
+PAPRHndl	PAPER	HANDLE	Paper and Cardboard. Page turns, magazine handling. Books dropping. Handling paper money. Some overlap or confusion with OBJECTS-BOOK.
+PAPRImpt	PAPER	IMPACT	Paper and Cardboard. Heavy paper hits, a rolled up newspaper thwack, a magazine hitting something.
+PAPRMisc	PAPER	MISC	Paper and Cardboard. Paper sounds not fitting another category in this list.
+PAPRRip	PAPER	RIP	Paper and Cardboard. Ripping paper, paper tears.
+PAPRTonl	PAPER	TONAL	Paper and Cardboard. Not very common, but tonal paper sounds.
+PLASBrk	PLASTIC	BREAK	Plastic breaking, crunches, rips, shatters.
+PLASCrsh	PLASTIC	CRASH & DEBRIS	Plastic crashing, groups items falling, group destruction, plastic debris.
+PLASFric	PLASTIC	FRICTION	Plastic friction, such as scrapes, creaks, squeaks, screeching.
+PLASHndl	PLASTIC	HANDLE	Plastic handling, handling a toy or remote control. Some overlap with PLASTIC-MOVEMENT possible.
+PLASImpt	PLASTIC	IMPACT	Plastic item impact. Hit, drop, big plastic impacts where item does not break. Dropping a plastic object.
+PLASMisc	PLASTIC	MISC	Plastic sounds not fitting another category in this list.
+PLASMvmt	PLASTIC	MOVEMENT	Plastic movement, dragging plastic or drag on plastic, rattles, shakes. See also PLASTIC-HANDLE.
+PLASTonl	PLASTIC	TONAL	Plastic tonal sounds, with a musical quality. Probably pretty rare.
+RAINClth	RAIN	CLOTH	Rain on cloth, like a person's clothes, or more likely a patio umbrella, awning.
+RAINConc	RAIN	CONCRETE	Rain on asphalt or concrete or patio tile. Rain on a hard slappy solid surface.
+RAIN	RAIN	GENERAL	General downpour, rain on mixed materials.
+RAINGlas	RAIN	GLASS	Rain on a glass roof like a sunroof, or rain blown against a window as well.
+RAINInt	RAIN	INTERIOR	Interior recordings of Rain, from inside house or barn, or vehicle.
+RAINMetl	RAIN	METAL	Rain on a metal surface, so exterior rain on a car, or metal sheet, metal roof.
+RAINPlas	RAIN	PLASTIC	Rain on plastic or vinyl surfaces, like a grill cover, or a plastic shed.
+RAINVege	RAIN	VEGETATION	Rain on plants, leaves and grass. Jungle or tropical rain on plant leaves.
+RAINWatr	RAIN	WATER	Rain on water, puddles, lakes, ponds.
+RAINWood	RAIN	WOOD	Rain on wood surfaces, so a deck for example.
+ROBTMisc	ROBOTS	MISC	Robot sounds not fitting another category in this list.
+ROBTMvmt	ROBOTS	MOVEMENT	Complex robot movement, servos, possible robot hovering and flying. See also MOTORS-SERVO.
+ROBTVox	ROBOTS	VOCAL	Droid and robot vocals, R2D2 would go here. Any manner of vocalizing robot. More expressive than a beep/UI. Robot language.
+ROCKBrk	ROCKS	BREAK	Rock cracks, breaks, rips or shatters. More isolated and singular cracks and breaks.
+ROCKCrsh	ROCKS	CRASH & DEBRIS	Rock crashes and debris, so a huge rock crash, collapse. Or isolated debris. See also NATURAL DISASTER-AVALANCHE.
+ROCKFric	ROCKS	FRICTION	Rock creaks, scrapes... the stress of rock about to break.
+ROCKHndl	ROCKS	HANDLE	Rock handing, picking up or digging through rocks, bricks. Some overlap with ROCKS-MOVEMENT possible.
+ROCKImpt	ROCKS	IMPACT	Rock falling, dropping without breaking, or something hit with a rock, a big rock impact.
+ROCKMisc	ROCKS	MISC	Rock sounds not fitting another category in this list.
+ROCKMvmt	ROCKS	MOVEMENT	Rock dragging, or dragging across a rock surface, rocks shaking or rattling. See also ROCKS-HANDLE.
+ROCKTonl	ROCKS	TONAL	Tonal rocks, probably pretty rare. Singing rocks.
+ROPECreak	ROPE	CREAK	Rope stretches and creaks, people hanging from nooses.. Ship rope creaks. Tension of rope stretches.
+ROPEHndl	ROPE	HANDLE	Rope handling, tying knots, rigging up a ship sail. Possible overlap with ROPE-MOVEMENT.
+ROPEImpt	ROPE	IMPACT	Rope impacts, tossing ropes to ground, ropes banging violently in the wind. Possible overlap with ROPE-MOVEMENT.
+ROPEMisc	ROPE	MISC	Rope sounds not fitting another category in this list.
+ROPEMvmt	ROPE	MOVEMENT	Ropes zuzzing, moving across objects, zipline. See also ROPE-HANDLE.
+RUBRCrsh	RUBBER	CRASH & DEBRIS	Rubber items crashing, or rubber debris landing.
+RUBRFric	RUBBER	FRICTION	Rubber squeaks, balloon squeaks, a rubber shoe squeak.
+RUBRHndl	RUBBER	HANDLE	Rubber handling, rubber objects being manipulated or handled. Some overlap with RUBBER-MOVEMENT
+RUBRImpt	RUBBER	IMPACT	Rubber impacts, drops, bounces. Hitting a balloon or rubber ball.
+RUBRMisc	RUBBER	MISC	Rubber sounds not fitting another category in this list.
+RUBRMvmt	RUBBER	MOVEMENT	Rubber movement, dragging rubber or drag on rubber. Rubber flapping. See also RUBBER-HANDLE.
+RUBRTonl	RUBBER	TONAL	Rubber movement with a tonal quality, a musical quality.
+SCIAlrm	SCIFI	ALARM	Overly futuristic alarms, the kind you're hear on a spaceship
+SCICmpt	SCIFI	COMPUTER	Use Sci-Fi for overtly 'science fiction' type computer sounds, a very futuristic computer. Some overlap with USER INTERFACE.
+SCIDoor	SCIFI	DOOR	That Star-Trek type door. Spaceship doors.
+SCIEnrg	SCIFI	ENERGY	Energy particles, vortexes, transporters, holograms, force fields.
+SCIImpt	SCIFI	IMPACT	A bolt of SciFi energy, a hi-tech energy impact, more futuristic than just an explosion. Overlap with DESIGNED-IMPACT.
+SCIMach	SCIFI	MACHINE	Future technology machines, transporters, food replicators.
+SCIMech	SCIFI	MECHANISM	An overly sci-fi sounding gizmo or mechanism. Little unfolding robot or something like that. Similar to MACHINE-MECHANISM but more SciFi.
+SCIMisc	SCIFI	MISC	SCI-FI sounds not fitting another category in this list.
+SCIRetro	SCIFI	RETRO	Cheesy sci-fi sounds, like from The Jetsons, The Day the Earth Stood Still. Old TV or film sci-fi sounds.
+SCIShip	SCIFI	SPACESHIP	Spaceships here, your best Enterprise and Tie Fighter rip-offs! See also SCIFI-VEHICLE for non-spaceships.
+SCIVeh	SCIFI	VEHICLE	Various sci-fi vehicles, like a moon rover, landspeeder, speeder bike, hoverboard, podracer. See also SCIFI-SPACESHIP.
+SCIWeap	SCIFI	WEAPON	Lightsabers, exotic sci-fi weapons. Not a 'blaster' which would go in LASERS-GUN.
+SNOWCrsh	SNOW	CRASH & DEBRIS	Snow big crashes, a big fall of snow, a roof full of snow collapsing. See also NATURAL DISASTER-AVALANCE for the extreme version of this.
+SNOWFric	SNOW	FRICTION	Snow scrapes, squeaks. Skiing on snow, sledding.
+SNOWHndl	SNOW	HANDLE	Snow being handled, a snowball being formed, etc. Digging out of show with your hands. Some overlap with SNOW-MOVEMENT.
+SNOWImpt	SNOW	IMPACT	A big impact of snow, like a roof full of snow falling. Or smaller like a snowball. Jumping into a pile of snow.
+SNOWMisc	SNOW	MISC	Snow sounds not fitting another category in this list.
+SNOWMvmt	SNOW	MOVEMENT	Dragging something through snow, rolling in snow. See also SNOW-HANDLE.
+SPRTCourt	SPORTS	COURT	Sports played on a court indoors or out, such a basketball, tennis.
+SPRTField	SPORTS	FIELD	Sports played on a field outdoors such as soccer and football.
+SPRTGym	SPORTS	GYM	Sports played or performed primarily in a gym and/or ring, such as boxing, wrestling, gymnastics. See also SPORTS-INDOOR.
+SPRTIndor	SPORTS	INDOOR	Various indoor sports not able to be categorized elsewhere.
+SPRTMisc	SPORTS	MISC	Sport sounds not fitting another category in this list.
+SPRTSkate	SPORTS	SKATE	Wheeled skating sports like skateboarding or roller skating, rollerblading.
+SPRTTrck	SPORTS	TRACK & FIELD	Track and field sports, as in running, long jump, pole vault. Think common summer Olympic games.
+SPRTWatr	SPORTS	WATER	Sports played in or on water, swimming, diving. Aquatic sports.
+SPRTWntr	SPORTS	WINTER	Sports on snow or ice such as hockey, ice skating, snowboard and skiing.
+SWSH	SWOOSHES	SWISH	A swish is smaller than a Whoosh. Arm Swishes, Sword Swishes. Small objects make Swishes.
+WHSH	SWOOSHES	WHOOSH	A whoosh is larger than a swish. A large object would make a Whoosh. Tanks flying over your head, or an asteroid by. See also DESIGNED-WHOOSH for very stylized whooshes.
+TOOLGrdn	TOOLS	GARDEN	Hand tools used in a garden, rakes, hoes, etc. Also see MACHINES-GARDEN for powered machines. See also OBJECTS-GARDEN for non-tools.
+TOOLHand	TOOLS	HAND	Hand tools, not requiring power. Hammers, wrenches, pliers. See also TOOLS-GARDEN.
+TOOLMisc	TOOLS	MISC	Tool sounds not fitting another category in this list.
+TOOLPneu	TOOLS	PNEUMATIC	Air tools, such as jackhammers, air ratchets, nail guns. The air-wrench sound in a tire shop.
+TOOLPowr	TOOLS	POWER	Tools that require power. A sander, electric drill, dremel tool, circular saw.
+TOYElec	TOYS	ELECTRONIC	Remote controlled car, slot cars. Any kids toy that required power. See also AIRCRAFT-REMOTE CONTROLLED.
+TOYMech	TOYS	MECHANICAL	Wind up robots, things like that. Toys with some mechanism or mechanical component.
+TOYMisc	TOYS	MISC	Toy sounds not fitting another category in this list.
+TRNBrake	TRAINS	BRAKE	Screeching metalic train brake wheels, subway brakes. Usually a piercing sound.
+TRNClak	TRAINS	CLACK	Train clacks isolated, constant clacking of trains passing or running.
+TRNDoor	TRAINS	DOOR	Train doors, sliding doors in passenger or freight trains. Some overlap with general DOORS category and possibly VEHICLES-DOOR.
+TRNDiesl	TRAINS	DIESEL	Freight trains, large commercial diesel locomotives.
+TRNElec	TRAINS	ELECTRIC	Commuter trains, elevated trains, light rail, SUBWAYS have their own category.
+TRNHspd	TRAINS	HIGH SPEED	Hi-Tech trains, Maglev, monorails, Hyperloops, bullet trains.
+TRNHorn	TRAINS	HORN	Train horns, subway horns. A steam train whistle would likely go into WHISTLES-MECHANICAL.
+TRNInt	TRAINS	INTERIOR	Interior trains, from Diesel to Commuter, onboard train sounds.
+TRNMech	TRAINS	MECHANISM	Coupling, decoupling and other mechanical sounds relating to trains. Levers, coal tender mechanics that are specific to a train.
+TRNMisc	TRAINS	MISC	Train sounds not fitting another category in this list.
+TRNSteam	TRAINS	STEAM	Old steam powered trains, big smoke stack chugs.
+TRNSbwy	TRAINS	SUBWAY	Subways, overtly 'underground' sounding trains, above group city trains probably best in TRAINS-ELECTRIC
+TRNTram	TRAINS	TRAM	Trolleys, cable cars trams and streetcars. A Tram is 'pulled' along a cable, so not self-powered. An electric tram would go to TRAINS-ELECTRIC.
+UIAlert	USER INTERFACE	ALERT	An alert tone or chime or notification. Something that gets Attention of User, startup chimes.
+UIBeep	USER INTERFACE	BEEP	Interface beeps, beeps while interacting with various technology, phones, computers. Also see BEEPS category.
+UIClick	USER INTERFACE	CLICK	Typing clicks, button press clicks, response to input.
+UIData	USER INTERFACE	DATA	User interface calculations, scanning, thinking, text displayed on screen. Screen gak or garble.
+UIGlitch	USER INTERFACE	GLITCH	On Screen Glitches or Static. Malfunctioning computer or OS.
+UIMisc	USER INTERFACE	MISC	User Interface sounds not fitting another category in this list.
+UIMvmt	USER INTERFACE	MOTION	User interface slides, swipes, scrolls. Open, Close, Appear, DIsappear.
+VEGEGras	VEGETATION	GRASS	Individual movement of grass elements in a studio or exterior environment.
+VEGELeaf	VEGETATION	LEAVES	Individual movement of leaf elements in a studio or exterior environment. Jumping into a pile of leaves.
+VEGEMisc	VEGETATION	MISC	Vegetation and Foliage sounds not fitting another category in this list.
+VEGETree	VEGETATION	TREE	Individual movement of tree and branch elements in a studio or exterior environment.
+VEHAlrm	VEHICLES	ALARM	Not sirens, but just Car alarms, car alarm arm and disarm chirps.
+VEHAntq	VEHICLES	ANTIQUE	Very old vehicles, such a Model A, Model T. Mainly cars, but possible other very old vehicles, trucks, tractors.
+VEHAtv	VEHICLES	ATV	All-Terrain Vehicle, three and four-wheelers, dune buggies, side by side.
+VEHBike	VEHICLES	BICYCLE	Bicycles, recumbent bikes, unicycles too. Any manner of pedal powered bicycle.
+VEHBrake	VEHICLES	BRAKE	Brake squeals and screeches of all kinds. TRAINS-BRAKE has its own category.
+VEHBus	VEHICLES	BUS	City buses, school buses, Greyhound buses.
+VEHCar	VEHICLES	CAR	All cars except overtly antique... add ERA to metadata to make searches easier. 1950s, 1960s...
+VEHCnst	VEHICLES	CONSTRUCTION	Cranes, bulldozers, paving vehicles, any construction related vehicle goes here.
+VEHDoor	VEHICLES	DOOR	Car, van, truck. Their doors all go here.
+VEHElec	VEHICLES	ELECTRIC	Electric golf carts, electric scooters, electric cars. A Tesla. Any variety of electric vehicle, even electric motorcycles.
+VEHEmrg	VEHICLES	EMERGENCY	Specifically emegency vehicles like Firetrucks, Ambulances, Police cars. Isolated sirens would go still to VEHICLES-SIREN.
+VEHFarm	VEHICLES	FARM	I'd put farm tractors here, Some overlap possibly with CONSTRUCTION vehicles. A riding lawn mower would best to MACHINES-GARDEN maybe.
+VEHFrght	VEHICLES	FREIGHT	Big Rigs, Lorry, Semi-truck, U-Haul trucks, not for TRAINS, which have their own category.
+VEHBy	VEHICLES	GENERIC BY	Generic or general vehicle pass bys, not 'traffic'. Bys for a specific car go with that car. For group passbys use AMBIENCE-TRAFFIC.
+VEHHorn	VEHICLES	HORN	Specifically car and vehicles horns. BOATS-HORNS and TRAINS-HORN have their own category. Fog horn would go into HORNS-AIR.
+VEHInt	VEHICLES	INTERIOR	Interior recordings (ambiences) for car, truck, van interiors, from passenger cars, to back of a moving truck, riding inside a bus.
+VEHJalop	VEHICLES	JALOPY	Backfiring, poorly running vehicle. False starts, sputtering... In foreign language translate to MALFUNCTIONING. See also CARTOON-VEHICLE.
+VEHMech	VEHICLES	MECHANISM	Various mechanisms on a vehicle, like seatbelts, window cranks, door locks.
+VEHMil	VEHICLES	MILITARY	Overtly military ground vehicles. Tanks and military trucks for example. Armored Personnel Carriers, military Jeeps. See also AIRCRAFT-MILITARY and BOATS-MILITARY.
+VEHMisc	VEHICLES	MISC	Vehicles sounds not fitting another category in this list.
+VEHMoto	VEHICLES	MOTORCYCLE	Scooters, Motorcycles, Vespas, Motocross… All things 2 wheeled and powered. ATV goes to VEHICLES-ATV.
+VEHRace	VEHICLES	RACING	Racing cars or drag racing cars. Indy and Formula 1 cars, monster trucks, BOATS-RACING has its own category.
+VEHSirn	VEHICLES	SIREN	Police, Firetruck, Ambulance sirens. Any vehicle siren. See also VEHICLES-EMERGENCY if engine sounds are present also.
+VEHSkid	VEHICLES	SKID	Tire skids, peel-outs. Other tire sounds go in VEHICLES-TIRES.
+VEHSusp	VEHICLES	SUSPENSION	Suspension squeaks and rattles, for any car, truck, semi. Suspensions springs. A car or truck on a very rough road.
+VEHTire	VEHICLES	TIRE	Tire rolls on various surfaces, tire whines, no engine sounds, isolated tire sounds. A flat tire flop.
+VEHTruck	VEHICLES	TRUCK VAN & SUV	Passenger Trucks, pickup trucks, Vans and SUVs. Commercial trucks go in VEHICLES-FREIGHT.
+VEHUtil	VEHICLES	UTILITY	Golf carts, cushmans, traffic, gator, small motorized utility vehicles.
+VEHWagn	VEHICLES	WAGON	Old wood wagon, horse drawn carts, carriages, buggies. A Stagecoach.
+VEHWndw	VEHICLES	WINDOW	Powered windows for any vehicles, crank windows should go in VEHICLES-MECHANISM.
+VOXAlien	VOICES	ALIEN	Weird alien vocals here.
+VOXBaby	VOICES	BABY	Very young babies through toddler, non-word vocals, cut vocals.
+VOXCheer	VOICES	CHEER	A single person cheering. For a group use CROWDS-CHEERING.
+VOXChld	VOICES	CHILD	Various vocals for a child or a teenager. For non-discernible vocals for a very young child use VOICES-BABY.
+VOXCry	VOICES	CRYING	A single person crying.
+VOXEfrt	VOICES	EFFORTS	A single fight and vocal efforts, single grunts, and things like that. Boxing match vocals, tennis grunts.
+VOXFem	VOICES	FEMALE	Any generic female vocal or dialog or misc vocal that doesn't fit somewhere else.
+VOXFutz	VOICES	FUTZED	P.A. Speakers, Airport announcements, Hospital announcements.
+VOXHist	VOICES	HISTORICAL	For storing famous speeches, famous news broadcasts, presidential speeches.
+VOXLaff	VOICES	LAUGH	A single person laughing.
+VOXMale	VOICES	MALE	Any generic male vocal or dialog or misc vocal that doesn't fit somewhere else.
+VOXMisc	VOICES	MISC	The Voice category is for single voices. Groups of people go into the CROWDS categories.
+VOXReac	VOICES	REACTION	A single Ooo or Aah and things of that nature.
+VOXScrm	VOICES	SCREAM	A single scream or yell, battle cry, agonizing death.
+VOXSing	VOICES	SINGING	A single voice singing, a child singing. For a crowd, use CROWDS-SINGING
+VOXWhsp	VOICES	WHISPER	A single whispering voice. The crowd equivalent would be CROWDS-QUIET.
+WATRBubl	WATER	BUBBLES	Single or continuous bubbles. Water boiling on a stove, fish tank bubbles.
+WATRDran	WATER	DRAIN	Draining gurgling water, pulling in air with it as it drains, think a kitchen sink drain, or a storm drain, shower drain.
+WATRDrip	WATER	DRIP	Water dripping, slow to fast. A cave drip, a leaking pipe dripping or a kitchen faucet dripping.
+WATRFizz	WATER	FIZZ	That sound of Alka-Seltzer in a cup, air fizzing in water. Carbonated beverages.
+WATRFlow	WATER	FLOW	General water flowing, in our case as in a river, creek or stream. Steady water. Rapids would fall under WATER-TURBULENCE, and WATERFALL has its own subcategory
+WATRFoun	WATER	FOUNTAIN	Water features and fountains, trickles or flows for a fountain, splashy fountains. From tiny to large city fountains.
+WATRImpt	WATER	IMPACT	Percussive water impact, large crash or slam of water, as in huge wave hitting an object. Bigger and sharper than a SPLASH
+WATRLap	WATER	LAP	Water splashing against something like against the side of a boat or canoe, or a dock. Also meant for very small waves lapping on shore, like gentle very small waves at night.
+WATRMisc	WATER	MISC	Water sounds not fitting another category in this list.
+WATRMvmt	WATER	MOVEMENT	Movement in water but not underwater (see WATER-UNDERWATER) Drags through water, swimming movements, sweeps of objects through water. Thrashing in water.
+WATRPlmb	WATER	PLUMBING	Household plumbing, like a sink running, a toilet flush, the shower running. DRAIN has its own subcategory.
+WATRPour	WATER	POUR	Pouring water, onto ground, into a cup. Overlap with FOOD & DRINK-POUR.
+WATRSplsh	WATER	SPLASH	Water splashes of all kind, a person diving into a pool, a whale cresting, throwing a rock into water.
+WATRSpray	WATER	SPRAY	Big sprays of a wave crash, to a hose spray.
+WATRStm	WATER	STEAM	Very wet hisses, radiators, saunas. Hot wet steam.
+WATRSurf	WATER	SURF	The general roar of the ocean, not the sport. Constant ocean roaring waves.
+WATRTurb	WATER	TURBULENT	Very big splashy water. Whirlpools, big rapids on a river. Dangerous water.
+WATRUndwtr	WATER	UNDERWATER	Specifically underwater sounds, flows, current and movement, Swimming underwater. See also AMBIENCE-UNDERWATER and WATER-MOVEMENT as well.
+WATRFall	WATER	WATERFALL	Waterfalls from small cascading ones to Niagara falls.
+WATRWave	WATER	WAVE	For general water waves, distinct waves. General ocean roar to go in WATER-SURF, and tiny waves to WATER-LAPPING. See also NATURAL DISASTERS-TSUNAMI.
+WEAPArmr	WEAPONS	ARMOR	Knights armor movement, hits. Shields, chainmail armor, leather armor with buckles.
+WEAPArro	WEAPONS	ARROW	Arrow slides, arrow impacts. An arrow by would likely be a SWOOSHES-SWISH. See also WEAPONS-BOW.
+WEAPAxe	WEAPONS	AXE	Specifically a weaponized ax. Possible overlap with WEAPONS-SWORD or even WEAPON-POLEARM.
+WEAPBlnt	WEAPONS	BLUNT	Blunt weapons, like maces and flails, but also nightsticks.
+WEAPBow	WEAPONS	BOW	Bows and Crossbows, articulation, twangs, bolts being loaded. Bow releases. See also WEAPON-ARROW.
+WEAPKnif	WEAPONS	KNIFE	Smaller knives, WEAPONS-SWORDS has it own subcategory here.
+WEAPMisc	WEAPONS	MISC	Weapon sounds not fitting another category in this list.
+WEAPPole	WEAPONS	POLEARM	A long spear or long poled weapon with sharp components at the end, like a harpoon.
+WEAPSiege	WEAPONS	SIEGE	A siege weapon is a device designed to break or circumvent fortifications, catapults, trebuchets. Ancient artillery.
+WEAPSwrd	WEAPONS	SWORD	Swords, clashing, parrying. Sword rings and hits. STABS would go to GORE category. Sword draws, shings.
+WEAPWhip	WEAPONS	WHIP	Whip cracks. Make Indiana Jones proud.
+HAIL	WEATHER	HAIL	Hail on various surfaces.
+WTHR	WEATHER	MISC	Weather sounds not fitting another category in this list. See also NATURAL DISASTER category.
+STORM	WEATHER	STORM	Composite storms, wind, rain, thunder, where elements aren't isolated. Mixed storm composite recordings. Also see WIND-TURBULENT for wind only elements and NATURAL-DISASTER.
+THUN	WEATHER	THUNDER	Thunder and lightning, dry, wet, distant rumbles to sharp thunder cracks. Combination RAIN & THUNDER may best go into WEATHER-STORM
+WHSTHmn	WHISTLES	HUMAN	Human whistles, wolf-whistles. See also CARTOON-WHISTLES.
+WHSTMech	WHISTLES	MECHANICAL	Train whistles, referee whistles, tea pot whistles, etc, any whistle not made by a human.
+WHSTMisc	WHISTLES	MISC	Whistle sounds not fitting another category in this list.
+WINDDsgn	WIND	DESIGNED	Designed or manufactured or artificial winds, wind machines, synth winds.
+WIND	WIND	GENERAL	Base and general wind category.
+WINDGust	WIND	GUST	For more singular gusts or buffets, accents to cut into other winds. Usually shorter. A constant buffeting wind better off in the GENERAL or TURBULENT category.
+WINDInt	WIND	INTERIOR	Interior wind, through window, or crack in door. Wind through chimney or vent pipe, but see also WIND-TONAL for overtly tonal winds and whistles.
+WINDTonl	WIND	TONAL	Wind howls, wind in wires, wind whistles, overtly tonal winds.
+WINDTurb	WIND	TURBULENT	Extremely violent wind, big buffeting, huge storm winds. Possible overlap with NATURAL DISASTER-TORNADO or WEATHER-STORM.
+WINDVege	WIND	VEGETATION	Wind through foliage, vegetation, grass, trees, leaves, plants.
+WNDWCover	WINDOWS	COVERING	Window curtains, blinds, shutters. So a window covering, not the window itself.
+WNDWHdwr	WINDOWS	HARDWARE	Window latches, cranks, locks. Window hardware.
+WNDWKnck	WINDOWS	KNOCK	Knocking on various window surfaces, knocking on GLASS.
+WNDWMetl	WINDOWS	METAL	Metal framed windows, open and close.
+WNDWMisc	WINDOWS	MISC	Window sounds not fitting another category in this list.
+WNDWPlas	WINDOWS	PLASTIC	Plastic framed windows, plexiglass windows. Vinyl framed windows, open and close.
+WNDWWood	WINDOWS	WOOD	Wood framed windows, open and close.
+WINGBird	WINGS	BIRD	Bird wing flaps, hummingbirds, pigeon wings. Group or single.
+WINGCrea	WINGS	CREATURE	Dragon wings, fairy wings, any manner of creature and monster wings.
+WINGInsc	WINGS	INSECT	Fly and bee wings, dragonflies, moths, butterflies. Any insect wings. Some overlap and confusion with ANIMALS-INECTS likely.
+WINGMisc	WINGS	MISC	Wing sounds not fitting another category in this list.
+WOODBrk	WOOD	BREAK	Wood breaks, shatters, cracks, crunches. Any destruction of wood that breaks the piece.
+WOODCrsh	WOOD	CRASH & DEBRIS	Group wood crashes and debris, and pieces falling, as in after an explosion.
+WOODFric	WOOD	FRICTION	Wood stress, especially creaks. But also scrapes, squeaks.
+WOODHndl	WOOD	HANDLE	Handling a wooden object, picking up, setting down, etc. Some overlap or confusion with WOOD-MOVEMENT.
+WOODImpt	WOOD	IMPACT	Singular wood hits, drops, impacts, board hits. Group wood destruction goes into CRASH. Resonant wood bonks or hits. Hitting your head on a doorframe.
+WOODMisc	WOOD	MISC	Wood sounds not fitting another category in this list.
+WOODMvmt	WOOD	MOVEMENT	Wood movement including rattles, drag, slides, rolls. Group pieces of wood moving together.
+WOODTonl	WOOD	TONAL	Tonal bowed wood sounds, ringing wood.
