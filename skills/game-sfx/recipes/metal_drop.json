@@ -1,51 +1,423 @@
 {
   "name": "metal_drop",
-  "description": "Small metal object dropped on a hard floor: a metal-bar ring struck hard, then four quieter bounces that get softer and closer together, each landing on a different spot of the object. Damped hard (8) so each bounce stands out and it stops in under a second.",
+  "description": "Small metal tool dropped on a hard floor, v2 approved by ear (9/10; v1 6/10 lacked layers): a 620 Hz bar with the metal_bar ratios but stronger upper modes and a near-unison pair (1.004) that beats, struck 7 times with gaps shrinking x0.72 and levels falling 0 to -20 dB, each at another position, + a noise tick per strike and a soft short floor thump (180->90 Hz, -14 dB). A louder, longer thump bothered the ear; a 0.9 s ring with a strong beat read as glass, not metal.",
   "layers": [
     {
-      "modes": "metal_bar",
-      "freq": 880,
-      "damping": 8,
-      "strike": {"hardness": 0.85, "position": 0.2}
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.9,
+        "position": 0.2
+      },
+      "gain_db": 0
     },
     {
-      "modes": "metal_bar",
-      "freq": 880,
-      "damping": 8,
-      "strike": {"hardness": 0.75, "position": 0.35},
-      "at": [0.2],
-      "jitter": {"time": 0.008},
-      "gain_db": -7
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.8,
+        "position": 0.35
+      },
+      "gain_db": -4,
+      "at": [
+        0.22
+      ],
+      "jitter": {
+        "time": 0.006
+      }
     },
     {
-      "modes": "metal_bar",
-      "freq": 880,
-      "damping": 8,
-      "strike": {"hardness": 0.65, "position": 0.1},
-      "at": [0.34],
-      "jitter": {"time": 0.008},
-      "gain_db": -5
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.72,
+        "position": 0.1
+      },
+      "gain_db": -8,
+      "at": [
+        0.378
+      ],
+      "jitter": {
+        "time": 0.006
+      }
     },
     {
-      "modes": "metal_bar",
-      "freq": 880,
-      "damping": 8,
-      "strike": {"hardness": 0.55, "position": 0.45},
-      "at": [0.44, 0.52],
-      "jitter": {"time": 0.008, "gain_db": 1},
-      "gain_db": -7
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.65,
+        "position": 0.45
+      },
+      "gain_db": -11,
+      "at": [
+        0.492
+      ],
+      "jitter": {
+        "time": 0.006
+      }
+    },
+    {
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.58,
+        "position": 0.28
+      },
+      "gain_db": -14,
+      "at": [
+        0.574
+      ],
+      "jitter": {
+        "time": 0.006
+      }
+    },
+    {
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.5,
+        "position": 0.4
+      },
+      "gain_db": -17,
+      "at": [
+        0.633
+      ],
+      "jitter": {
+        "time": 0.006
+      }
+    },
+    {
+      "modes": [
+        [
+          1,
+          0,
+          0.7
+        ],
+        [
+          1.004,
+          -3,
+          0.6649999999999999
+        ],
+        [
+          2.756,
+          -3,
+          0.48999999999999994
+        ],
+        [
+          5.423,
+          -6,
+          0.35
+        ],
+        [
+          8.988,
+          -9,
+          0.23099999999999998
+        ],
+        [
+          13.448,
+          -12,
+          0.13999999999999999
+        ]
+      ],
+      "freq": 620,
+      "strike": {
+        "hardness": 0.45,
+        "position": 0.15
+      },
+      "gain_db": -20,
+      "at": [
+        0.675
+      ],
+      "jitter": {
+        "time": 0.006
+      }
     },
     {
       "wave": "noise",
-      "at": [0, 0.2, 0.34, 0.44, 0.52],
-      "env": {"attack": 0.0005, "hold": 0.001, "release": 0.01, "curve": 3},
-      "filters": [{"type": "bandpass", "cutoff": 3500, "q": 0.7}],
-      "jitter": {"time": 0.008, "gain_db": 2},
+      "at": [
+        0.0,
+        0.22,
+        0.378
+      ],
+      "env": {
+        "attack": 0.0005,
+        "hold": 0.001,
+        "release": 0.01,
+        "curve": 3
+      },
+      "filters": [
+        {
+          "type": "bandpass",
+          "cutoff": 3500,
+          "q": 0.7
+        }
+      ],
+      "jitter": {
+        "time": 0.006
+      },
       "gain_db": -16
+    },
+    {
+      "wave": "noise",
+      "at": [
+        0.492,
+        0.574,
+        0.633,
+        0.675
+      ],
+      "env": {
+        "attack": 0.0005,
+        "hold": 0.001,
+        "release": 0.008,
+        "curve": 3
+      },
+      "filters": [
+        {
+          "type": "bandpass",
+          "cutoff": 4000,
+          "q": 0.7
+        }
+      ],
+      "jitter": {
+        "time": 0.006
+      },
+      "gain_db": -24
+    },
+    {
+      "wave": "sine",
+      "freq": [
+        [
+          0,
+          180
+        ],
+        [
+          0.04,
+          90
+        ]
+      ],
+      "env": {
+        "attack": 0.001,
+        "hold": 0.005,
+        "release": 0.04,
+        "curve": 3
+      },
+      "gain_db": -14
     }
   ],
-  "master": {"lufs": -16, "peak_db": -1, "highpass": 120, "reverb": {"mix": 0.1, "decay": 0.4}},
-  "vary": {"pitch": 2, "gain_db": 2},
-  "render": {"variants": 4},
-  "expect": {"duration": [0.7, 1.5], "centroid": [800, 3500], "hits": [4, 5]}
+  "master": {
+    "lufs": -16,
+    "peak_db": -1,
+    "highpass": 80,
+    "reverb": {
+      "mix": 0.1,
+      "decay": 0.4
+    }
+  },
+  "vary": {
+    "pitch": 2,
+    "gain_db": 2
+  },
+  "render": {
+    "variants": 4
+  },
+  "expect": {
+    "duration": [
+      0.7,
+      1.6
+    ],
+    "centroid": [
+      600,
+      3500
+    ],
+    "hits": [
+      4,
+      8
+    ]
+  }
 }

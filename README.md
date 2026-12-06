@@ -112,7 +112,7 @@ Listen to them in [`examples/`](examples/).
 | `jump_retro` | retro | Detuned square sweeping up |
 | `hoof_dirt_foley` | grounded | **Recorded** CC0 hoof impact + dirt texture, 4 paired variants (approved by ear in a Unity prototype) |
 | `chest_knock_wood` | grounded | Knuckle knock on a hollow wooden chest (**modal** wood plate + box cavity) (approved by ear) |
-| `metal_drop` | grounded | Small metal object dropped: a **modal** ring and bounces that get smaller and closer (approved by ear) |
+| `metal_drop` | grounded | Small metal tool dropped: a **modal** ring with beating upper modes, seven bounces closing in and a soft floor thump (approved by ear, v0.8) |
 | `glass_clink` | grounded | Two wine glasses touching: **modal** glass, two near-identical rings beating at 6 Hz (approved by ear) |
 | `laser_retro` | retro | Square zap diving 1500 → 300 Hz with a tick |
 | `powerup_retro` | retro | Fast rising square arpeggio, two octaves up |
