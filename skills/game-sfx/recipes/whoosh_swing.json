@@ -1,0 +1,14 @@
+{
+  "name": "whoosh_swing",
+  "description": "Sword or stick swing, approved by ear (10/10): one band-passed noise whose centre sweeps 300 -> 2000 -> 500 Hz (q 2), the level peaking about 40% in, 290 ms. A whoosh is air, not a tone: move the band, not a pitch. Faster swing = shorter and higher; heavier object = lower band.",
+  "ucs": {"cat": "SWSH", "fx": "Sword Swing"},
+  "caption": {"text": "sword swishes", "type": "gameplay"},
+  "layers": [
+    {"wave": "noise", "env": {"attack": 0.11, "hold": 0.01, "release": 0.18, "curve": 2},
+     "filters": [{"type": "bandpass", "cutoff": [[0, 300], [0.12, 2000], [0.3, 500]], "q": 2}]}
+  ],
+  "master": {"lufs": -16, "peak_db": -1, "highpass": 120},
+  "vary": {"pitch": 1.5, "gain_db": 1.5},
+  "render": {"variants": 4},
+  "expect": {"hits": [1, 1], "duration": [0.25, 0.35], "centroid": [1500, 3200], "attack_ms": [40, 140]}
+}
