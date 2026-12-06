@@ -1,6 +1,7 @@
 {
   "name": "jump_retro",
   "description": "Platformer jump: detuned square sweeping up 180 -> 520 Hz, short and springy.",
+  "ucs": {"cat": "GAMEVideo", "fx": "Jump Retro"},
   "layers": [
     {
       "wave": "square", "duty": 0.5, "detune_cents": 8,

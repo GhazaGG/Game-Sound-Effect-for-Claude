@@ -1,6 +1,7 @@
 {
   "name": "hit",
   "description": "Procedural PLACEHOLDER for a grounded punch/impact: fine for prototypes, but real impacts should come from recorded samples. Layers: noise snap + saturated sine thump + band-passed crunch.",
+  "ucs": {"cat": "FGHTImpt", "fx": "Punch Placeholder"},
   "layers": [
     {
       "wave": "noise",

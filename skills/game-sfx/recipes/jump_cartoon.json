@@ -1,6 +1,7 @@
 {
   "name": "jump_cartoon",
   "description": "Springy 'boing': round sine rising 220 -> 520 Hz that settles, with a decaying spring wobble, a soft air whoosh underneath.",
+  "ucs": {"cat": "TOONBoing", "fx": "Jump Boing"},
   "layers": [
     {
       "wave": "sine",

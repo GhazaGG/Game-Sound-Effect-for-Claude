@@ -1,6 +1,7 @@
 {
   "name": "robot_blip",
   "description": "Robot acknowledge: a saw beep pair (E4 -> A4) ring-modulated by a 120 Hz carrier at 60% wet: the note keeps part of its pitch and gains the two inharmonic sidebands (330 +- 120 Hz) that make the metallic voice (a 100% wet ring was too inharmonic for the doctor's pitch tracker), plus a quiet unmodulated triangle for body (the `lead`: the doctor tracks that clean line, because on the ring-modulated layer it would read the two sidebands as a chord).",
+  "ucs": {"cat": "ROBTVox", "fx": "Robot Blip"},
   "layers": [
     {
       "wave": "saw",

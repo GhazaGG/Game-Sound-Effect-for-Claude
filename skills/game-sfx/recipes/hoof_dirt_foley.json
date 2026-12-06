@@ -1,6 +1,7 @@
 {
   "name": "hoof_dirt_foley",
   "description": "Grounded foley pattern (approved by ear in a Unity prototype): one shared hoof impact + a recorded surface texture + a small room. Swap the texture files for other surfaces and muffle the impact on soft ground (low-pass 1.8 kHz for grass/mud). Each --variants N pairs impact i with texture i.",
+  "ucs": {"cat": "FEETHors", "fx": "Hoof Dirt"},
   "layers": [
     {"wave": "sample", "file": ["samples/hoof_impact_01.wav", "samples/hoof_impact_02.wav", "samples/hoof_impact_03.wav", "samples/hoof_impact_04.wav"],
      "gain_db": -3, "filters": [{"type": "highpass", "cutoff": 150}, {"type": "lowpass", "cutoff": 3500}]},

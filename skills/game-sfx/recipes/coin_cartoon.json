@@ -1,6 +1,7 @@
 {
   "name": "coin_cartoon",
   "description": "Glassy 'bling': FM bell two notes up a 5th (B5 -> F#6), shimmer partials, small room.",
+  "ucs": {"cat": "GAMEVideo", "fx": "Coin Pickup Bell"},
   "layers": [
     {
       "wave": "sine",

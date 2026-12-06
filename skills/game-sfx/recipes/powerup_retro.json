@@ -1,6 +1,7 @@
 {
   "name": "powerup_retro",
   "description": "Retro power-up: fast rising square arpeggio (C-E-G up two octaves) with a triangle an octave above for sparkle.",
+  "ucs": {"cat": "GAMEVideo", "fx": "Powerup Arpeggio"},
   "layers": [
     {
       "wave": "square", "duty": 0.5, "lead": true,

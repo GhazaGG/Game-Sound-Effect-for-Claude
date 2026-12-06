@@ -1,6 +1,7 @@
 {
   "name": "horse_gallop_cartoon",
   "description": "Cartoon 'clip-clop' gallop loop, the classic coconut-shell foley: alternating high/low woody knocks with a hollow body resonance, accent on the 4th footfall.",
+  "ucs": {"cat": "FEETHors", "fx": "Gallop Coconut Loop"},
   "duration": 1.68,
   "layers": [
     {

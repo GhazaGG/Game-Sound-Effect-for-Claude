@@ -1,6 +1,7 @@
 {
   "name": "metal_drop",
   "description": "Small metal tool dropped on a hard floor, v2 approved by ear (9/10; v1 6/10 lacked layers): a 620 Hz bar with the metal_bar ratios but stronger upper modes and a near-unison pair (1.004) that beats, struck 7 times with gaps shrinking x0.72 and levels falling 0 to -20 dB, each at another position, + a noise tick per strike and a soft short floor thump (180->90 Hz, -14 dB). A louder, longer thump bothered the ear; a 0.9 s ring with a strong beat read as glass, not metal.",
+  "ucs": {"cat": "METLImpt", "fx": "Metal Tool Drop"},
   "layers": [
     {
       "modes": [

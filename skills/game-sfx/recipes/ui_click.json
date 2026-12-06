@@ -1,6 +1,7 @@
 {
   "name": "ui_click",
   "description": "Button click: tiny noise tick + short falling triangle blip. No tail, high-passed so it never sounds muddy.",
+  "ucs": {"cat": "UIClick", "fx": "Button Click"},
   "layers": [
     {
       "wave": "noise",

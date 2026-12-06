@@ -1,6 +1,7 @@
 {
   "name": "laser_retro",
   "description": "Retro blaster zap: 25% square diving 1500 -> 300 Hz in 150 ms over a tiny noise click.",
+  "ucs": {"cat": "LASRGun", "fx": "Laser Zap Retro"},
   "layers": [
     {
       "wave": "noise",

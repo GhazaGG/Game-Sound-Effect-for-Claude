@@ -1,6 +1,7 @@
 {
   "name": "explosion_retro",
   "description": "Retro explosion: noise crack, then rumbling noise whose low-pass closes 3 kHz -> 200 Hz under a driven sub dropping 60 -> 35 Hz. Dry, no reverb. Patch asks -12 LUFS; the -1 dB peak ceiling limits it to about -13.7.",
+  "ucs": {"cat": "EXPLDsgn", "fx": "Explosion Retro"},
   "layers": [
     {
       "wave": "noise",

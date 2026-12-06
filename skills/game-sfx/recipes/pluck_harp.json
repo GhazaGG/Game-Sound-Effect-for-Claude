@@ -1,6 +1,7 @@
 {
   "name": "pluck_harp",
   "description": "Harp-like glissando: a Karplus-Strong string plucked C5 - E5 - G5 - C6, 70 ms apart, each left to ring (pluck wave, plucked a fifth of the way along, soft damping), in a small room. No expect.pitch: the tracker misreads overlapping rings (it called 8 variants rising, falling and steady), so the notes are checked by the key warning and by ear.",
+  "ucs": {"cat": "MUSCPluck", "fx": "Harp Glissando"},
   "layers": [
     {
       "wave": "pluck", "freq": "C5", "at": [0],
