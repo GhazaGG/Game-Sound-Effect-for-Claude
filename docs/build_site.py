@@ -28,7 +28,7 @@ STYLE = {
     "hoof_dirt_foley": "grounded", "chest_knock_wood": "grounded", "metal_drop": "grounded", "glass_clink": "grounded",
     "rain_loop": "texture", "wind_loop": "texture", "fire_loop": "texture", "stream_loop": "texture",
     "robot_blip": "sci-fi", "zap_fold": "sci-fi",
-    "pluck_harp": "any", "ui_click": "any", "ui_confirm": "any",
+    "pluck_harp": "any", "ui_click": "any", "ui_confirm": "any", "whoosh_swing": "any", "flyby_drone": "grounded",
     "hit": "placeholder", "horse_gallop": "placeholder",
 }
 
