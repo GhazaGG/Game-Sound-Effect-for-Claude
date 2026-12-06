@@ -175,7 +175,7 @@ request → synth or samples?
 - [x] Built-in review page to collect ear verdicts and compare rounds A/B
 - [x] Material sounds (modal synthesis: wood, metal, glass...) and `doctor --ref` to match an example sound
 - [ ] Optional AI backends for realistic sounds (ElevenLabs SFX v3, Stable Audio 3)
-- [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable, side by side with a naive beep
+- [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable with its spectrogram and patch, the doctor loop step by step, seamless loops and mutate variants (rebuild its data with `python docs/build_site.py`)
 
 ## Contributing
 

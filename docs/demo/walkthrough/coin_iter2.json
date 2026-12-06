@@ -1,0 +1,4 @@
+{"name": "coin_iter2", "description": "A sine with a fast attack and a decaying release.",
+ "layers": [{"wave": "sine", "freq": 988, "env": {"attack": 0.001, "hold": 0.09, "release": 0.45, "curve": 3}}],
+ "master": {"lufs": -16, "peak_db": -1},
+ "expect": {"pitch": "rising", "duration": [0.4, 1.2], "centroid": [1200, 6000]}}

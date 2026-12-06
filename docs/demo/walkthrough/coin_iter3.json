@@ -1,0 +1,6 @@
+{"name": "coin_iter3", "description": "Two notes up a fifth, FM for a bell tone.",
+ "layers": [{"wave": "sine", "lead": true, "freq": [[0, 988], [0.09, 988], [0.09, 1480]],
+             "fm": {"ratio": 3, "index": [[0, 2.5], [0.4, 0.3]]},
+             "env": {"attack": 0.001, "hold": 0.09, "release": 0.45, "curve": 3}}],
+ "master": {"lufs": -16, "peak_db": -1},
+ "expect": {"pitch": "rising", "duration": [0.4, 1.2], "centroid": [1200, 6000]}}
