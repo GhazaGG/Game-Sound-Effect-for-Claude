@@ -65,7 +65,7 @@ def measure(wav, png, expect=None):
     loop = bool(doctor.wav_loop(wav))
     m, issues = doctor.analyze(x, sr, expect=dict(expect or {}), loop=loop)
     doctor.write_png(x, sr, png)
-    pitch = f"{m['pitch']} {m['pitch_st']:+.1f} st" if m.get("pitch") not in (None, "polyphonic") else (m.get("pitch") or "untracked")
+    pitch = f"{m['pitch']} {round(m['pitch_st'], 1) or 0.0:+.1f} st" if m.get("pitch") not in (None, "polyphonic") else (m.get("pitch") or "untracked")
     return {"src": rel(wav), "png": rel(png), "dur": round(m["duration"], 3), "lufs": round(m["lufs"], 1),
             "peak": round(m["peak_db"], 1), "crest": round(m["crest_db"], 1), "centroid": round(m["centroid"]),
             "pitch": pitch, "loop": loop, "issues": [list(i) for i in issues], "peaks": peaks(x)}
