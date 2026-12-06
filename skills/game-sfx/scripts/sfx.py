@@ -61,6 +61,8 @@ SCHEMA["gust"] = {"rate", "cutoff", "gain_db"}
 # v0.8: UCS file naming (code in the UCS section)
 SCHEMA["patch"] |= {"ucs"}
 SCHEMA["ucs"] = {"cat", "fx"}
+SCHEMA["patch"] |= {"caption"}
+SCHEMA["caption"] = {"text", "type"}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
 WAVES = WAVES + ("pluck",)  # Karplus-Strong string; its own keys are in `pluck`
@@ -438,6 +440,7 @@ def validate(patch):
         errors += fx_errors(layer, where)
     errors += texture_errors(patch)
     errors += ucs_errors(patch)
+    errors += caption_errors(patch)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
 
@@ -1534,6 +1537,60 @@ def ucs_arg(text):
     return creator, source
 
 
+# --- v0.8 captions ---------------------------------------------------------------------------------------------------
+# Text for non-speech sounds (XAG 104, gameaccessibilityguidelines.com): only sounds that matter, under ~40 characters,
+# mixed case; the game shows them in brackets and lets players toggle each type apart from subtitles.
+CAPTION_TYPES = ("gameplay", "ui", "ambient")
+CAPTION_MAX = 40
+CAPTION_COLS = ["key", "caption", "type", "duration_s", "loop"]
+
+
+def caption_errors(patch):
+    c = patch.get("caption")
+    if c is None:
+        return []
+    if not isinstance(c, dict):
+        return [f'caption must be an object like {{"text": "coin chimes", "type": "gameplay"}}, got {c!r}']
+    errs = [f"caption: unknown key {k!r} (allowed: text, type)" for k in c if k not in SCHEMA["caption"]]
+    text = c.get("text")
+    if not isinstance(text, str) or not text.strip():
+        errs.append('caption.text must be a short description of the sound, e.g. "coin chimes"')
+    elif "[" in text or "]" in text:
+        errs.append(f"caption.text {text!r}: leave out the brackets, the captions file adds them")
+    if c.get("type", "gameplay") not in CAPTION_TYPES:
+        errs.append(f"caption.type must be one of {', '.join(CAPTION_TYPES)}, got {c.get('type')!r}")
+    return errs
+
+
+def caption_warnings(patch):
+    text = (patch.get("caption") or {}).get("text")
+    if not isinstance(text, str):
+        return []
+    out = []
+    if len(text) > CAPTION_MAX:
+        out.append(f"caption.text {text!r} is {len(text)} characters; captions read best under {CAPTION_MAX}")
+    if text.isupper():
+        out.append(f"caption.text {text!r} is in capitals; mixed case reads more easily")
+    return out
+
+
+def write_captions(out, key, patch, seconds):
+    """Add or replace this sound's row in <out>/captions.csv; other rows are kept."""
+    import csv
+    path = os.path.join(out, "captions.csv")
+    rows = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", newline="") as f:
+            rows = {r["key"]: r for r in csv.DictReader(f)}
+    c = patch["caption"]
+    rows[key] = {"key": key, "caption": f"[{c['text'].strip()}]", "type": c.get("type", "gameplay"),
+                 "duration_s": f"{seconds:.2f}", "loop": "true" if patch.get("duration") else "false"}
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, CAPTION_COLS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows[k] for k in sorted(rows))
+
+
 def load_patch(path):
     """Read and validate a patch; sample files become absolute path lists (relative to the patch)."""
     with open(path, encoding="utf-8") as f:
@@ -1625,7 +1682,7 @@ def run_patch(path, args, out):
     if args.mutate_save and not mut:
         print(f"{path}: --mutate-save needs --mutate AMOUNT and variants (--variants N, or render.variants in the patch)", file=sys.stderr)
         return None
-    key_warn = key_warnings(patch) + modal_warnings(patch) + ucs_warnings(patch)
+    key_warn = key_warnings(patch) + modal_warnings(patch) + ucs_warnings(patch) + caption_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
     godot = args.godot
@@ -1687,7 +1744,7 @@ def run_patch(path, args, out):
     res = {"name": name, "variants": len(jobs) if nvar else 1, "lufs": [], "pitch": None, "dist": [],
            "counts": {"OK": 0, "WARN": 0, "FAIL": 0}, "failed": False}
     res["counts"]["WARN"] += len(key_warn)
-    written = []
+    written, longest = [], 0
     for stem, seed, variant, index in jobs:
         vp = mutate_patch(patch, mut, seed) if mut else patch  # only the numbers change: duration, expect, leads and modes do not
         if mut:  # a mutated note can drift off the scale: say so per variant (only what the original did not already say)
@@ -1702,6 +1759,7 @@ def run_patch(path, args, out):
                 f.write(saved[stem])
         loop = bool(patch.get("duration"))
         write_wav(wav, x, loop)
+        longest = max(longest, len(x) / SR)
         written.append((args.ogg and write_ogg(wav, loop)) or wav)
         expect = dict(patch.get("expect") or {})
         if ref:
@@ -1726,6 +1784,11 @@ def run_patch(path, args, out):
         if args.ogg and any(w.endswith(".wav") for w in written):
             print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
         write_godot(out, base, written)
+    if args.captions:
+        if "caption" in patch:
+            write_captions(out, base, patch, longest)
+        else:
+            print(f"  note: {name} has no caption, so captions.csv has no row for it")
     return res
 
 
@@ -1789,6 +1852,8 @@ def main():
     ap.add_argument("--mirror-dirs", action="store_true", help="keep each patch's sub-folder (relative to the inputs' common folder) under -o")
     ap.add_argument("--ucs", type=ucs_arg, metavar="CREATOR:SOURCE",
                     help="name files the UCS way, CatID_FXName_CREATOR_SOURCE(_NN), from each patch's ucs block")
+    ap.add_argument("--captions", action="store_true",
+                    help="also add each patch's caption to captions.csv in the output folder (key = file base name)")
     ap.add_argument("--only", type=lambda s: [n.strip() for n in s.split(",") if n.strip()], help="render only these patch names (comma list)")
     args = ap.parse_args()
 
