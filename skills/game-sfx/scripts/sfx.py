@@ -58,6 +58,9 @@ SCHEMA["layer"] |= {"grains"}
 SCHEMA["grains"] = {"rate", "shape", "freq", "length", "gain_db", "rise"}
 SCHEMA["layer"] |= {"gust"}
 SCHEMA["gust"] = {"rate", "cutoff", "gain_db"}
+# v0.8: UCS file naming (code in the UCS section)
+SCHEMA["patch"] |= {"ucs"}
+SCHEMA["ucs"] = {"cat", "fx"}
 
 # --- v0.7 Package Y (cheap DSP blocks + mutate): schema additions, kept apart from the tables above ---
 WAVES = WAVES + ("pluck",)  # Karplus-Strong string; its own keys are in `pluck`
@@ -434,6 +437,7 @@ def validate(patch):
         errors += modes_errors(layer, where)
         errors += fx_errors(layer, where)
     errors += texture_errors(patch)
+    errors += ucs_errors(patch)
     if errors:
         raise ValueError("invalid patch:\n  " + "\n  ".join(errors))
 
@@ -1461,6 +1465,75 @@ def godot_root(out):
     return d
 
 
+# --- v0.8 UCS naming ---
+# Universal Category System (public domain, universalcategorysystem.com), v8.2.1, the final list. Its file name is
+# CatID_FXName_CreatorID_SourceID(_UserData): "_" only between blocks, the CatID exactly as listed (case too),
+# FXName preferably under 25 characters (UCS Filenaming Convention.pdf). Variants use UserData: ..._01.
+UCS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ucs_catids.tsv")
+UCS_FX_MAX = 25
+_ucs = {}
+
+
+def ucs_catids():
+    """{CatID: (Category, SubCategory)} from ucs_catids.tsv, read once."""
+    if not _ucs:
+        with open(UCS_FILE, encoding="utf-8") as f:
+            for line in f:
+                if line.strip() and not line.startswith("#"):
+                    cat, category, sub = line.rstrip("\n").split("\t")[:3]
+                    _ucs[cat] = (category, sub)
+    return _ucs
+
+
+def ucs_block_error(text, what):
+    """None if `text` can be one block of a UCS file name, else a message."""
+    if not isinstance(text, str) or not text.strip():
+        return f"{what} must be a non-empty string"
+    if "_" in text:
+        return f"{what} {text!r} must not contain '_': UCS uses it only between the blocks of the name"
+    msg = name_error(text)
+    return f"{what}: {msg}" if msg else None
+
+
+def ucs_errors(patch):
+    import difflib
+    u = patch.get("ucs")
+    if u is None:
+        return []
+    if not isinstance(u, dict):
+        return [f'ucs must be an object like {{"cat": "UIClick", "fx": "Button Click"}}, got {u!r}']
+    errs = [f"ucs: unknown key {k!r} (allowed: cat, fx)" for k in u if k not in SCHEMA["ucs"]]
+    cats, cat = ucs_catids(), u.get("cat")
+    if not isinstance(cat, str) or not cat:
+        errs.append("ucs.cat must be a CatID from the UCS list, e.g. \"UIClick\" (see ucs_catids.tsv)")
+    elif cat not in cats:
+        same = next((c for c in cats if c.lower() == cat.lower()), None)
+        hint = same or next(iter(difflib.get_close_matches(cat, cats, 1)), None)
+        errs.append(f"ucs.cat: unknown CatID {cat!r}" + (f", did you mean {hint!r}?" if hint else " (see ucs_catids.tsv)")
+                    + (" UCS asks for the exact case." if same else ""))
+    if "fx" not in u:
+        errs.append("ucs needs fx: a short title for the file name, e.g. \"Button Click\"")
+    elif msg := ucs_block_error(u["fx"], "ucs.fx"):
+        errs.append(msg)
+    return errs
+
+
+def ucs_warnings(patch):
+    fx = (patch.get("ucs") or {}).get("fx")
+    if isinstance(fx, str) and len(fx) > UCS_FX_MAX:
+        return [f"ucs.fx {fx!r} is {len(fx)} characters; UCS prefers under {UCS_FX_MAX}"]
+    return []
+
+
+def ucs_arg(text):
+    """--ucs CREATOR:SOURCE -> (creator, source)."""
+    creator, _, source = text.partition(":")
+    for block, what in ((creator, "CREATOR"), (source, "SOURCE")):
+        if msg := ucs_block_error(block, what):
+            raise argparse.ArgumentTypeError(f"{msg} (write --ucs CREATOR:SOURCE, e.g. --ucs GG:MyGame)")
+    return creator, source
+
+
 def load_patch(path):
     """Read and validate a patch; sample files become absolute path lists (relative to the patch)."""
     with open(path, encoding="utf-8") as f:
@@ -1552,7 +1625,7 @@ def run_patch(path, args, out):
     if args.mutate_save and not mut:
         print(f"{path}: --mutate-save needs --mutate AMOUNT and variants (--variants N, or render.variants in the patch)", file=sys.stderr)
         return None
-    key_warn = key_warnings(patch) + modal_warnings(patch)
+    key_warn = key_warnings(patch) + modal_warnings(patch) + ucs_warnings(patch)
     for w in key_warn:
         print("WARN " + w)
     godot = args.godot
@@ -1566,7 +1639,14 @@ def run_patch(path, args, out):
         godot_root(out)  # fail before rendering
     os.makedirs(out, exist_ok=True)
 
-    jobs = [(f"{name}_{i + 1:02d}", args.seed + i, True, i) for i in range(nvar)] or [(name, args.seed, False, 0)]
+    base = name
+    if args.ucs:
+        if "ucs" not in patch:
+            print(f'{path}: --ucs needs a "ucs" block in the patch, e.g. "ucs": {{"cat": "UIClick", "fx": "Button Click"}} '
+                  "(CatIDs: ucs_catids.tsv)", file=sys.stderr)
+            return None
+        base = "_".join([patch["ucs"]["cat"], patch["ucs"]["fx"], *args.ucs])
+    jobs = [(f"{base}_{i + 1:02d}", args.seed + i, True, i) for i in range(nvar)] or [(base, args.seed, False, 0)]
     for stem, *_ in jobs:  # two patches writing the same file would silently overwrite each other
         key = os.path.normcase(os.path.abspath(os.path.join(out, stem + ".wav")))
         if key in args.written_by:
@@ -1645,7 +1725,7 @@ def run_patch(path, args, out):
     if godot:
         if args.ogg and any(w.endswith(".wav") for w in written):
             print("WARN --godot --ogg: some variants fell back to WAV, so the .tres mixes formats")
-        write_godot(out, name, written)
+        write_godot(out, base, written)
     return res
 
 
@@ -1707,6 +1787,8 @@ def main():
     ap.add_argument("--godot", action="store_true", help="with --variants: also write <name>.tres (AudioStreamRandomizer)")
     ap.add_argument("--target", choices=TARGETS, help="platform loudness: mobile = patch as written, console = 6 dB quieter")
     ap.add_argument("--mirror-dirs", action="store_true", help="keep each patch's sub-folder (relative to the inputs' common folder) under -o")
+    ap.add_argument("--ucs", type=ucs_arg, metavar="CREATOR:SOURCE",
+                    help="name files the UCS way, CatID_FXName_CREATOR_SOURCE(_NN), from each patch's ucs block")
     ap.add_argument("--only", type=lambda s: [n.strip() for n in s.split(",") if n.strip()], help="render only these patch names (comma list)")
     args = ap.parse_args()
 
