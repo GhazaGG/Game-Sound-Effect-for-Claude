@@ -1,0 +1,4 @@
+{"name": "coin_iter1", "description": "First try: one square wave held at B5.",
+ "layers": [{"wave": "square", "freq": 988, "env": {"attack": 0.0, "hold": 0.5, "release": 0.0}}],
+ "master": {"lufs": -16, "peak_db": -1},
+ "expect": {"pitch": "rising", "duration": [0.4, 1.2], "centroid": [1200, 6000]}}
