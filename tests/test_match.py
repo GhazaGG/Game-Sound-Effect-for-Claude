@@ -87,7 +87,8 @@ def test_whoosh_band():
 def test_env_from():
     import sfx
     x = sfx.render({"name": "t", "layers": [{"wave": "noise", "env": {"attack": 0.05, "hold": 0.1, "release": 0.3, "curve": 2}}]})
-    env = match.env_from(x, SR)
+    env, start = match.env_from(x, SR)
+    assert start < 0.01, start
     assert abs(env["attack"] / 0.05 - 1) < 0.3, env
     assert abs(env["release"] / 0.3 - 1) < 0.3, env
     assert 1.5 <= env["curve"] <= 3, env
@@ -160,6 +161,63 @@ def test_fit_recovers():
         assert [ly.get(key) for ly in r["patch"]["layers"]] == [ly.get(key) for ly in start["layers"]], key
     a = match.fit_patches([start], t, budget=16)[0]["end"]
     assert a == match.fit_patches([start], t, budget=16)[0]["end"]  # the noise seed is fixed
+
+
+def test_free_params_edges():
+    noenv = {"name": "t", "layers": [{"wave": "noise", "filters": [{"type": "bandpass", "cutoff": [[0, 500], [0.2, 2000]]}]},
+                                     {"wave": "noise", "filters": [{"type": "lowpass", "cutoff": 900}]}]}
+    names = [a for a, _ in match.free_params(noenv)]
+    assert "0.filters.0.cutoff.1" in names and "1.env.release" in names, names  # no env = defaults, not a tick
+    p, _ = recipe("glass_clink")
+    kinds = dict(match.free_params(p, ["0.strike.position", "master.peak_db", "0.damping"]))
+    assert kinds == {"0.strike.position": "unit", "master.peak_db": "db", "0.damping": "log"}, kinds
+    for bad in ("0.env.relase", "2.filters.0", "2.env.hold"):  # typo, a whole filter, a log value of 0
+        try:
+            match.free_params({**p, "layers": p["layers"][:2] + [{**p["layers"][2], "env": {**p["layers"][2]["env"], "hold": 0}}]}, [bad])
+        except SystemExit:
+            continue
+        raise AssertionError(bad)
+
+
+def test_fit_cli_names_and_silence():
+    import json
+    import shutil
+    import sfx
+    import tempfile
+    import wave
+    d = tempfile.mkdtemp()
+    try:
+        p, x = recipe("whoosh_swing")
+        ex = os.path.join(d, "ex.wav")
+        with wave.open(ex, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(b"".join(int(max(-1, min(1, v)) * 32767).to_bytes(2, "little", signed=True) for v in x))
+        for n in ("a", "b"):  # two copies of one draft: same "name" inside
+            with open(os.path.join(d, n + ".json"), "w") as f:
+                json.dump(p, f)
+        match.main(["fit", os.path.join(d, "a.json"), os.path.join(d, "b.json"), "--ref", ex, "--budget", "24", "-o", d])
+        out = [f for f in os.listdir(d) if f.endswith("_fit.json")]
+        assert len(out) == 1 and out[0] in ("a_fit.json", "b_fit.json"), out
+        fitted = json.load(open(os.path.join(d, out[0])))
+        sfx.validate(fitted)
+        assert fitted["expect"]["ref"] == "ex.wav", fitted["expect"]
+        silent = os.path.join(d, "silent.wav")
+        with wave.open(silent, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(b"\0\0" * 4410)
+        for argv in (["analyze", silent], ["fit", os.path.join(d, "a.json"), "--ref", silent]):
+            try:
+                match.main(argv)
+            except SystemExit as e:
+                assert "silent" in str(e.code), e.code
+                continue
+            raise AssertionError(argv)
+    finally:
+        shutil.rmtree(d)
 
 
 if __name__ == "__main__":

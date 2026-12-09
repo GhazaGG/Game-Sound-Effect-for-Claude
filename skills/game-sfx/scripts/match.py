@@ -296,9 +296,9 @@ def noise_band(x, sr, t0=0.0, size=1024, hop=256, max_points=5):
 
 
 def env_from(x, sr, hop_s=0.005):
-    """sfx `env` from the RMS envelope (power smoothed over 25 ms, centred: noise wobbles more than 1 dB per 5 ms):
-    attack = first frame over -40 dB to the first within 1.5 dB of the peak, hold = from there to the last within 1.5 dB,
-    release and curve by least squares on the fall (sfx's release is (1 - u)^curve over `release`)."""
+    """(sfx `env`, start s) from the RMS envelope (power smoothed over 25 ms, centred: noise wobbles more than 1 dB per
+    5 ms): start = first frame over -40 dB, attack = from there to the first within 1.5 dB of the peak, hold = from there
+    to the last within 1.5 dB, release and curve by least squares on the fall (sfx's release is (1 - u)^curve)."""
     hop = max(1, int(hop_s * sr))
     pw = [sum(v * v for v in x[i:i + hop]) / hop for i in range(0, len(x), hop)]
     env = [math.sqrt(sum(pw[max(0, i - 2):i + 3]) / len(pw[max(0, i - 2):i + 3])) for i in range(len(pw))]
@@ -316,8 +316,8 @@ def env_from(x, sr, hop_s=0.005):
         err = sum((db - 20 * curve * math.log10(max(EPS, 1 - t / rel))) ** 2 for t, db in fall)
         if best is None or err < best[0]:
             best = (err, curve, rel)
-    return {"attack": round(max(0.0005, (ip - start) * hop_s), 4), "hold": round((ih - ip) * hop_s, 4),
-            "release": round(best[2], 4), "curve": best[1]}
+    return ({"attack": round(max(0.0005, (ip - start) * hop_s), 4), "hold": round((ih - ip) * hop_s, 4),
+             "release": round(best[2], 4), "curve": best[1]}, start * hop_s)
 
 
 # ---------------------------------------------------------------- analysis: reverb, the whole breakdown
@@ -408,8 +408,9 @@ def analyze(x, sr):
     rv, tail = reverb_fit(x, sr, hits[-1] if len(hits) > 1 else start, ring)
     # no struck modes: a whoosh (its tonal parts, if any, glide with the band); with modes, only a long noise part
     long_noise = (not modes and m["duration"] >= 0.05) or sum(noisy) * hop_s >= 0.035
-    band = noise_band(x, sr, t0=start) if long_noise else None
-    env = env_from(x, sr) if long_noise else None
+    env, t_env = env_from(x, sr)  # the noise layer starts where its envelope does, not at the first hit
+    band = noise_band(x, sr, t0=t_env) if long_noise else None
+    env = env if long_noise else None
 
     at = [round(t, 3) for t in hits] or [0.0]
     layers = []
@@ -417,13 +418,13 @@ def analyze(x, sr):
         layers.append({"modes": unstrike(f0, modes), "freq": round(f0, 1), "strike": {"hardness": 1.0}, "at": at})
     if band:
         layers.append({"wave": "noise", "env": env, "filters": [{"type": band["type"], "cutoff": band["cutoff"],
-                       "q": band["q"]}], "at": [round(start, 3)]})
+                       "q": band["q"]}], "at": [round(t_env, 3)]})
     elif modes:  # a struck object: a quiet contact tick per hit (transient + body). A 1 ms tick hides inside a 23 ms
         # frame, so it is added by default; fit turns its gain down when the example has none.
         layers.append({"wave": "noise", "env": {"attack": 0.0005, "hold": 0.001, "release": 0.01, "curve": 3},
                        "filters": [{"type": "highpass", "cutoff": 3000}], "gain_db": -24, "at": at})
     if not layers:  # neither tonal nor noisy enough to read: a plain noise burst with the measured envelope
-        layers.append({"wave": "noise", "env": env_from(x, sr), "at": [round(start, 3)]})
+        layers.append({"wave": "noise", "env": env_from(x, sr)[0], "at": [round(t_env, 3)]})
     # game sounds are high-passed below their lowest part (the strike pulse and noise reach down to DC otherwise)
     # (a quarter of it, 40-120 Hz: CC0 recordings keep body and room below the lowest mode; fit moves it from there)
     low = f0 or (min(hz for _, hz in band["cutoff"]) if band else 200)
@@ -573,7 +574,29 @@ def decode(u, kind, x0):
         return x0 * 4 ** (2 * u - 1)
     if kind == "db":
         return x0 + 24 * (u - 0.5)
-    return u
+    return min(0.999, max(0.001, u))  # sfx wants 0 < position < 1
+
+
+UNIT_KEYS = ("hardness", "position", "mix", "duty", "brightness")
+
+
+def _kind(patch, addr):
+    """The scale for a --free address, by its key: *_db in dB, 0..1 keys clamped, the rest log. Exits on an address
+    that is not a number in the patch, or a log-scale value of 0 (a factor can't move it)."""
+    try:
+        v = get(patch, addr)
+    except (KeyError, IndexError, TypeError):
+        v = None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        sys.exit(f"--free {addr}: not a number in the patch (a whole curve? name one breakpoint, e.g. {addr}.0)")
+    key = next(k for k in reversed(_keys(addr)) if isinstance(k, str))
+    if key.endswith("_db"):
+        return "db"
+    if key in UNIT_KEYS:
+        return "unit"
+    if v <= 0:
+        sys.exit(f"--free {addr}: it is {v:g}, and a log-scale fit can't move it from there; set a small value first")
+    return "log"
 
 
 def free_params(patch, names=None):
@@ -583,9 +606,8 @@ def free_params(patch, names=None):
     a tick (a noise layer under 20 ms) only its gain_db and first filter cutoff; master.reverb mix and decay, master.highpass.
     Layer 0's gain_db never: the render is normalized to a loudness, so only the other layers' gains relative to it count.
     Pitch, mode ratios, `at` and breakpoint times are never free: they are measured, and a spectral distance can't find them."""
-    kinds = {"gain_db": "db", "hardness": "unit", "mix": "unit"}
     if names:
-        return [(a, kinds.get(_keys(a)[-1], "log")) for a in names]
+        return [(a, _kind(patch, a)) for a in names]
     out = []
     for i, ly in enumerate(patch["layers"]):
         if "modes" in ly:
@@ -593,7 +615,7 @@ def free_params(patch, names=None):
         elif ly.get("wave") == "noise":
             env = ly.get("env", {})
             flts = ly.get("filters", [])
-            if sum(env.get(k, 0) for k in ("attack", "hold", "release")) < 0.02:  # a tick: is it there, how bright
+            if sum(env.get(k, DEFAULTS[k]) for k in ("attack", "hold", "release")) < 0.02:  # a tick: there? how bright?
                 out.append((f"{i}.gain_db", "db"))
                 if flts and not isinstance(flts[0]["cutoff"], list):
                     out.append((f"{i}.filters.0.cutoff", "log"))
@@ -820,9 +842,12 @@ def fit_patches(patches, target, budget=200, free=None, log=None):
 def load(path):
     """The example as mono samples at sfx.SR (any rate or format the doctor reads)."""
     try:
-        return doctor.read_wav_at(path, SR)
+        x = doctor.read_wav_at(path, SR)
     except (OSError, doctor.AudioError) as ex:
         sys.exit(str(ex))
+    if not any(x):
+        sys.exit(f"{path}: the file is silent")
+    return x
 
 
 def fit_cli(args):
@@ -838,15 +863,25 @@ def fit_cli(args):
             sfx.validate(p)
         except ValueError as ex:
             sys.exit(f"{path}: {ex}")
-        p.setdefault("name", os.path.splitext(os.path.basename(path))[0])
+        # Candidates go by their file name: copies of one draft share a "name", and <name>_fit.json would collide.
+        p["name"] = os.path.splitext(os.path.basename(path))[0]
         patches.append(p)
+    try:  # worked out first: an example on another drive has no relative path, and fit must not fail after the search
+        rel = os.path.relpath(os.path.abspath(args.ref), os.path.abspath(args.out))
+    except ValueError:
+        rel = os.path.abspath(args.ref)
     x = load(args.ref)
     target = Target(x, SR, args.ref)
     free = [a.strip() for a in args.free.split(",")] if args.free else None
+    if free:
+        for p in patches:
+            free_params(p, free)  # exits on an address that is not a number
     t = time.time()
     distance(sfx.render(patches[0], seed=0), SR, target)
     each = time.time() - t
-    print(f"fit {len(patches)} candidate(s) to {args.ref}, {args.budget} renders, about {each * args.budget / 60:.1f} min")
+    # a candidate always gets its starting simplex: free parameters + 2 renders
+    renders = max(args.budget, sum(len(free_params(p, free)) + 2 for p in patches))
+    print(f"fit {len(patches)} candidate(s) to {args.ref}, {renders} renders, about {each * renders / 60:.1f} min")
     res = fit_patches(patches, target, args.budget, free, log=print)
     os.makedirs(args.out, exist_ok=True)
     print(f"{'candidate':24} {'start':>7} {'end':>7} {'renders':>8}  moved most")
@@ -854,7 +889,7 @@ def fit_cli(args):
         print(f"{r['name'][:24]:24} {r['start']:7.2f} {r['end']:7.2f} {r['evals']:8d}  " + "; ".join(r["moved"]))
     best = res[0]
     p = best["patch"]
-    orig = next(q for q in patches if q.get("name") == best["name"])
+    orig = next(q for q in patches if q["name"] == best["name"])
     y = sfx.render(p, seed=0)
     c0, c1 = check(sfx.render(orig, seed=0), SR, target), check(y, SR, target)
     m, _ = doctor.analyze(y, SR)
@@ -863,8 +898,11 @@ def fit_cli(args):
     p = {**p, "name": p["name"] + "_fit",
          "description": (p.get("description", "") + f" Fit to {os.path.basename(args.ref)}: distance "
                          f"{best['start']:.1f} -> {best['end']:.1f}.").strip(),
-         "expect": {**p.get("expect", {}), "ref": os.path.relpath(os.path.abspath(args.ref), os.path.abspath(args.out)).replace(os.sep, "/"),
-                    "ref_distance": math.ceil(dd + 1)}}
+         "expect": {**p.get("expect", {}), "ref": rel.replace(os.sep, "/"), "ref_distance": math.ceil(dd + 1)}}
+    try:
+        sfx.validate(p)
+    except ValueError as ex:
+        sys.exit(f"the fitted patch does not validate ({ex}); nothing written. Fit fewer or other --free numbers.")
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         json.dump(p, f, indent=2)
         f.write("\n")
