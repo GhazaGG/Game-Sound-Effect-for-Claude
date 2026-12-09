@@ -139,6 +139,13 @@ def test_addresses_and_scales():
     assert not any(n.split(".")[-1] in ("freq", "at") for n in names) and len(free) <= 10, names
     chest = [a for a, _ in match.free_params(recipe("chest_knock_wood")[0])]
     assert "0.gain_db" not in chest and "1.gain_db" in chest and "2.gain_db" in chest, chest  # gains relative to layer 0
+    # a whoosh with an air layer and a room: the cap must cut envelope details, not the air's level or the reverb
+    p2 = {**p, "layers": p["layers"] + [{"wave": "noise", "env": {"attack": 0.04, "hold": 0.01, "release": 0.3, "curve": 6},
+                                         "filters": [{"type": "highpass", "cutoff": 6400}], "gain_db": -12}],
+          "master": {**p["master"], "reverb": {"mix": 0.06, "decay": 1.2}}}
+    w = [a for a, _ in match.free_params(p2)]
+    assert {"1.gain_db", "master.reverb.mix", "master.reverb.decay", "0.env.release", "1.env.release"} <= set(w), w
+    assert len(w) == 10, w
 
 
 def test_distance():

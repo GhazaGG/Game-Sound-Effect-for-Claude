@@ -613,40 +613,44 @@ def _kind(patch, addr):
 
 def free_params(patch, names=None):
     """[(address, kind)] fit may change. `names` (addresses) overrides the defaults; the kind follows the last key.
-    Defaults, in this order, at most MAX_FREE: a modes layer's gain_db, strike.hardness, damping; a noise layer's env
-    (attack, hold unless 0, release, curve), each filter's cutoff (a number, or every breakpoint's value) and q, and gain_db;
-    a tick (a noise layer under 20 ms) only its gain_db and first filter cutoff; master.reverb mix and decay, master.highpass.
-    Layer 0's gain_db never: the render is normalized to a loudness, so only the other layers' gains relative to it count.
+    Defaults, at most MAX_FREE, by priority, so the cap cuts details, never the big decisions:
+      1. every layer's gain_db but layer 0's (the render is normalized to a loudness, so only gains relative to layer 0 count)
+      2. master.reverb mix and decay
+      3. shape: a modes layer's strike.hardness and damping; each filter's cutoff (a number, or every breakpoint's
+         value), and q for a band-pass; a tick's (a noise layer under 20 ms) first cutoff
+      4. noise envelopes: release, attack, curve, hold (unless 0), each key across the layers before the next key
+      5. master.highpass
+    An earlier order (each layer's envelope before the next layer's gain) cut a whoosh's air-layer gain and its reverb:
+    both stayed at the draft's guess, and the ear heard the copy as wrong in pitch and too dry.
     Pitch, mode ratios, `at` and breakpoint times are never free: they are measured, and a spectral distance can't find them."""
     if names:
         return [(a, _kind(patch, a)) for a in names]
-    out = []
+    gains, shape, envs = [], [], []
     for i, ly in enumerate(patch["layers"]):
+        if i:
+            gains.append((f"{i}.gain_db", "db"))
         if "modes" in ly:
-            out += [(f"{i}.gain_db", "db"), (f"{i}.strike.hardness", "unit"), (f"{i}.damping", "log")]
+            shape += [(f"{i}.strike.hardness", "unit"), (f"{i}.damping", "log")]
         elif ly.get("wave") == "noise":
             env = ly.get("env", {})
             flts = ly.get("filters", [])
             if sum(env.get(k, DEFAULTS[k]) for k in ("attack", "hold", "release")) < 0.02:  # a tick: there? how bright?
-                out.append((f"{i}.gain_db", "db"))
                 if flts and not isinstance(flts[0]["cutoff"], list):
-                    out.append((f"{i}.filters.0.cutoff", "log"))
+                    shape.append((f"{i}.filters.0.cutoff", "log"))
                 continue
-            out += [(f"{i}.env.{k}", "log") for k in ("attack", "hold", "release", "curve") if k != "hold" or env.get("hold")]
             for j, flt in enumerate(flts):
                 c = flt["cutoff"]
-                out += [(f"{i}.filters.{j}.cutoff.{k}", "log") for k in range(len(c))] if isinstance(c, list) else \
-                       [(f"{i}.filters.{j}.cutoff", "log")]
-                out.append((f"{i}.filters.{j}.q", "log"))
-            out.append((f"{i}.gain_db", "db"))
-    # the render is normalized to a loudness and the distance matches levels: only gains relative to layer 0 matter
-    out = [p for p in out if p[0] != "0.gain_db"]
+                shape += [(f"{i}.filters.{j}.cutoff.{k}", "log") for k in range(len(c))] if isinstance(c, list) else \
+                         [(f"{i}.filters.{j}.cutoff", "log")]
+                if flt.get("type") == "bandpass":  # q sets a band-pass's width; on a low/high-pass only a small bump
+                    shape.append((f"{i}.filters.{j}.q", "log"))
+            envs.append((i, env))
+    env_keys = [(f"{i}.env.{k}", "log") for k in ("release", "attack", "curve", "hold") for i, env in envs
+                if k != "hold" or env.get("hold")]
     master = patch.get("master", {})
-    if "reverb" in master:
-        out += [("master.reverb.mix", "unit"), ("master.reverb.decay", "log")]
-    if "highpass" in master:
-        out.append(("master.highpass", "log"))
-    return out[:MAX_FREE]
+    rv = [("master.reverb.mix", "unit"), ("master.reverb.decay", "log")] if "reverb" in master else []
+    hp = [("master.highpass", "log")] if "highpass" in master else []
+    return (gains + rv + shape + env_keys + hp)[:MAX_FREE]
 
 
 def _quick_m(x, sr):
