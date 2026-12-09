@@ -460,6 +460,173 @@ def _residual(x, sr, patch):
     return doctor.band_gaps(doctor.avg_spectrum(y), SR, doctor.avg_spectrum(x), sr, len(x) / sr)
 
 
+# ---------------------------------------------------------------- fit: parameters, distance
+
+# defaults for keys a patch may leave out (sfx's own defaults)
+DEFAULTS = {"gain_db": 0.0, "hardness": 0.5, "damping": 1.0, "q": 0.707, "curve": 2.0, "attack": 0.002, "release": 0.1,
+            "hold": 0.0, "mix": 0.15, "highpass": 40.0}
+MAX_FREE = 10
+
+
+def _keys(addr):
+    return [int(k) if k.isdigit() else k for k in addr.split(".")]
+
+
+def get(patch, addr):
+    """The number at a dot address: "1.filters.0.q", "0.env.release", "master.reverb.mix"; a leading integer is a layer.
+    "0.filters.0.cutoff.2" is breakpoint 2's value. A missing key gives sfx's default."""
+    keys = _keys(addr)
+    o = patch["layers"] if isinstance(keys[0], int) else patch
+    for k in keys[:-1]:
+        o = o[k] if (isinstance(o, list) or k in o) else {}
+    v = o[keys[-1]] if (isinstance(o, list) and keys[-1] < len(o)) or (isinstance(o, dict) and keys[-1] in o) else DEFAULTS.get(keys[-1])
+    return v[1] if isinstance(v, list) else v
+
+
+def put(patch, addr, value):
+    """A copy of the patch with that number set (missing dicts and keys are made)."""
+    out = copy.deepcopy(patch)
+    keys = _keys(addr)
+    o = out["layers"] if isinstance(keys[0], int) else out
+    for k in keys[:-1]:
+        if isinstance(o, dict) and k not in o:
+            o[k] = {}
+        o = o[k]
+    if isinstance(o, list) and isinstance(o[keys[-1]], list):
+        o[keys[-1]][1] = value
+    else:
+        o[keys[-1]] = value
+    return out
+
+
+def encode(x, kind, x0):
+    """A value -> u in [0, 1]. log: x0 / 4 .. x0 * 4 (u 0.5 = x0); db: x0 +- 12 dB; unit: the value itself."""
+    if kind == "log":
+        return 0.5 + math.log(max(x, EPS) / max(x0, EPS)) / math.log(4) / 2
+    if kind == "db":
+        return 0.5 + (x - x0) / 24
+    return x
+
+
+def decode(u, kind, x0):
+    if kind == "log":
+        return x0 * 4 ** (2 * u - 1)
+    if kind == "db":
+        return x0 + 24 * (u - 0.5)
+    return u
+
+
+def free_params(patch, names=None):
+    """[(address, kind)] fit may change. `names` (addresses) overrides the defaults; the kind follows the last key.
+    Defaults, in this order, at most MAX_FREE: a modes layer's gain_db, strike.hardness, damping; a noise layer's env
+    (attack, hold unless 0, release, curve), each filter's cutoff (a number, or every breakpoint's value) and q, and gain_db;
+    a tick (a noise layer under 20 ms) only its gain_db and first filter cutoff; master.reverb mix and decay, master.highpass.
+    Layer 0's gain_db never: the render is normalized to a loudness, so only the other layers' gains relative to it count.
+    Pitch, mode ratios, `at` and breakpoint times are never free: they are measured, and a spectral distance can't find them."""
+    kinds = {"gain_db": "db", "hardness": "unit", "mix": "unit"}
+    if names:
+        return [(a, kinds.get(_keys(a)[-1], "log")) for a in names]
+    out = []
+    for i, ly in enumerate(patch["layers"]):
+        if "modes" in ly:
+            out += [(f"{i}.strike.hardness", "unit"), (f"{i}.damping", "log")]
+        elif ly.get("wave") == "noise":
+            env = ly.get("env", {})
+            flts = ly.get("filters", [])
+            if sum(env.get(k, 0) for k in ("attack", "hold", "release")) < 0.02:  # a tick: is it there, how bright
+                out.append((f"{i}.gain_db", "db"))
+                if flts and not isinstance(flts[0]["cutoff"], list):
+                    out.append((f"{i}.filters.0.cutoff", "log"))
+                continue
+            out += [(f"{i}.env.{k}", "log") for k in ("attack", "hold", "release", "curve") if k != "hold" or env.get("hold")]
+            for j, flt in enumerate(flts):
+                c = flt["cutoff"]
+                out += [(f"{i}.filters.{j}.cutoff.{k}", "log") for k in range(len(c))] if isinstance(c, list) else \
+                       [(f"{i}.filters.{j}.cutoff", "log")]
+                out.append((f"{i}.filters.{j}.q", "log"))
+            out.append((f"{i}.gain_db", "db"))
+    # the render is normalized to a loudness and the distance matches levels: only gains relative to layer 0 matter
+    out = [p for p in out if p[0] != "0.gain_db"]
+    master = patch.get("master", {})
+    if "reverb" in master:
+        out += [("master.reverb.mix", "unit"), ("master.reverb.decay", "log")]
+    if "highpass" in master:
+        out.append(("master.highpass", "log"))
+    return out[:MAX_FREE]
+
+
+def _quick_m(x, sr):
+    """The doctor metrics ref_compare reads, without the pitch track (pitch is locked during a fit)."""
+    peak = max((abs(v) for v in x), default=0.0) or EPS
+    n = len(x)
+    m = {"duration": n / sr,
+         "lead_ms": 1000 * next((i for i, v in enumerate(x) if abs(v) > peak * 0.01), 0) / sr,
+         "tail_ms": 1000 * (n - 1 - max((i for i, v in enumerate(x) if abs(v) > peak * 1e-3), default=n - 1)) / sr}
+    m.update(doctor.envelope_stats(x, sr))
+    return m
+
+
+def _band_rows(x, sr, hop_s=0.02):
+    """1/3-octave band levels (dB) in 20 ms frames from the first onset."""
+    t0 = (onsets(x, sr) or [0.0])[0]
+    a = max(0, int((t0 - 0.01) * sr))
+    times, mags = frames(x[a:], sr, 1024, int(hop_s * sr))
+    bands = _bands(sr, 1024)
+    return [band_db(mg, bands) for mg in mags]
+
+
+def band_time_gap(rows, ref_rows):
+    """RMS dB gap over bands x frames (both from their first onset), level-matched by the median gap; a frame missing on
+    one side counts at 50 dB under the loudest; cells under that floor on both sides are skipped; gaps clipped at +-20."""
+    top = max(max(r) for r in rows + ref_rows)
+    floor = top - 50
+    nb = len(rows[0])
+    pad = [floor] * nb
+    diffs = []
+    for i in range(max(len(rows), len(ref_rows))):
+        a = rows[i] if i < len(rows) else pad
+        b = ref_rows[i] if i < len(ref_rows) else pad
+        diffs += [max(va, floor) - max(vb, floor) for va, vb in zip(a, b) if va > floor or vb > floor]
+    if not diffs:
+        return 0.0
+    mid = doctor.median(diffs)
+    return math.sqrt(sum(max(-20, min(20, d - mid)) ** 2 for d in diffs) / len(diffs))
+
+
+def _spectra(x):
+    return {n: doctor.avg_spectrum(x, size=n) for n in (256, 1024, 4096)}
+
+
+def check(x, sr, target):
+    """Check metric, never optimized: mean over FFT sizes 256 / 1024 / 4096 of the RMS dB gap between average spectra
+    (50 Hz - 16 kHz, level-matched by the median, clipped at +-30)."""
+    out = []
+    for n, ref in target.spectra.items():
+        mine = doctor.avg_spectrum(x, size=n)
+        df = sr / n
+        d = [10 * math.log10((a + EPS) / (b + EPS)) for k, (a, b) in enumerate(zip(mine, ref)) if 50 <= k * df <= 16000]
+        mid = doctor.median(d)
+        out.append(math.sqrt(sum(max(-30, min(30, v - mid)) ** 2 for v in d) / len(d)))
+    return sum(out) / len(out)
+
+
+class Target:
+    """The example, measured once: what distance() and check() compare every render with."""
+
+    def __init__(self, x, sr, path="example"):
+        self.x, self.sr, self.path = x, sr, path
+        self.ref = {"path": path, "sr": sr, "m": _quick_m(x, sr), "power": doctor.avg_spectrum(x)}
+        self.rows = _band_rows(x, sr)
+        self.spectra = _spectra(x)
+
+
+def distance(x, sr, target):
+    """What fit minimizes: doctor's ref distance (1/3-octave average spectrum, decay, attack, length, hits) plus the
+    time-aligned band gap / 3 (an average spectrum can't see a sweep's direction; this can)."""
+    _, d, _ = doctor.ref_compare(x, sr, _quick_m(x, sr), target.ref)
+    return d + band_time_gap(_band_rows(x, sr), target.rows) / 3
+
+
 def load(path):
     """The example as mono samples at sfx.SR (any rate or format the doctor reads)."""
     try:

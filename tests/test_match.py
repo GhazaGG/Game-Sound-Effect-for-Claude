@@ -123,6 +123,31 @@ def test_analyze_draft():
     assert all(isinstance(line, str) for line in w["lines"]) and any("[" in line for line in w["lines"])
 
 
+def test_addresses_and_scales():
+    p, _ = recipe("whoosh_swing")
+    assert match.get(p, "0.filters.0.cutoff.1") == 2000
+    q = match.put(p, "0.filters.0.cutoff.1", 1500)
+    assert match.get(q, "0.filters.0.cutoff.1") == 1500 and match.get(p, "0.filters.0.cutoff.1") == 2000
+    assert match.get(match.put(p, "0.strike.hardness", 0.3), "0.strike.hardness") == 0.3  # missing keys are made
+    for kind, x0 in (("log", 0.12), ("db", -6.0), ("unit", 0.4)):
+        u = match.encode(x0 * 1.3 if kind != "db" else x0 + 3, kind, x0)
+        assert abs(match.decode(u, kind, x0) - (x0 * 1.3 if kind != "db" else x0 + 3)) < 1e-9
+    free = match.free_params(p)
+    names = [a for a, _ in free]
+    assert "0.filters.0.q" in names and "0.filters.0.cutoff.1" in names, names
+    assert not any(n.split(".")[-1] in ("freq", "at") for n in names) and len(free) <= 10, names
+
+
+def test_distance():
+    p, x = recipe("whoosh_swing")
+    t = match.Target(x, SR)
+    assert match.distance(x, SR, t) < 1, match.distance(x, SR, t)
+    import sfx
+    y = sfx.render(match.put(p, "0.env.release", 0.36))
+    assert match.distance(y, SR, t) > match.distance(x, SR, t) + 1
+    assert match.check(x, SR, t) < 1 and match.check(y, SR, t) > match.check(x, SR, t)
+
+
 if __name__ == "__main__":
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for name, fn in tests:
