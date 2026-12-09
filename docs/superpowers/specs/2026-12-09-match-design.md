@@ -79,6 +79,33 @@ Analysing one file the user has, at run time, to write a new patch is what a des
 - **Real examples**: a handful of CC0 impacts and whooshes from Freesound, kept outside the repo, analysed and fitted; results reported, not asserted.
 - **Ear check**: `review.py` page with each example next to its fit; the user scores, 7+ passes.
 
+## Benchmark
+
+`tests/bench_match.py`, 3 seeds per recipe, 150 renders, the start is analyze's draft with no hand-written structure. The
+**floor** is the true patch rendered with fit's noise seed: noise alone keeps it above 0, so a fit is judged by its gap
+to the floor. Distances are fit's (doctor ref distance + band term / 3); medians.
+
+| recipe | floor | draft | after fit | within 1 of floor |
+|---|---|---|---|---|
+| whoosh_swing | 3.2 | 5.0 | 2.90 | 3/3, in about 12 renders |
+| glass_clink | 1.8 | 3.8 | 3.41 | 1/3 |
+| chest_knock_wood | 2.0 | 7.1 | 5.65 | 0/3: a boom and a board merged into one modes layer |
+| metal_drop | 4.6 | 27 | 14.6 | 0/3: seven bounces at falling levels, `at` holds times only |
+
+- **Optimizer:** Nelder-Mead and a diagonal CMA-ES tied on the struck objects (within 0.2); on whoosh_swing CMA-ES stalled
+  (3.86, two runs stopped without a gain) and Nelder-Mead reached the floor. Nelder-Mead ships; CMA-ES was deleted.
+- **What moved the numbers was analysis, not search:** the draft's modes first counted the strike's darkening twice
+  (measured levels already hold it): fixing that took glass_clink's draft from 11 to 3.8.
+- **Re-centring** a range when the best ends at its edge was neutral on round trips (within seed noise) and helped 3 of 5
+  CC0 recordings a little; it stays.
+- What is left on chest and metal_drop is structure (layers), the part Claude writes as candidates.
+
+**CC0 recordings** (Freesound previews, kept outside the repo; two candidates each, written from the breakdown, 200
+renders): doctor ref distance after fit: staff swing 3.6, wood knock 8.7 (with a body layer added from the residual),
+whoosh 8.1, pan lid 10.7, glass tap 11.3 (its two hits split into two layers by level). As every sound-matching paper
+found, real recordings match far worse than round trips; the struck/swept split, the 60 Hz floor and the re-centring
+came from these five. Ear check: pending.
+
 ## Docs
 
 SKILL.md: "Matching an example sound" becomes analyse -> candidates -> fit -> ear, with how to read the breakdown, when to write 2-3 candidates, and the limits (synth-only sounds, round trips beat real recordings).
