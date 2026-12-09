@@ -385,6 +385,23 @@ def _ranges(flags, times, hop_s):
     return out
 
 
+def _whistle(trk, pr, act, x, sr):
+    """(Hz, start s, end s, dB vs the loudest track) of a swept sound's steady tone, or None. Needs a tonal sound
+    (median peak prominence over the active frames 15 dB+: band-passed noise sits near 10) and a track of 100 ms+
+    within 12 dB of the loudest; the longest such track. Found on a CC0 sword whoosh (473 Hz): a draft without it
+    scored 6/10 by ear, a candidate with a narrow band-pass at that tone 10/10."""
+    proms = sorted(p for p, a in zip(pr, act) if a)
+    if not proms or proms[len(proms) // 2] < 15 or not trk:
+        return None
+    hop = doctor.envelope_stats(x, sr)["decay_ms"] < 250 and 128 / sr or 512 / sr  # tracks()'s own hop
+    top = max(q["db"] for q in trk)
+    long = [q for q in trk if q["f"] >= 60 and q["n"] * hop >= 0.1 and q["db"] >= top - 12]
+    if not long:
+        return None
+    q = max(long, key=lambda q: q["n"])
+    return q["f"], q["start"], min(len(x) / sr, q["start"] + q["n"] * hop), q["db"] - top
+
+
 IMPULSIVE_MS = 15  # attack at or under this = a struck object (modes); over = a swept or blown sound (noise band)
 
 
@@ -405,7 +422,6 @@ def analyze(x, sr):
     # for 25-90 ms. A swung object's whistle is tonal and can pass every per-track mode test, the attack can't.
     impulsive = m["attack_ms"] <= IMPULSIVE_MS
     f0, modes = modes_from_tracks(trk) if impulsive and sum(tonal) >= 3 else (None, [])
-    gliding = [q for q in trk if q["t60"] is not None and not struck(q) and q["f"] >= 60 and trk and q["db"] > trk[0]["db"] - 30]
     mat = closest_material(f0, modes) if modes else None
     start = hits[0] if hits else 0.0
     ring = max((t for _, _, t in modes), default=0.0)
@@ -475,10 +491,12 @@ def analyze(x, sr):
         lines.append(f"closest material: {name} ({hit}/{tot} of its ratios found, explains {told}/{len(modes)} measured "
                      f"modes), d~{d:.0f} vs {sfx.MATERIALS[name][1]}"
                      + ("" if ok else "; no table fits well: keep the measured modes list") + f"  [{'medium' if ok else 'low'}]")
-    if gliding and not modes:
-        lo, hi = min(q["f"] for q in gliding), max(q["f"] for q in gliding)
-        lines.append(f"tonal parts: {len(gliding)} short tracks at {lo:.0f}-{hi:.0f} Hz, not modes (a swung object's "
-                     "whistle; the band-pass below follows it)  [medium]")
+    whistle = _whistle(trk, pr, act, x, sr) if not modes else None
+    if whistle:
+        f, t0, t1, rel = whistle
+        lines.append(f"whistle: a steady tone at ~{f:.0f} Hz, {t0 * 1000:.0f}-{t1 * 1000:.0f} ms, {rel:+.0f} dB vs the "
+                     "loudest track. A swung object's aeolian tone: the ear hears it as the sound's pitch. Try a candidate "
+                     f"with a narrow band-pass noise layer (q 6-10) at {f:.0f} Hz on that span; fit picks  [medium]")
     if band:
         lines.append(f"noise: {band['type']}, cutoff " + " -> ".join(f"{hz} Hz@{t * 1000:.0f}ms" for t, hz in band["cutoff"])
                      + f", q {band['q']}  [medium]")

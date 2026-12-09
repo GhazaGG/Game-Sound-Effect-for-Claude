@@ -122,6 +122,12 @@ def test_analyze_draft():
     assert not any("modes" in ly for ly in w["draft"]["layers"]), w["draft"]
     assert any(ly.get("wave") == "noise" and ly["filters"][0]["type"] == "bandpass" for ly in w["draft"]["layers"])
     assert all(isinstance(line, str) for line in w["lines"]) and any("[" in line for line in w["lines"])
+    assert not any(line.startswith("whistle") for line in w["lines"]), w["lines"]  # band-passed noise has no whistle
+    tone = render([{"wave": "sine", "freq": 480, "env": {"attack": 0.05, "hold": 0.15, "release": 0.1}},  # a swing's tone
+                   {"wave": "noise", "env": {"attack": 0.05, "hold": 0.1, "release": 0.15},
+                    "filters": [{"type": "bandpass", "cutoff": 900, "q": 1}], "gain_db": -6}])
+    lines = [line for line in match.analyze(tone, SR)["lines"] if line.startswith("whistle")]
+    assert lines and "~4" in lines[0], match.analyze(tone, SR)["lines"]  # ~470-490 Hz
 
 
 def test_addresses_and_scales():
