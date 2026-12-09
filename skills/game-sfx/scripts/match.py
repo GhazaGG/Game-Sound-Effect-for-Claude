@@ -66,7 +66,8 @@ def _line(ts, ys):
 
 def tracks(x, sr, size=None, hop=None, floor_db=60):
     """Sinusoidal partial tracks (McAulay-Quatieri style), strongest first:
-    [{"f": Hz (median), "db": peak level dB, "t60": s, "n": frames, "start": s}, ...].
+    [{"f": Hz (median), "db": peak level dB, "t60": s, "n": frames, "start": s, "rise": start to peak s,
+      "spread": max / min frequency - 1}, ...].
     A peak must be the largest bin within +-2 bins (Hann side lobes sit 2.5 bins out, next to the main lobe), within `floor_db` of the loudest
     frame, and is refined by parabolic interpolation on dB. Peaks link to the nearest live track within 3%;
     tracks shorter than 3 frames (noise, the strike's click) are dropped. T60 is a line fit to dB over the track after its
@@ -121,7 +122,8 @@ def tracks(x, sr, size=None, hop=None, floor_db=60):
             if slope < 0:
                 t60 = min(-60 / slope, 4 * len(x) / sr)
         fs = sorted(p[1] for p in tr)
-        out.append({"f": fs[len(fs) // 2], "db": lvls[ip], "t60": t60, "n": len(tr), "start": tr[0][3]})
+        out.append({"f": fs[len(fs) // 2], "db": lvls[ip], "t60": t60, "n": len(tr), "start": tr[0][3],
+                    "rise": tr[ip][3] - tr[0][3], "spread": fs[-1] / fs[0] - 1})
     # one mode can break into pieces (a beat, a dip): keep the strongest piece within 1%
     out.sort(key=lambda q: -q["db"])
     kept = []
@@ -131,21 +133,29 @@ def tracks(x, sr, size=None, hop=None, floor_db=60):
     return kept
 
 
+def struck(q):
+    """A mode of a struck object: it rings (has a T60), peaks within 40 ms of its start and holds its frequency (2%).
+    A swung stick's aeolian whistle is tonal too, but it swells and glides with the speed, so it breaks into many short
+    tracks that rise slowly: those are not modes. Under 60 Hz is rumble or handling noise in a recording."""
+    return q["t60"] and q["rise"] <= 0.04 and q["spread"] <= 0.02 and q["f"] >= 60
+
+
 def modes_from_tracks(trks, span_db=40, max_modes=12):
-    """-> (f0 Hz, [[ratio, gain_db, T60 s], ...]) for sfx's `modes` key. f0 is the lowest track within 20 dB of the
-    strongest; modes are the tracks with a T60 within `span_db` of the strongest, at or above f0."""
-    rung = [q for q in trks if q["t60"]]
+    """-> (f0 Hz, [[ratio, gain_db, T60 s], ...]) for sfx's `modes` key, from the struck tracks only. f0 is the lowest
+    within 20 dB of the strongest; modes are those within `span_db` of the strongest, at or above f0 (f0 always kept)."""
+    rung = [q for q in trks if struck(q)]
     if not rung:
         return None, []
     loud = rung[0]["db"]
     base = min((q for q in rung if q["db"] > loud - 20), key=lambda q: q["f"])
-    sel = [q for q in rung if q["db"] > loud - span_db and q["f"] >= base["f"] * 0.99]
-    sel = sorted(sorted(sel, key=lambda q: -q["db"])[:max_modes], key=lambda q: q["f"])
+    sel = [q for q in rung if q["db"] > loud - span_db and q["f"] > base["f"] * 1.01]
+    sel = sorted([base] + sorted(sel, key=lambda q: -q["db"])[:max_modes - 1], key=lambda q: q["f"])
     return base["f"], [[round(q["f"] / base["f"], 3), round(q["db"] - base["db"], 1), round(q["t60"], 3)] for q in sel]
 
 
 def closest_material(f0, modes):
-    """-> (name, ratios matched, ratios checked, measured d). A table ratio matches when a measured mode lies within 2%;
+    """-> (name, ratios matched, ratios checked, measured d, measured modes the table explains). A table ratio matches
+    when a measured mode lies within 2%;
     only table ratios up to the highest measured one count. The decay constant d = T60 * f / 6.91 (see sfx.MATERIALS)
     separates tables with the same ratios (metal_bar vs plastic, glass vs ceramic): 0.15 off per decade of d."""
     ds = sorted(t * f0 * r / 6.91 for r, _, t in modes)
@@ -159,8 +169,8 @@ def closest_material(f0, modes):
         extra = sum(not any(abs(m[0] / r - 1) < 0.02 for r in ratios) for m in modes)
         score = hit / len(rs) - extra / len(modes) - 0.15 * abs(math.log10(max(d, EPS) / dm))
         if best is None or score > best[0]:
-            best = (score, name, hit, len(rs))
-    return best[1], best[2], best[3], d
+            best = (score, name, hit, len(rs), len(modes) - extra)
+    return best[1], best[2], best[3], d, best[4]
 
 
 # ---------------------------------------------------------------- analysis: noise band -> band-pass sweep, envelope
@@ -354,6 +364,9 @@ def _ranges(flags, times, hop_s):
     return out
 
 
+IMPULSIVE_MS = 15  # attack at or under this = a struck object (modes); over = a swept or blown sound (noise band)
+
+
 def analyze(x, sr):
     """The breakdown of a sound at sfx.SR: a dict with hits, tonal / noise ranges, modes, material, noise band,
     env, reverb, a draft patch and the report lines (each with a confidence)."""
@@ -367,12 +380,17 @@ def analyze(x, sr):
     tonal = [a and p >= 18 for a, p in zip(act, pr)]
     noisy = [a and p < 12 for a, p in zip(act, pr)]
     trk = tracks(x, sr)
-    f0, modes = modes_from_tracks(trk) if sum(tonal) >= 3 else (None, [])
+    # Struck or swept? Calibrated on CC0 recordings and the recipes: impacts reach their peak in 0-5 ms, whooshes swell
+    # for 25-90 ms. A swung object's whistle is tonal and can pass every per-track mode test, the attack can't.
+    impulsive = m["attack_ms"] <= IMPULSIVE_MS
+    f0, modes = modes_from_tracks(trk) if impulsive and sum(tonal) >= 3 else (None, [])
+    gliding = [q for q in trk if q["t60"] is not None and not struck(q) and q["f"] >= 60 and trk and q["db"] > trk[0]["db"] - 30]
     mat = closest_material(f0, modes) if modes else None
     start = hits[0] if hits else 0.0
     ring = max((t for _, _, t in modes), default=0.0)
     rv, tail = reverb_fit(x, sr, hits[-1] if len(hits) > 1 else start, ring)
-    long_noise = sum(noisy) * hop_s >= 0.035
+    # no struck modes: a whoosh (its tonal parts, if any, glide with the band); with modes, only a long noise part
+    long_noise = (not modes and m["duration"] >= 0.05) or sum(noisy) * hop_s >= 0.035
     band = noise_band(x, sr, t0=start) if long_noise else None
     env = env_from(x, sr) if long_noise else None
 
@@ -404,6 +422,9 @@ def analyze(x, sr):
     if len(hits) > 2:
         g = [b - a for a, b in zip(hits, hits[1:])]
         gap_txt = f" (gaps x{(g[-1] / g[0]) ** (1 / (len(g) - 1)):.2f} each)" if g[0] > 0 else ""
+    lines.append(f"onset: {'impulsive' if impulsive else 'gradual'} (attack {m['attack_ms']:.0f} ms, "
+                 f"{'at or under' if impulsive else 'over'} {IMPULSIVE_MS}) -> "
+                 + ("a struck object: modes" if impulsive else "swept or blown: a noise band, no modes") + "  [medium]")
     lines.append(f"hits: {len(hits)} at " + ", ".join(f"{t * 1000:.0f}" for t in hits[:12]) + f" ms{gap_txt}  [high]")
     tr, nr = _ranges(tonal, times, hop_s), _ranges(noisy, times, hop_s)
     lines.append("tonal " + (", ".join(f"{a}-{b}" for a, b in tr[:6]) + " ms" if tr else "none")
@@ -413,10 +434,15 @@ def analyze(x, sr):
         lines.append(f"modes: {f0:.1f} Hz x [" + ", ".join(f"{r:g}" for r, _, _ in modes) + "], T60 "
                      + ", ".join(f"{t:.2f}" for _, _, t in modes) + f" s, levels " +
                      ", ".join(f"{g:+.0f}" for _, g, _ in modes) + f" dB  [{conf}]")
-        name, hit, tot, d = mat
-        ok = tot and hit / tot >= 0.75
-        lines.append(f"closest material: {name} ({hit}/{tot} ratios within 2%), d~{d:.0f} vs {sfx.MATERIALS[name][1]}"
+        name, hit, tot, d, told = mat
+        ok = tot and hit / tot >= 0.75 and told / len(modes) >= 0.5
+        lines.append(f"closest material: {name} ({hit}/{tot} of its ratios found, explains {told}/{len(modes)} measured "
+                     f"modes), d~{d:.0f} vs {sfx.MATERIALS[name][1]}"
                      + ("" if ok else "; no table fits well: keep the measured modes list") + f"  [{'medium' if ok else 'low'}]")
+    if gliding and not modes:
+        lo, hi = min(q["f"] for q in gliding), max(q["f"] for q in gliding)
+        lines.append(f"tonal parts: {len(gliding)} short tracks at {lo:.0f}-{hi:.0f} Hz, not modes (a swung object's "
+                     "whistle; the band-pass below follows it)  [medium]")
     if band:
         lines.append(f"noise: {band['type']}, cutoff " + " -> ".join(f"{hz} Hz@{t * 1000:.0f}ms" for t, hz in band["cutoff"])
                      + f", q {band['q']}  [medium]")
