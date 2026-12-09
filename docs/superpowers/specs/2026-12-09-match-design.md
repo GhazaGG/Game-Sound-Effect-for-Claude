@@ -1,0 +1,84 @@
+# Match an example sound: analyse, then fit
+
+Date: 2026-12-09 · Branch: `v0.8/match`
+
+## Goal
+
+"Make it like this." The user gives an example sound. The skill measures how the example is built and turns that into a draft patch. Then it tunes the patch's numbers until the render is close to the example.
+
+Today SKILL.md's "Matching an example sound" is manual: render, read the `doctor --ref` line, edit, repeat. This automates both halves.
+
+Scope of v1 is **struck objects (modes) and whooshes (swept band-passed noise)**: the families that are measurable and that the synth can actually make. Foley that the synth cannot make (footsteps, cloth, water) stays with samples.
+
+The example is only read locally. Its audio is never stored in the repo, embedded in output, or used to train anything. The output is a new patch, not a copy (see "Licensing").
+
+## What the research found (and what it changed)
+
+Three research passes (DSP analysis methods, sound matching, how sound designers deconstruct SFX) set these rules:
+
+1. **Measure what can be measured; search only the rest.** Spectral distances have flat plateaus and false minima along pitch, so frequency cannot be found by a search over a spectral loss (Turian & Henry 2020, arXiv:2012.04572; Hayes et al. 2023, arXiv:2210.14476; Hayes et al. DDSP review 2024). Pitch, mode frequencies, hit times and length are measured and locked.
+2. **The LLM picks the structure, the optimizer tunes the numbers.** An optimizer started from an LLM's guess beat an LLM re-prompted to nudge numbers in 9 of 10 cases (InstructFX2FX, DAFx 2026, arXiv:2606.22005). Claude reads the analysis and writes 1-3 candidate patches; `fit` tunes them.
+3. **Few parameters, one good start.** Fitting more than about 10 parameters pushed free ones to useless extremes, multi-start was 29% worse than one well-started run at a fixed budget, and 90% of the gain came in the first 10% of evaluations (Instrumental, arXiv:2603.15905).
+4. **No optimizer is known to win at 100-400 evaluations**: CMA-ES and GA results disagree between studies with different budgets (Hagiwara 2022; Instrumental 2026). We benchmark on our own round trips and ship one.
+5. **Verify with a metric you did not optimize**, so the optimizer cannot game the distance.
+6. **Expect modest success outside the synth's own sounds.** The best published sound matcher matched closely in about 25% of DX7 cases (Yee-King 2018), and real recordings do worse than round trips in every paper. Short, percussive sounds go best (Synplant 2 reviews), which suits SFX.
+7. **Struck objects are modal.** Cook's "parametric sampling": find the modes and their decays, the rest is excitation and residual. Our `modes` key already takes an explicit `[[ratio, gain_db, T60], ...]` list, so measured modes go into the patch as they are.
+8. **Nobody explains.** Synplant Genopatch, MicroMusic and Serum resynthesis output opaque presets. A readable layered breakdown with confidences is the part no tool gives.
+
+## Design
+
+One new script, `skills/game-sfx/scripts/match.py`, stdlib only like the rest. It imports `doctor` (decoding, FFT, envelope stats, pitch track, 1/3-octave bands, ref distance, PNG) and `sfx` (validate, render, materials).
+
+### Flow
+
+```
+match.py analyze example.wav [--png] [--json out.json]
+  -> breakdown (text) + draft patch hints; PNG with partial tracks drawn on
+Claude reads it, writes 1-3 candidate patches (e.g. metal_plate vs metal_bar)
+match.py fit a.json [b.json ...] --ref example.wav [--budget 200] [--free a,b,c] [-o DIR]
+  -> <name>_fit.json, distance history, check metric
+review.py: example next to the fit -> the user's ear (ship at 7+)
+```
+
+### `analyze`
+
+Every line carries a confidence (high / medium / low) and the evidence for it.
+
+1. **Timeline.** Onsets from spectral flux, per 1/3-octave band, so a transient in a new band reads as a new layer. Hit times (ms) and the ratio between gaps; attack / body / tail phases.
+2. **Tonal vs noise** per frame from spectral flatness: e.g. "noise 0-3 ms per hit, tonal 3-900 ms".
+3. **Partial tracker** (the core for struck objects): FFT peaks refined by parabolic interpolation on dB magnitude, linked frame to frame by nearest frequency, tracks under 3 frames dropped. Per track: frequency, start level, T60 from a line fit to log magnitude. Output as a `modes` list `[[ratio, gain_db, T60], ...]` relative to the lowest strong track. The ratios are also compared with our own `MATERIALS` tables to name the closest material (how many ratios fall within 1-2%) and the decay constant `d = T60 * f / 6.91`. Two tracks a few Hz apart are reported as a beating pair.
+4. **Noise layer** (the core for whooshes): per frame, the peak band and centroid of the smoothed spectrum become a few-point `cutoff` curve; the -3 dB width around the peak gives `q`; the shape of the plateau gives the filter type (low / band / high). The RMS envelope gives `env` (attack, hold, release, curve).
+5. **Reverb**: Schroeder backward integration after the last onset, fitted with one and two slopes; reverb is reported only when the knee is clear (second slope at least 2x longer).
+6. **Residual**: energy per band and time that the found layers do not explain, said plainly ("+6 dB at 80-200 Hz in 0-60 ms: a thump layer?").
+
+Not in v1: FM, ring, drive, bitcrush, vibrato, doppler detection, ESPRIT, full HPSS. They are outside the struck/whoosh scope or unreliable per the research.
+
+### `fit`
+
+- **Free parameters** are addresses into the patch (`0.env.release`, `1.filters.0.q`, `1.filters.0.cutoff.2` for a curve point's value) with the scale `mutate_patch` already uses: log for frequencies, times, cutoffs, q; dB for gains; clamped 0..1 for hardness and similar. Defaults:
+  - modes layer: `gain_db`, `strike.hardness`, `damping`
+  - noise layer: `env.attack`, `env.hold`, `env.release`, `env.curve`, each `cutoff` point's value (not its time), `q`, `gain_db`
+  - `master.reverb.mix` and `.decay` when the patch has a reverb
+  - At most 10; above that the first 10 in this order are fitted and the rest named in the output. `--free` overrides the defaults.
+- **Locked**: `freq`, mode ratios, `at`, hit times, duration, every non-number. The noise seed is fixed during a fit, so the same patch always gets the same distance.
+- **Distance (optimized)**: the doctor's `ref_compare` distance (1/3-octave average spectrum gap, plus decay / attack / length / hit penalties) plus a new time-aligned term: 1/3-octave band levels in 20 ms frames from the first onset, level-matched, RMS dB gap. Averages cannot see motion (a whoosh that sweeps up and back has nearly the same average as one that only rises); this term can.
+- **Check metric (reported, not optimized)**: log-spectral distance at three FFT sizes. If the distance fell but the check rose, `fit` warns.
+- **Optimizer**: parameters normalized to [0,1]. Candidates are a diagonal CMA-ES (population 8, step 0.15) and Nelder-Mead. The round-trip benchmark below picks one; the other is deleted. With several candidate patches, successive halving: about 30 evaluations each, the best gets the rest. Stop at the budget (default 200) or after 40 evaluations without improvement.
+- **Output**: `<name>_fit.json` with `expect.ref` / `expect.ref_distance` pinned (the existing `--ref` workflow), the description extended with "fit to <file>: distance A -> B"; a table per candidate (start and end distance, evaluations, the parameters that moved most); a time estimate printed before starting.
+
+### Licensing
+
+Analysing one file the user has, at run time, to write a new patch is what a designer does with a reference by ear (US 17 U.S.C. §114(b) protects the recorded sounds themselves, not an imitation). Some libraries forbid AI/ML training (Sonniss GDC bundle, BOOM Library): this is not training, but the output never contains or ships the example's audio, and SKILL.md tells the agent to prefer CC0 examples and to note the example's licence.
+
+## Tests
+
+- `tests/test_match.py`, runnable as `python tests/test_match.py`:
+  - analysis on known signals: one mode at 700 Hz with T60 0.5 s is found within 1% / 15%; a `metal_bar` render is named metal_bar; a band-pass noise sweep 300 -> 2000 -> 500 Hz gives a cutoff curve within a factor 1.5 at each point; known hit times within 10 ms; a dry sound reports no reverb.
+  - fit: a patch whose release and gain were moved away from a known target gets back to within the doctor's "close" distance (3) in its budget; locked parameters never change; the fixed seed gives the same distance twice.
+- **Round-trip benchmark** (`tests/bench_match.py`, run by hand, not in CI): targets are `metal_drop`, `glass_clink`, `chest_knock_wood` and `whoosh_swing` mutated (`mutate_patch`, amount 0.3, 5 seeds each); the start is the analysis draft. Reported per family and optimizer: median final distance, share under 3, evaluations to reach 3, check metric. This picks the optimizer.
+- **Real examples**: a handful of CC0 impacts and whooshes from Freesound, kept outside the repo, analysed and fitted; results reported, not asserted.
+- **Ear check**: `review.py` page with each example next to its fit; the user scores, 7+ passes.
+
+## Docs
+
+SKILL.md: "Matching an example sound" becomes analyse -> candidates -> fit -> ear, with how to read the breakdown, when to write 2-3 candidates, and the limits (synth-only sounds, round trips beat real recordings).
