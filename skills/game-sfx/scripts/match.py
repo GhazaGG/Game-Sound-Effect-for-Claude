@@ -577,7 +577,7 @@ def decode(u, kind, x0):
 
 def free_params(patch, names=None):
     """[(address, kind)] fit may change. `names` (addresses) overrides the defaults; the kind follows the last key.
-    Defaults, in this order, at most MAX_FREE: a modes layer's gain_db (not layer 0's), strike.hardness, damping; a noise layer's env
+    Defaults, in this order, at most MAX_FREE: a modes layer's gain_db, strike.hardness, damping; a noise layer's env
     (attack, hold unless 0, release, curve), each filter's cutoff (a number, or every breakpoint's value) and q, and gain_db;
     a tick (a noise layer under 20 ms) only its gain_db and first filter cutoff; master.reverb mix and decay, master.highpass.
     Layer 0's gain_db never: the render is normalized to a loudness, so only the other layers' gains relative to it count.
@@ -588,7 +588,7 @@ def free_params(patch, names=None):
     out = []
     for i, ly in enumerate(patch["layers"]):
         if "modes" in ly:
-            out += [(f"{i}.strike.hardness", "unit"), (f"{i}.damping", "log")]
+            out += [(f"{i}.gain_db", "db"), (f"{i}.strike.hardness", "unit"), (f"{i}.damping", "log")]
         elif ly.get("wave") == "noise":
             env = ly.get("env", {})
             flts = ly.get("filters", [])

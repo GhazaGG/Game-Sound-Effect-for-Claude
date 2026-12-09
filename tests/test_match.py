@@ -136,6 +136,8 @@ def test_addresses_and_scales():
     names = [a for a, _ in free]
     assert "0.filters.0.q" in names and "0.filters.0.cutoff.1" in names, names
     assert not any(n.split(".")[-1] in ("freq", "at") for n in names) and len(free) <= 10, names
+    chest = [a for a, _ in match.free_params(recipe("chest_knock_wood")[0])]
+    assert "0.gain_db" not in chest and "1.gain_db" in chest and "2.gain_db" in chest, chest  # gains relative to layer 0
 
 
 def test_distance():
