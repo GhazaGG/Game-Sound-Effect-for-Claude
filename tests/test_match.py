@@ -152,11 +152,10 @@ def test_fit_recovers():
     p, x = recipe("chest_knock_wood")
     start = match.put(match.put(match.put(p, "1.gain_db", -14), "0.strike.hardness", 0.2), "0.damping", 2.0)
     t = match.Target(x, SR)
-    for method in match.METHODS:
-        r = match.fit_patches([start], t, budget=120, method=method)[0]
-        assert r["end"] < 3 and r["end"] < r["start"], (method, r["start"], r["end"])
-        for key in ("freq", "modes", "at"):
-            assert [ly.get(key) for ly in r["patch"]["layers"]] == [ly.get(key) for ly in start["layers"]], key
+    r = match.fit_patches([start], t, budget=120)[0]
+    assert r["end"] < 3 and r["end"] < r["start"], (r["start"], r["end"])
+    for key in ("freq", "modes", "at"):
+        assert [ly.get(key) for ly in r["patch"]["layers"]] == [ly.get(key) for ly in start["layers"]], key
     a = match.fit_patches([start], t, budget=16)[0]["end"]
     assert a == match.fit_patches([start], t, budget=16)[0]["end"]  # the noise seed is fixed
 

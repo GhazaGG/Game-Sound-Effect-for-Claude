@@ -153,6 +153,23 @@ def modes_from_tracks(trks, span_db=40, max_modes=12):
     return base["f"], [[round(q["f"] / base["f"], 3), round(q["db"] - base["db"], 1), round(q["t60"], 3)] for q in sel]
 
 
+def strike_db(f, hardness=1.0):
+    """Level (dB) of sfx's strike pulse at f Hz, by a DFT of sfx.exciter itself (area 1, so 0 dB at DC)."""
+    import random
+    ex = sfx.exciter({"hardness": hardness}, random.Random(0))
+    w = 2 * math.pi * f / SR
+    re = sum(v * math.cos(w * n) for n, v in enumerate(ex))
+    im = sum(v * math.sin(w * n) for n, v in enumerate(ex))
+    return 20 * math.log10(math.hypot(re, im) + EPS)
+
+
+def unstrike(f0, modes, hardness=1.0):
+    """Measured mode levels already hold the strike's darkening; a patch strikes again. Add back what the strike pulse
+    (at `hardness`) takes from each mode relative to f0, so the render's modes land at the measured levels."""
+    h0 = strike_db(f0, hardness)
+    return [[r, round(g - (strike_db(f0 * r, hardness) - h0), 1), t] for r, g, t in modes]
+
+
 def closest_material(f0, modes):
     """-> (name, ratios matched, ratios checked, measured d, measured modes the table explains). A table ratio matches
     when a measured mode lies within 2%;
@@ -397,7 +414,7 @@ def analyze(x, sr):
     at = [round(t, 3) for t in hits] or [0.0]
     layers = []
     if modes:
-        layers.append({"modes": modes, "freq": round(f0, 1), "strike": {"hardness": 0.7}, "at": at})
+        layers.append({"modes": unstrike(f0, modes), "freq": round(f0, 1), "strike": {"hardness": 1.0}, "at": at})
     if band:
         layers.append({"wave": "noise", "env": env, "filters": [{"type": band["type"], "cutoff": band["cutoff"],
                        "q": band["q"]}], "at": [round(start, 3)]})
@@ -426,6 +443,11 @@ def analyze(x, sr):
                  f"{'at or under' if impulsive else 'over'} {IMPULSIVE_MS}) -> "
                  + ("a struck object: modes" if impulsive else "swept or blown: a noise band, no modes") + "  [medium]")
     lines.append(f"hits: {len(hits)} at " + ", ".join(f"{t * 1000:.0f}" for t in hits[:12]) + f" ms{gap_txt}  [high]")
+    if len(hits) > 1:
+        lv = _hit_levels(x, sr, hits)
+        lines.append("hit levels: " + ", ".join(f"{v:+.0f}" for v in lv[:12]) + " dB"
+                     + ("; the draft plays every hit at one level (`at` holds times only): give each hit its own layer and "
+                        "gain_db if this matters" if max(lv) - min(lv) >= 3 else "") + "  [high]")
     tr, nr = _ranges(tonal, times, hop_s), _ranges(noisy, times, hop_s)
     lines.append("tonal " + (", ".join(f"{a}-{b}" for a, b in tr[:6]) + " ms" if tr else "none")
                  + "; noise " + (", ".join(f"{a}-{b}" for a, b in nr[:6]) + " ms" if nr else "none") + "  [high]")
@@ -459,6 +481,17 @@ def analyze(x, sr):
     lines.append("residual, draft vs example: " + ("; ".join(gaps) if gaps else "no band off by 6 dB or more") + "  [low]")
     return {"m": m, "hits": hits, "tonal": tr, "noise": nr, "f0": f0, "modes": modes, "material": mat, "band": band,
             "env": env, "reverb": rv, "tail": tail, "draft": draft, "lines": lines}
+
+
+def _hit_levels(x, sr, hits, win_s=0.02):
+    """Peak 5 ms RMS level in the first 20 ms after each hit, dB relative to the first hit."""
+    hop = max(1, int(0.005 * sr))
+    out = []
+    for t in hits:
+        a = int(t * sr)
+        seg = [math.sqrt(sum(v * v for v in x[i:i + hop]) / hop) for i in range(a, min(len(x), a + int(win_s * sr)), hop)]
+        out.append(20 * math.log10(max(seg, default=0) + EPS))
+    return [v - out[0] for v in out]
 
 
 def _hz(c):
@@ -710,55 +743,6 @@ def nelder_mead(f, u0, budget, step=0.15):
     return ev.bu, ev.best, ev.n
 
 
-def cma_diag(f, u0, budget, step=0.15, pop=8, seed=0):
-    """Separable (diagonal) CMA-ES (Ros & Hansen 2008) in [0, 1]^n, samples clamped -> (best u, its value, evaluations)."""
-    import random
-    rng = random.Random(seed)
-    ev = _Budget(f, budget)
-    n = len(u0)
-    mu = pop // 2
-    w = [math.log(mu + 0.5) - math.log(i + 1) for i in range(mu)]
-    w = [v / sum(w) for v in w]
-    mueff = 1 / sum(v * v for v in w)
-    cs = (mueff + 2) / (n + mueff + 5)
-    ds = 1 + 2 * max(0.0, math.sqrt((mueff - 1) / (n + 1)) - 1) + cs
-    cc = (4 + mueff / n) / (n + 4 + 2 * mueff / n)
-    c1 = 2 / ((n + 1.3) ** 2 + mueff) * (n + 2) / 3
-    cmu = min(1 - c1, 2 * (mueff - 2 + 1 / mueff) / ((n + 2) ** 2 + mueff) * (n + 2) / 3)
-    chin = math.sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n))
-    m, sigma, cdiag = list(u0), step, [1.0] * n
-    ps, pc = [0.0] * n, [0.0] * n
-    ev(m)
-    gen = 0
-    while not ev.done():
-        gen += 1
-        cand = []
-        for _ in range(pop):
-            if ev.done():
-                break
-            x = [min(1.0, max(0.0, m[j] + sigma * math.sqrt(cdiag[j]) * rng.gauss(0, 1))) for j in range(n)]
-            cand.append((ev(x), x))
-        if len(cand) < mu:
-            break
-        cand.sort(key=lambda q: q[0])
-        ys = [[(x[j] - m[j]) / sigma for j in range(n)] for _, x in cand[:mu]]
-        yw = [sum(w[i] * ys[i][j] for i in range(mu)) for j in range(n)]
-        m = [m[j] + sigma * yw[j] for j in range(n)]
-        ps = [(1 - cs) * ps[j] + math.sqrt(cs * (2 - cs) * mueff) * yw[j] / math.sqrt(cdiag[j]) for j in range(n)]
-        norm = math.sqrt(sum(v * v for v in ps))
-        hsig = norm / math.sqrt(1 - (1 - cs) ** (2 * gen)) / chin < 1.4 + 2 / (n + 1)
-        pc = [(1 - cc) * pc[j] + hsig * math.sqrt(cc * (2 - cc) * mueff) * yw[j] for j in range(n)]
-        cdiag = [(1 - c1 - cmu) * cdiag[j] + c1 * pc[j] ** 2 + cmu * sum(w[i] * ys[i][j] ** 2 for i in range(mu))
-                 for j in range(n)]
-        sigma *= math.exp(cs / ds * (norm / chin - 1))
-        sigma = min(sigma, 0.5)
-    return ev.bu, ev.best, ev.n
-
-
-METHODS = {"nm": nelder_mead, "cma": cma_diag}
-DEFAULT_METHOD = "nm"
-
-
 def _objective(patch, params, target):
     x0 = [get(patch, a) for a, _ in params]
 
@@ -776,11 +760,13 @@ def _objective(patch, params, target):
     return f, build, u0, x0
 
 
-def fit_patches(patches, target, budget=200, free=None, method=DEFAULT_METHOD, log=None):
+def fit_patches(patches, target, budget=200, free=None, log=None):
     """Fit each candidate patch to the target. With several, successive halving: each gets min(30, budget // n)
     evaluations, then the best continues from its best point with what is left. -> results, best first:
-    [{"name", "start", "end", "evals", "patch", "moved": [text, ...], "params"}]."""
-    opt = METHODS[method]
+    [{"name", "start", "end", "evals", "patch", "moved": [text, ...], "params"}].
+    Nelder-Mead: in a round-trip benchmark (tests/bench_match.py) it tied a diagonal CMA-ES on struck objects and beat it
+    on whooshes, where CMA-ES stalled at 150 renders; see the spec's Benchmark section."""
+    opt = nelder_mead
     first = budget if len(patches) == 1 else min(30, budget // len(patches))
     res = []
     for p in patches:
