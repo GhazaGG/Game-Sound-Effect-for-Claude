@@ -23,6 +23,7 @@ Scripts live next to this file (Python 3.8+):
 | `scripts/slice.py` | Cut clean single hits out of a recording | stdlib for WAV (any rate, resampled to 44.1 kHz by a windowed-sinc, the same on every machine); ffmpeg for OGG, MP3 sources |
 | `scripts/preview.py` | Lay sounds out as the game plays them (gallop, walk, sequence), optionally old vs new | stdlib for WAV (any rate); ffmpeg for OGG, MP3 inputs |
 | `scripts/review.py` | One self-contained HTML page to listen to and judge every sound (Keep/Redo, score, ★ Best, notes, Copy results), every review round side by side | stdlib; ffmpeg to embed OGG |
+| `scripts/match.py` | Match an example sound: `analyze` explains how it is built (hits, modes and material, noise band sweep, envelope, reverb, what is left) and writes a draft patch; `fit` tunes candidate patches toward it | stdlib; ffmpeg for OGG, MP3 examples |
 
 ## Step 0: know the project (before the first sound)
 
@@ -441,7 +442,36 @@ Starting points. Values are typical ranges; ✓ marks a tested recipe in `recipe
 
 ## Matching an example sound
 
-When the user gives you a sound they like ("make it like this"), you can't hear it, but the doctor can compare:
+When the user gives you a sound they like ("make it like this"), you can't hear it, but you can measure it. For **struck objects** (modes: wood, metal, glass, ceramic, plastic) and **whooshes** (swept band-passed noise), use `match.py`. You choose the structure; the script tunes the numbers. Research on synth sound matching found that pairing (an LLM's start + a numeric optimizer) beats either alone.
+
+1. **Analyse.** `python <skill>/scripts/match.py analyze example.wav --json sfx/patches/<name>_draft.json --png`. Every line ends in a confidence:
+
+   ```
+   hits: 7 at 0, 220, 380, 495, 575, 635, 745 ms (gaps x0.87 each)  [high]
+   tonal 9-212, 218-491 ... ms; noise none  [high]
+   modes: 672.5 Hz x [1, 2.752, 5.414], T60 1.31, 1.92, 1.66 s, levels +0, -8, -19 dB  [high]
+   closest material: metal_bar (3/3 ratios within 2%), d~513 vs 450  [medium]
+   reverb: no separate room slope (tail T60 0.47 s) ...  [low]
+   residual, draft vs example: draft lacks 63 Hz-200 Hz (up to 17 dB); draft lacks 3.2 kHz-8.1 kHz (up to 12 dB)  [low]
+   ```
+   - `[high]` lines are measured: pitch, mode ratios and decays, hit times. Keep them. Fit never moves them either: a spectral distance cannot find a pitch.
+   - `closest material` names the `MATERIALS` table whose ratios and decay constant fit best. The draft keeps the measured `modes` list, which is closer than any table. Use the name to describe the sound, and to pick a table when you want a cleaner, more generic version.
+   - `residual` is what the draft is missing. **This is where you add layers.** "lacks 63-200 Hz" on an impact is a floor thump (a low sine or modes layer, falling pitch); "lacks 3-8 kHz" is a contact tick or a brighter strike.
+   - Very short ticks (about 1 ms) hide inside the analysis frames, so a struck object's draft always carries a quiet contact tick. Fit turns it down if the example has none.
+   - The PNG is the doctor's spectrogram of the example. Look at it before writing candidates.
+2. **Write 1-3 candidates** from the draft when the structure is in doubt: metal_bar vs metal_plate, with or without a thump layer, with or without `master.reverb` (a wet impact hides its room: if the tail T60 is far longer than the material would ring, try one with `reverb.decay` = the tail T60). One candidate is fine when the breakdown is clear.
+3. **Fit.** `python <skill>/scripts/match.py fit sfx/patches/<name>_*.json --ref example.wav -o sfx/patches` (default 200 renders; it prints a time estimate, usually 1-4 minutes). With several candidates each gets about 30 renders and the best continues. It writes `<name>_fit.json` with `expect.ref` and `ref_distance` already pinned, and prints which numbers moved most.
+   - What it tunes by default (at most 10): strike hardness and damping of modes layers; a noise layer's envelope, filter cutoffs (each breakpoint's value, not its time) and q; layer gains relative to layer 0; reverb mix and decay; master highpass. `--free 0.env.release,1.gain_db` picks others.
+   - It minimizes the doctor's ref distance plus a time-aligned band term (an average spectrum can't tell a whoosh that rises from one that rises and falls). It also reports a **check metric** it never optimizes. If the distance fell but the check rose, it WARNs: look at both spectrograms before trusting the fit.
+4. **Listen.** Put the example next to the fit on a `review.py` page. The user's ear decides; ship at 7+.
+
+**Limits.**
+- It only matches what the synth can make. Foley with grit (footsteps, cloth, debris, water) belongs to the sample pipeline.
+- Real recordings match worse than the synth's own renders. Every published sound matcher found the same.
+- Levels that change from hit to hit (a bouncing object getting quieter) are not in the draft: `at` holds the times only. Split the hits into layers with their own `gain_db` if it matters.
+- Don't chase 0. About 3 or less is close.
+
+**Hand matching** still works for anything else, and for small changes after a fit:
 
 1. Render a first version from the words, as usual.
 2. `python <skill>/scripts/doctor.py out.wav --ref example.wav` (also `out_*.wav --ref example.wav`; add `--png` for the picture). The example can be WAV, OGG or MP3.
@@ -460,6 +490,8 @@ The `ref:` line lists up to 4 of the biggest differences, always as "the render 
 - `--png --ref` adds a strip on the right of the spectrogram: average spectrum of the render (orange) and the example (cyan) on the same log-frequency rows, so a gap in brightness or low end is visible.
 
 It compares character (brightness, length, weight, hit count), not waveforms: a distance near 0 is a very similar sound, not a copy. Use a reference to match a feel, not to reproduce a copyrighted recording; prefer CC0 examples (`freesound.py` finds CC0 sounds). The example is only read locally and never sent anywhere.
+
+**Licence of the example.** Analysing a file the user has, to write a new patch, is what a designer does with a reference by ear: the output is a recipe, never the example's audio. Never copy the example into the game's audio folder or into a patch as a sample layer. Some sound libraries forbid AI/ML training (Sonniss GDC bundle, BOOM Library). This is not training, but note the example's source and licence in the patch `description` so the user can check.
 
 ## Delivery
 

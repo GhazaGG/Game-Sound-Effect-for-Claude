@@ -40,6 +40,7 @@ Same request, "a coin pickup sound". The doctor report and spectrogram are what 
 - **Doctor.** Measures peak and true peak, LUFS, crest, brightness and harsh/aliasing energy, then draws a **spectrogram PNG**. Claude reads that picture to check its own work. It also checks **intent**: which way the pitch moves (a jump must rise, a hit must fall), attack and decay, how many hits it holds, whether a loop clicks at its seam, and whether a set of variants is evenly loud. It reads WAV (16/24/32-bit PCM and float, any sample rate) on its own, and OGG and MP3 with ffmpeg.
 - **Preview.** Lays sounds out the way the game plays them (gallop, walk, sequence), old vs new, so **your ears** make the final call.
 - **Review page.** `review.py` writes one self-contained HTML page with every sound: Keep/Redo, a 1-10 score, ★ Best, notes, and **Copy results** to paste back to Claude. `--snapshot` keeps each round, so the next page shows old versions next to your own earlier comments.
+- **Match an example sound (v0.8).** `match.py analyze example.wav` explains how a struck object or a whoosh is built: hit times, measured modes and the closest material, the noise band's sweep, envelope, reverb, and what the draft still lacks. Claude writes candidate patches from it, and `match.py fit` tunes their numbers toward the example (pitch and mode ratios stay as measured). Your ears decide on the review page.
 - **Typo-proof patches.** An unknown key fails with "did you mean 'filters'?" instead of silently producing a wrong sound.
 - **Accessibility captions (v0.8).** `--captions` writes `captions.csv` (`[metal tool clatters]`, its type, length and loop flag) from each patch's `caption`, following the Xbox and Game Accessibility Guidelines. Every recipe carries one.
 - **UCS file names (v0.8).** `--ucs GG:MyGame` names files the [Universal Category System](https://universalcategorysystem.com/) way (`METLImpt_Metal Tool Drop_GG_MyGame.wav`) for sound libraries and tools like Soundminer and Soundly. Every recipe carries its CatID, checked against the official list.
@@ -161,10 +162,10 @@ request → synth or samples?
 
 ## Privacy & network
 
-- **Offline by default.** `sfx.py`, `doctor.py`, `slice.py`, `preview.py` and `review.py` never touch the network. They read and write only the files you point them at.
+- **Offline by default.** `sfx.py`, `doctor.py`, `slice.py`, `preview.py`, `review.py` and `match.py` never touch the network. They read and write only the files you point them at.
 - **`freesound.py` is the only script that goes online.** It calls `https://freesound.org/apiv2` (search, similar sounds, sound info) and downloads the preview files it links to. It sends nothing else: no telemetry, no project files.
 - **Your Freesound key** is read from the `FREESOUND_API_KEY` environment variable. On Windows, if it isn't in the environment, it is read from the user's registry environment. The key is sent only to freesound.org in the `Authorization` header and is never printed or written to disk.
-- **Reference sounds:** `doctor.py --ref` / `expect.ref` read the example file locally to compare it with a render; it is never uploaded or sent anywhere.
+- **Reference sounds:** `doctor.py --ref`, `expect.ref` and `match.py` read the example file locally to compare it with a render; it is never uploaded or sent anywhere, and never copied into any output.
 - **External programs:** `ffmpeg` / `ffprobe` (if installed) decode non-WAV audio. They are called with argument lists, never through a shell.
 
 ## Roadmap
@@ -178,6 +179,7 @@ request → synth or samples?
 - [x] Production workflow: batch render, note names and keys, `lead` layers for pitch checks on stacked sounds, `expect.allow` for intentional WARNs
 - [x] Built-in review page to collect ear verdicts and compare rounds A/B
 - [x] Material sounds (modal synthesis: wood, metal, glass...) and `doctor --ref` to match an example sound
+- [x] Analyse an example sound and fit patches to it (`match.py`: struck objects and whooshes)
 - [ ] Optional AI backends for realistic sounds (ElevenLabs SFX v3, Stable Audio 3)
 - [x] [Web demo page](https://ghazagg.github.io/Game-Sound-Effect-for-Claude/): every recipe playable with its spectrogram and patch, the doctor loop step by step, seamless loops and mutate variants (rebuild its data with `python docs/build_site.py`)
 
