@@ -425,8 +425,9 @@ def analyze(x, sr):
     if not layers:  # neither tonal nor noisy enough to read: a plain noise burst with the measured envelope
         layers.append({"wave": "noise", "env": env_from(x, sr), "at": [round(start, 3)]})
     # game sounds are high-passed below their lowest part (the strike pulse and noise reach down to DC otherwise)
+    # (a quarter of it, 40-120 Hz: CC0 recordings keep body and room below the lowest mode; fit moves it from there)
     low = f0 or (min(hz for _, hz in band["cutoff"]) if band else 200)
-    master = {"lufs": round(m["lufs"], 1), "peak_db": -1, "highpass": round(min(200, max(40, low / 2)))}
+    master = {"lufs": round(m["lufs"], 1), "peak_db": -1, "highpass": round(min(120, max(40, low / 4)))}
     if rv:
         master["reverb"] = rv
     draft = {"name": "draft", "description": "Draft from match.py analyze; refine with match.py fit.",
@@ -760,47 +761,59 @@ def _objective(patch, params, target):
     return f, build, u0, x0
 
 
+def _search(patch, params, target, budget, step=0.15):
+    """Nelder-Mead from `patch`, re-centred: a parameter's range is x0 / 4 .. x0 * 4 (or +-12 dB) around where the run
+    starts, and examples far from the draft push the best to an edge (seen on CC0 recordings: damping x4, highpass /4).
+    When the best ends within 2% of an edge, the ranges are centred on it and the search goes on, while it still improves
+    and renders are left. -> (start distance, best distance, best patch, renders)."""
+    f, build, u0, _ = _objective(patch, params, target)
+    start = best = f(u0)
+    used, best_p = 1, patch
+    while params and used < budget:
+        u, val, n = nelder_mead(f, u0, budget - used, step)
+        used += n
+        if u is None or val >= best - 1e-9:
+            break
+        best, best_p = val, build(u)
+        if not any(kind != "unit" and (v < 0.02 or v > 0.98) for v, (_, kind) in zip(u, params)):
+            break
+        f, build, u0, _ = _objective(best_p, params, target)
+    return start, best, best_p, used
+
+
 def fit_patches(patches, target, budget=200, free=None, log=None):
     """Fit each candidate patch to the target. With several, successive halving: each gets min(30, budget // n)
-    evaluations, then the best continues from its best point with what is left. -> results, best first:
+    renders, then the best continues from its best point with what is left. -> results, best first:
     [{"name", "start", "end", "evals", "patch", "moved": [text, ...], "params"}].
     Nelder-Mead: in a round-trip benchmark (tests/bench_match.py) it tied a diagonal CMA-ES on struck objects and beat it
     on whooshes, where CMA-ES stalled at 150 renders; see the spec's Benchmark section."""
-    opt = nelder_mead
     first = budget if len(patches) == 1 else min(30, budget // len(patches))
     res = []
     for p in patches:
         params = free_params(p, free)
-        f, build, u0, x0 = _objective(p, params, target)
-        start = f(u0)
-        if params:
-            u, end, n = opt(f, u0, max(1, first - 1))
-        else:
-            u, end, n = u0, start, 0
-        res.append({"name": p.get("name", "patch"), "start": start, "end": min(end, start), "evals": n + 1,
-                    "u": u if end < start else u0, "build": build, "f": f, "params": params, "x0": x0})
+        start, end, best_p, n = _search(p, params, target, first)
+        res.append({"name": p.get("name", "patch"), "start": start, "end": end, "evals": n, "patch": best_p,
+                    "params": params, "orig": p})
         if log:
-            log(f"  {res[-1]['name']}: distance {start:.2f} -> {res[-1]['end']:.2f} in {n + 1} evaluations")
+            log(f"  {res[-1]['name']}: distance {start:.2f} -> {end:.2f} in {n} renders")
     res.sort(key=lambda r: r["end"])
     left = budget - sum(r["evals"] for r in res)
-    if len(res) > 1 and left > 8 and res[0]["params"]:
-        top = res[0]
-        u, end, n = opt(top["f"], top["u"], left, step=0.08)
+    top = res[0]
+    if len(res) > 1 and left > 8 and top["params"]:
+        _, end, best_p, n = _search(top["patch"], top["params"], target, left, step=0.08)
         if end < top["end"]:
-            top["u"], top["end"] = u, end
+            top["end"], top["patch"] = end, best_p
         top["evals"] += n
         if log:
-            log(f"  {top['name']}: continued, distance -> {top['end']:.2f} ({top['evals']} evaluations in all)")
+            log(f"  {top['name']}: continued, distance -> {top['end']:.2f} ({top['evals']} renders in all)")
     for r in res:
-        r["patch"] = r["build"](r["u"])
         moved = []
-        for (a, kind), b in zip(r["params"], r["x0"]):
-            v = get(r["patch"], a)
+        for a, kind in r["params"]:
+            b, v = get(r["orig"], a), get(r["patch"], a)
             size = abs(math.log(max(v, EPS) / max(b, EPS))) if kind == "log" else abs(v - b) / (12 if kind == "db" else 0.5)
             moved.append((size, f"{a} {b:g} -> {v:g}"))
         r["moved"] = [t for s, t in sorted(moved, reverse=True)[:4] if s > 0.05]
-        for k in ("build", "f", "u", "x0"):
-            del r[k]
+        del r["orig"]
     return res
 
 
