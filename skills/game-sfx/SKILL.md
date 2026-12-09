@@ -458,12 +458,18 @@ When the user gives you a sound they like ("make it like this"), you can't hear 
    - `closest material` names the `MATERIALS` table whose ratios and decay constant fit best. The draft keeps the measured `modes` list, which is closer than any table. Use the name to describe the sound, and to pick a table when you want a cleaner, more generic version.
    - `residual` is what the draft is missing. **This is where you add layers.** "lacks 63-200 Hz" on an impact is a floor thump (a low sine or modes layer, falling pitch); "lacks 3-8 kHz" is a contact tick or a brighter strike.
    - Very short ticks (about 1 ms) hide inside the analysis frames, so a struck object's draft always carries a quiet contact tick. Fit turns it down if the example has none.
+   - `whistle: a steady tone at ~473 Hz ...` on a swept sound is a swung object's aeolian tone, and **the ear hears it as the whoosh's pitch**. The draft has only a noise band; write a candidate with a narrow band-pass noise layer (q 6-10) at that tone over that span, and let fit choose. Look in the spectrogram for the same tone again later and quieter (a second pass or a reflection): a quiet copy of the whistle layer with a later `at` covers it.
    - The PNG is the doctor's spectrogram of the example. Look at it before writing candidates.
 2. **Write 1-3 candidates** from the draft when the structure is in doubt: metal_bar vs metal_plate, with or without a thump layer, with or without `master.reverb` (a wet impact hides its room: if the tail T60 is far longer than the material would ring, try one with `reverb.decay` = the tail T60). One candidate is fine when the breakdown is clear.
 3. **Fit.** `python <skill>/scripts/match.py fit sfx/patches/<name>_*.json --ref example.wav -o sfx/patches` (default 200 renders; it prints a time estimate, usually 1-4 minutes). With several candidates each gets about 30 renders and the best continues. It writes `<name>_fit.json` with `expect.ref` and `ref_distance` already pinned, and prints which numbers moved most.
    - What it tunes by default (at most 10): strike hardness and damping of modes layers; a noise layer's envelope, filter cutoffs (each breakpoint's value, not its time) and q; layer gains relative to layer 0; reverb mix and decay; master highpass. `--free 0.env.release,1.gain_db` picks others.
    - It minimizes the doctor's ref distance plus a time-aligned band term (an average spectrum can't tell a whoosh that rises from one that rises and falls). It also reports a **check metric** it never optimizes. If the distance fell but the check rose, it WARNs: look at both spectrograms before trusting the fit.
-4. **Listen.** Put the example next to the fit on a `review.py` page. The user's ear decides; ship at 7+.
+4. **Listen.** Put the example next to the fit on a `review.py` page at equal loudness (both at -18 LUFS: a quiet example is otherwise hard to compare), named so the user can't mix them up (`name_A_EXAMPLE`, `name_B_COPY`). The user's ear decides; ship at 7+.
+
+**What ear checks on CC0 examples taught** (five sounds, three rounds, all 8-10/10 in the end):
+- "The copy is pitched higher" on an impact: the copy lost the example's strongest low mode. Check the `modes:` line's f0 against the example's loudest ring in the spectrogram.
+- "Not high enough" / "too dry" / "pitch wrong" on a whoosh: look for a missing **whistle** before adding reverb. With the whistle in place the user preferred the drier fit over a wetter one.
+- When the distance and the ear disagree, give the user both versions side by side rather than arguing for either.
 
 **Limits.**
 - It only matches what the synth can make. Foley with grit (footsteps, cloth, debris, water) belongs to the sample pipeline.

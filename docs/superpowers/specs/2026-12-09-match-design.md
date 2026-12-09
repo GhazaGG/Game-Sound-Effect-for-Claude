@@ -104,7 +104,20 @@ to the floor. Distances are fit's (doctor ref distance + band term / 3); medians
 renders): doctor ref distance after fit: staff swing 3.6, wood knock 8.7 (with a body layer added from the residual),
 whoosh 8.1, pan lid 10.7, glass tap 11.3 (its two hits split into two layers by level). As every sound-matching paper
 found, real recordings match far worse than round trips; the struck/swept split, the 60 Hz floor and the re-centring
-came from these five. Ear check: pending.
+came from these five.
+
+**Ear check** (the user, three rounds, review.py pages at -18 LUFS, example next to copy):
+- Round 1: staff swing 10/10; glass, pan lid and wood "the same but pitched higher than the example"; whoosh "not high enough".
+  Cause: the mode test read a track's frequency spread from its extremes (a quiet tail's wobble, one-bin jitter at low
+  modes) and a "peaks within 40 ms of its start" rule; both threw away each impact's strongest, lowest mode (636 Hz,
+  2258 Hz, 112 Hz). Fixed: spread over the loud frames, 3% or 1.5 bins, no per-track rise rule. Whoosh: air hiss added.
+- Round 2: glass 10/10, pan lid 10/10, wood 8/10; whoosh 6/10 "too dry, pitch too low". Cause: the 10-parameter cap
+  cut the air layer's gain and the reverb (both stayed at the draft's guess). Fixed: free parameters by priority.
+  The breakdown then showed a steady 473 Hz whistle the draft never had.
+- Round 3: a candidate written from that (narrow band-pass whistle, low whump, air, a quiet second whistle) 10/10; the same
+  with more reverb, as asked, lost: the missing whistle was what sounded "dry". analyze now reports such a whistle.
+- Doctor ref distance of the approved copies: glass 5.3, pan lid 6.7, wood 8.7, whoosh 7.4, staff 3.6: on real
+  recordings, a copy the ear calls the same can sit well above the round-trip "close" of 3.
 
 ## Docs
 
