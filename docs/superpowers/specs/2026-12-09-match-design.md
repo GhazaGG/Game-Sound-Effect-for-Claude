@@ -33,7 +33,7 @@ One new script, `skills/game-sfx/scripts/match.py`, stdlib only like the rest. I
 
 ```
 match.py analyze example.wav [--png] [--json out.json]
-  -> breakdown (text) + draft patch hints; PNG with partial tracks drawn on
+  -> breakdown (text) + draft patch; --png: the doctor spectrogram (tracks are listed in the text)
 Claude reads it, writes 1-3 candidate patches (e.g. metal_plate vs metal_bar)
 match.py fit a.json [b.json ...] --ref example.wav [--budget 200] [--free a,b,c] [-o DIR]
   -> <name>_fit.json, distance history, check metric
