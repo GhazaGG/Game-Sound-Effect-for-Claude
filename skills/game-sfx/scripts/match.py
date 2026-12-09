@@ -158,3 +158,133 @@ def closest_material(f0, modes):
         if best is None or score > best[0]:
             best = (score, name, hit, len(rs))
     return best[1], best[2], best[3], d
+
+
+# ---------------------------------------------------------------- analysis: noise band -> band-pass sweep, envelope
+
+def _bands(sr, size):
+    """1/3-octave bands from 63 Hz: [(centre Hz, first bin, last bin + 1)], bands with no bin skipped."""
+    out, i, df = [], 0, sr / size
+    while True:
+        c = 63 * 2 ** (i / 3)
+        i += 1
+        lo, hi = math.ceil(c / 2 ** (1 / 6) / df), math.ceil(c * 2 ** (1 / 6) / df)
+        if c * 2 ** (1 / 6) > sr / 2 * 0.98:
+            return out
+        if hi > lo:
+            out.append((c, lo, hi))
+
+
+def band_db(mag, bands):
+    """Mean power per bin in each band, dB."""
+    return [10 * math.log10(sum(v * v for v in mag[lo:hi]) / (hi - lo) + EPS) for _, lo, hi in bands]
+
+
+def _rdp(pts, tol):
+    """Ramer-Douglas-Peucker on [(t, y)]: the fewest points whose straight segments stay within tol of every point."""
+    if len(pts) < 3:
+        return pts
+    (t0, y0), (t1, y1) = pts[0], pts[-1]
+    far, k = -1.0, 0
+    for i, (t, y) in enumerate(pts[1:-1], 1):
+        d = abs(y - (y0 + (y1 - y0) * (t - t0) / ((t1 - t0) or EPS)))
+        if d > far:
+            far, k = d, i
+    if far <= tol:
+        return [pts[0], pts[-1]]
+    return _rdp(pts[:k + 1], tol)[:-1] + _rdp(pts[k:], tol)
+
+
+def noise_band(x, sr, t0=0.0, size=1024, hop=256, max_points=5):
+    """The filter a noise layer went through: {"type", "cutoff": [[t, Hz], ...] (t from t0), "q"}.
+    Per frame (within 30 dB of the loudest), the 1/3-octave spectrum's peak, refined by a parabola in log frequency, is
+    the centre (bandpass); for a lowpass / highpass it is the -3 dB edge above / below the plateau (found walking in
+    from the far end, see below). The type is read from the
+    average spectrum: falling 6 dB+ on both sides of its peak = bandpass, only above = lowpass, only below = highpass.
+    The track is reduced to the fewest points within 0.35 octave (at most max_points). Measured on synth renders: a
+    band-pass centre is within ~0.4 octave, a low/high-pass edge within ~0.8 (12 dB/oct slopes in rippling bands): a
+    draft for `fit` to refine, not a final value. q from the -3 dB width:
+    Q = 1 / (2^(bw/2) - 2^(-bw/2)), bw in octaves (a 2-pole band-pass), median over frames, 0.5..10."""
+    times, mags = frames(x, sr, size, hop)
+    bands = _bands(sr, size)
+    cs = [math.log2(c) for c, _, _ in bands]
+    raw = [[10 ** (v / 10) for v in band_db(m, bands)] for m in mags]
+    # +-1 frame (+-6 ms) of power averaging: one frame of noise ripples by several dB per band (wider blurs fast sweeps)
+    rows = [[10 * math.log10(sum(r[b] for r in raw[max(0, i - 1):i + 2]) / len(raw[max(0, i - 1):i + 2]) + EPS)
+             for b in range(len(bands))] for i in range(len(raw))]
+    tot = [10 * math.log10(sum(10 ** (v / 10) for v in r)) for r in rows]
+    loud = max(tot)
+    act = [i for i, v in enumerate(tot) if v > loud - 30]
+    avg = [10 * math.log10(sum(10 ** (rows[i][b] / 10) for i in act) / len(act)) for b in range(len(bands))]
+    kp = avg.index(max(avg))
+    low_fall, high_fall = max(avg) - min(avg[:kp + 1]), max(avg) - min(avg[kp:])
+    kind = ("bandpass" if low_fall >= 6 and high_fall >= 6 else "highpass" if low_fall >= 6 else "lowpass")
+
+    def edge(r, k, step, ref):  # log2 Hz where the level first falls 3 dB below ref, walking from band k by step
+        j = k
+        while 0 <= j + step < len(r) and r[j + step] > ref - 3:
+            j += step
+        if not 0 <= j + step < len(r):
+            return cs[j]
+        a, b = r[j] - (ref - 3), r[j] - r[j + step]
+        return cs[j] + (cs[j + step] - cs[j]) * (a / b if b else 0)
+
+    track, qs = [], []
+    for i in act:
+        r = rows[i]
+        k = r.index(max(r))
+        if kind == "bandpass":
+            c = cs[k]
+            if 0 < k < len(r) - 1:
+                a, b, d = r[k - 1], r[k], r[k + 1]
+                den = a - 2 * b + d
+                c += (0.5 * (a - d) / den if den else 0) * (cs[1] - cs[0])
+            bw = edge(r, k, 1, r[k]) - edge(r, k, -1, r[k])
+            if bw > 0:
+                qs.append(1 / (2 ** (bw / 2) - 2 ** (-bw / 2)))
+        else:
+            # Low bands hold 1-2 FFT bins and ripple +-5 dB, so a walk from the peak stops in a false dip. Walk in from the
+            # far end instead, to the first band within 3 dB of the plateau (the median of the 5 loudest bands).
+            ref = sorted(r)[-3]
+            step = -1 if kind == "lowpass" else 1
+            j = len(r) - 1 if kind == "lowpass" else 0
+            while 0 <= j + step < len(r) and r[j] <= ref - 3:
+                j += step
+            c = edge(r, j, -step, ref)
+        track.append((times[i] - t0, c))
+    # a median over 7 frames drops single-frame outliers, which would each cost a breakpoint
+    cv = [c for _, c in track]
+    track = [(t, sorted(cv[max(0, i - 3):i + 4])[len(cv[max(0, i - 3):i + 4]) // 2]) for i, (t, _) in enumerate(track)]
+    tol = 0.35
+    pts = _rdp(track, tol)
+    while len(pts) > max_points:
+        tol *= 1.5
+        pts = _rdp(track, tol)
+    q = sorted(qs)[len(qs) // 2] if qs else 0.707
+    return {"type": kind, "cutoff": [[round(max(0.0, t), 3), round(2 ** c)] for t, c in pts],
+            "q": round(min(10.0, max(0.5, q)), 2)}
+
+
+def env_from(x, sr, hop_s=0.005):
+    """sfx `env` from the RMS envelope (power smoothed over 25 ms, centred: noise wobbles more than 1 dB per 5 ms):
+    attack = first frame over -40 dB to the first within 1.5 dB of the peak, hold = from there to the last within 1.5 dB,
+    release and curve by least squares on the fall (sfx's release is (1 - u)^curve over `release`)."""
+    hop = max(1, int(hop_s * sr))
+    pw = [sum(v * v for v in x[i:i + hop]) / hop for i in range(0, len(x), hop)]
+    env = [math.sqrt(sum(pw[max(0, i - 2):i + 3]) / len(pw[max(0, i - 2):i + 3])) for i in range(len(pw))]
+    pk = max(env)
+    start = next(i for i, v in enumerate(env) if v > pk * 0.01)
+    near = [i for i, v in enumerate(env) if v >= pk * 0.841]
+    ip, ih = near[0], near[-1]
+    end = max(i for i, v in enumerate(env) if v > pk * 0.01)
+    fall = [(k * hop_s, 20 * math.log10(env[ih + k] / pk + EPS)) for k in range(0, end - ih + 1)]
+    best = None
+    for curve in (0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 6):
+        # the -40 dB point of (1 - u)^curve is u40; the release is the time to it / u40
+        u40 = 1 - 0.01 ** (1 / curve)
+        rel = max(hop_s, fall[-1][0] / u40)
+        err = sum((db - 20 * curve * math.log10(max(EPS, 1 - t / rel))) ** 2 for t, db in fall)
+        if best is None or err < best[0]:
+            best = (err, curve, rel)
+    return {"attack": round(max(0.0005, (ip - start) * hop_s), 4), "hold": round((ih - ip) * hop_s, 4),
+            "release": round(best[2], 4), "curve": best[1]}

@@ -62,6 +62,35 @@ def test_material_named():
         assert name == mat, (mat, name, modes)
 
 
+def recipe(name):
+    import json
+    import sfx
+    p = json.load(open(os.path.join(HERE, "..", "skills", "game-sfx", "recipes", name + ".json")))
+    return p, sfx.render(p)
+
+
+def test_whoosh_band():
+    import sfx
+    p, x = recipe("whoosh_swing")  # bandpass q 2, cutoff 300 -> 2000 (0.12 s) -> 500 (0.3 s)
+    true = sfx.sample_curve(p["layers"][0]["filters"][0]["cutoff"], len(x))
+    band = match.noise_band(x, SR)
+    assert band["type"] == "bandpass", band
+    assert len(band["cutoff"]) >= 3, band  # up, then down
+    for t, hz in band["cutoff"]:  # each point is the true cutoff at its own time (the quiet ends are not tracked)
+        want = true[min(len(true) - 1, int(t * SR))]
+        assert want / 1.35 < hz < want * 1.35, (t, hz, want, band)
+    assert 1.5 <= band["q"] <= 2.7, band
+
+
+def test_env_from():
+    import sfx
+    x = sfx.render({"name": "t", "layers": [{"wave": "noise", "env": {"attack": 0.05, "hold": 0.1, "release": 0.3, "curve": 2}}]})
+    env = match.env_from(x, SR)
+    assert abs(env["attack"] / 0.05 - 1) < 0.3, env
+    assert abs(env["release"] / 0.3 - 1) < 0.3, env
+    assert 1.5 <= env["curve"] <= 3, env
+
+
 if __name__ == "__main__":
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for name, fn in tests:
