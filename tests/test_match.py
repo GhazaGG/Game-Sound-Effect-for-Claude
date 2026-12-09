@@ -27,15 +27,17 @@ def test_onsets():
     assert all(abs(a - b) < 0.01 for a, b in zip(got, want)), got
 
 
-def test_flatness():
+def test_prominence():
     size = 1024
     sine = [math.sin(2 * math.pi * 1000 * i / SR) for i in range(size * 4)]
     rng = random.Random(2)
     noise = [rng.uniform(-1, 1) for _ in range(size * 4)]
     _, ms = match.frames(sine, SR)
     _, mn = match.frames(noise, SR)
-    assert match.flatness(ms[2]) < 0.1, match.flatness(ms[2])
-    assert match.flatness(mn[2]) > 0.5, match.flatness(mn[2])
+    _, mb = match.frames(recipe("whoosh_swing")[1], SR)  # narrow band-passed noise is still noise
+    assert match.prominence(ms[2]) > 30, match.prominence(ms[2])
+    assert match.prominence(mn[2]) < 12, match.prominence(mn[2])
+    assert max(match.prominence(m) for m in mb[5:40]) < 14, [round(match.prominence(m)) for m in mb[5:40]]
 
 
 def render(layers, **patch):
@@ -89,6 +91,36 @@ def test_env_from():
     assert abs(env["attack"] / 0.05 - 1) < 0.3, env
     assert abs(env["release"] / 0.3 - 1) < 0.3, env
     assert 1.5 <= env["curve"] <= 3, env
+
+
+def test_reverb_found_only_when_there():
+    import json
+    import sfx
+    whoosh = json.load(open(os.path.join(HERE, "..", "skills", "game-sfx", "recipes", "whoosh_swing.json")))
+    wet = sfx.render({**whoosh, "master": {"reverb": {"mix": 0.25, "decay": 1.0}}})
+    rv = match.analyze(wet, SR)["reverb"]
+    assert rv and 1.0 / 1.6 < rv["decay"] < 1.0 * 1.6, rv
+    # a wet impact has no knee, but its tail T60 follows the room
+    a = match.analyze(render([{"modes": "wood_plate", "freq": 300}], master={"reverb": {"mix": 0.3, "decay": 1.2}}), SR)
+    assert 1.2 / 1.6 < a["tail"] < 1.2 * 1.6, a["tail"]
+    for name in ("glass_clink", "whoosh_swing"):  # dry
+        assert match.analyze(recipe(name)[1], SR)["reverb"] is None, name
+    metal = render([{"modes": "metal_bar", "freq": 500, "strike": {"hardness": 0.9}}])  # fast high modes, long fundamental
+    assert match.analyze(metal, SR)["reverb"] is None
+
+
+def test_analyze_draft():
+    import sfx
+    a = match.analyze(recipe("glass_clink")[1], SR)
+    assert a["material"][0] == "glass" and a["hits"] and len(a["hits"]) == 1, a["material"]
+    sfx.validate(a["draft"])
+    assert any("modes" in ly for ly in a["draft"]["layers"])
+    assert sfx.render(a["draft"])
+    w = match.analyze(recipe("whoosh_swing")[1], SR)
+    sfx.validate(w["draft"])
+    assert not any("modes" in ly for ly in w["draft"]["layers"]), w["draft"]
+    assert any(ly.get("wave") == "noise" and ly["filters"][0]["type"] == "bandpass" for ly in w["draft"]["layers"])
+    assert all(isinstance(line, str) for line in w["lines"]) and any("[" in line for line in w["lines"])
 
 
 if __name__ == "__main__":

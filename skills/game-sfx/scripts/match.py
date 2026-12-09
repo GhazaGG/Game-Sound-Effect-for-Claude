@@ -25,7 +25,7 @@ SR = sfx.SR
 EPS = 1e-12
 
 
-# ---------------------------------------------------------------- analysis: frames, onsets, flatness
+# ---------------------------------------------------------------- analysis: frames, onsets, tone vs noise
 
 def frames(x, sr, size=1024, hop=256):
     """Hann STFT -> (frame centre times s, linear magnitudes with size/2 bins per frame)."""
@@ -44,10 +44,13 @@ def onsets(x, sr):
     return doctor.envelope_stats(x, sr)["hit_times"]
 
 
-def flatness(mag):
-    """Spectral flatness of one frame, 0 (a pure tone) .. 1 (white noise): geometric / arithmetic mean of power."""
-    p = [v * v + EPS for v in mag[1:]]
-    return math.exp(sum(math.log(v) for v in p) / len(p)) / (sum(p) / len(p))
+def prominence(mag, half=16):
+    """dB of the frame's strongest bin over the median of the bins around it (+-half). A tone stands 30-50 dB out; noise,
+    however narrow its band, only 6-10 dB (the largest of ~30 random bins). Spectral flatness can't tell these apart:
+    a band-passed noise leaves most of the spectrum empty and looks as "flat" as a tone."""
+    k = max(range(1, len(mag)), key=lambda i: mag[i])
+    near = sorted(mag[max(1, k - half):k + half + 1])
+    return 20 * math.log10((mag[k] + EPS) / (near[len(near) // 2] + EPS))
 
 
 # ---------------------------------------------------------------- analysis: partial tracks -> modes
@@ -288,3 +291,210 @@ def env_from(x, sr, hop_s=0.005):
             best = (err, curve, rel)
     return {"attack": round(max(0.0005, (ip - start) * hop_s), 4), "hold": round((ih - ip) * hop_s, 4),
             "release": round(best[2], 4), "curve": best[1]}
+
+
+# ---------------------------------------------------------------- analysis: reverb, the whole breakdown
+
+def reverb_fit(x, sr, after_s, ring=0.0, block_s=0.01):
+    """(reverb or None, tail T60 s). Schroeder backward integration of the energy from the loudest sample after
+    `after_s`, in dB, fitted over -1..-35 dB with one line and with two (best knee). Reverb {"decay", "mix"} only when
+    two lines fit much better (residual under half) and the second slope is at least 1.3x longer than the first, and
+    longer than 1.5x the longest measured mode (`ring`): a struck metal's fast high modes followed by its long
+    fundamental is also a double slope, but not a room.
+    Measured on synth renders: found for noise sources and light reverb; a wet impact (mix 0.3+) has no knee, the room
+    swamps the dry ring from the start. The tail T60 (one line) still tracks the room's decay there, so it is reported."""
+    a = int(after_s * sr)
+    seg = x[a:]
+    if not seg:
+        return None, None
+    ip = a + seg.index(max(seg, key=abs))
+    hop = max(1, int(block_s * sr))
+    e = [sum(v * v for v in x[i:i + hop]) for i in range(ip, len(x), hop)]
+    tot = sum(e)
+    if tot <= 0:
+        return None, None
+    edc, acc = [], tot
+    for v in e:
+        edc.append(10 * math.log10(max(acc, EPS) / tot))
+        acc -= v
+    pts = [(i * block_s, d) for i, d in enumerate(edc) if -35 <= d <= -1]
+    if len(pts) < 8:
+        return None, None
+
+    def res(ps):
+        s, c = _line([p[0] for p in ps], [p[1] for p in ps])
+        return s, sum((p[1] - (s * p[0] + c)) ** 2 for p in ps)
+
+    s1, r1 = res(pts)
+    tail = -60 / s1 if s1 < 0 else None
+    best = None
+    for k in range(3, len(pts) - 3):
+        sa, ra = res(pts[:k])
+        sb, rb = res(pts[k:])
+        if best is None or ra + rb < best[0]:
+            best = (ra + rb, sa, sb, pts[k][1])
+    r2, sa, sb, knee = best
+    if sa >= 0 or sb >= 0:
+        return None, tail
+    ta, tb = -60 / sa, -60 / sb
+    if r2 < 0.5 * r1 and tb >= 1.3 * ta and tb > 1.5 * ring:
+        return {"decay": round(tb, 2), "mix": round(min(0.6, 10 ** (knee / 20)), 2)}, tail
+    return None, tail
+
+
+def _ranges(flags, times, hop_s):
+    """[(start ms, end ms)] of the runs of True frames."""
+    out, start = [], None
+    for f, t in zip(flags + [False], times + [times[-1] + hop_s if times else 0]):
+        if f and start is None:
+            start = t
+        elif not f and start is not None:
+            out.append((round(1000 * (start - hop_s / 2)), round(1000 * (t - hop_s / 2))))
+            start = None
+    return out
+
+
+def analyze(x, sr):
+    """The breakdown of a sound at sfx.SR: a dict with hits, tonal / noise ranges, modes, material, noise band,
+    env, reverb, a draft patch and the report lines (each with a confidence)."""
+    m, _ = doctor.analyze(x, sr)
+    hits = onsets(x, sr)
+    times, mags = frames(x, sr)
+    hop_s = times[1] - times[0] if len(times) > 1 else 0.006
+    lv = [10 * math.log10(sum(v * v for v in mg) + EPS) for mg in mags]
+    act = [v > max(lv) - 40 for v in lv]
+    pr = [prominence(mg) for mg in mags]
+    tonal = [a and p >= 18 for a, p in zip(act, pr)]
+    noisy = [a and p < 12 for a, p in zip(act, pr)]
+    trk = tracks(x, sr)
+    f0, modes = modes_from_tracks(trk) if sum(tonal) >= 3 else (None, [])
+    mat = closest_material(f0, modes) if modes else None
+    start = hits[0] if hits else 0.0
+    ring = max((t for _, _, t in modes), default=0.0)
+    rv, tail = reverb_fit(x, sr, hits[-1] if len(hits) > 1 else start, ring)
+    long_noise = sum(noisy) * hop_s >= 0.035
+    band = noise_band(x, sr, t0=start) if long_noise else None
+    env = env_from(x, sr) if long_noise else None
+
+    at = [round(t, 3) for t in hits] or [0.0]
+    layers = []
+    if modes:
+        layers.append({"modes": modes, "freq": round(f0, 1), "strike": {"hardness": 0.7}, "at": at})
+    if band:
+        layers.append({"wave": "noise", "env": env, "filters": [{"type": band["type"], "cutoff": band["cutoff"],
+                       "q": band["q"]}], "at": [round(start, 3)]})
+    elif modes:  # a struck object: a quiet contact tick per hit (transient + body). A 1 ms tick hides inside a 23 ms
+        # frame, so it is added by default; fit turns its gain down when the example has none.
+        layers.append({"wave": "noise", "env": {"attack": 0.0005, "hold": 0.001, "release": 0.01, "curve": 3},
+                       "filters": [{"type": "highpass", "cutoff": 3000}], "gain_db": -24, "at": at})
+    if not layers:  # neither tonal nor noisy enough to read: a plain noise burst with the measured envelope
+        layers.append({"wave": "noise", "env": env_from(x, sr), "at": [round(start, 3)]})
+    # game sounds are high-passed below their lowest part (the strike pulse and noise reach down to DC otherwise)
+    low = f0 or (min(hz for _, hz in band["cutoff"]) if band else 200)
+    master = {"lufs": round(m["lufs"], 1), "peak_db": -1, "highpass": round(min(200, max(40, low / 2)))}
+    if rv:
+        master["reverb"] = rv
+    draft = {"name": "draft", "description": "Draft from match.py analyze; refine with match.py fit.",
+             "layers": layers, "master": master}
+
+    gaps = _gap_words(_residual(x, sr, draft))
+    lines = [f"length {m['duration'] * 1000:.0f} ms, {m['lufs']:.1f} LUFS, attack {m['attack_ms']:.0f} ms, "
+             f"decay {m['decay_ms']:.0f} ms  [high]"]
+    gap_txt = ""
+    if len(hits) > 2:
+        g = [b - a for a, b in zip(hits, hits[1:])]
+        gap_txt = f" (gaps x{(g[-1] / g[0]) ** (1 / (len(g) - 1)):.2f} each)" if g[0] > 0 else ""
+    lines.append(f"hits: {len(hits)} at " + ", ".join(f"{t * 1000:.0f}" for t in hits[:12]) + f" ms{gap_txt}  [high]")
+    tr, nr = _ranges(tonal, times, hop_s), _ranges(noisy, times, hop_s)
+    lines.append("tonal " + (", ".join(f"{a}-{b}" for a, b in tr[:6]) + " ms" if tr else "none")
+                 + "; noise " + (", ".join(f"{a}-{b}" for a, b in nr[:6]) + " ms" if nr else "none") + "  [high]")
+    if modes:
+        conf = "high" if len(modes) >= 3 else "medium"
+        lines.append(f"modes: {f0:.1f} Hz x [" + ", ".join(f"{r:g}" for r, _, _ in modes) + "], T60 "
+                     + ", ".join(f"{t:.2f}" for _, _, t in modes) + f" s, levels " +
+                     ", ".join(f"{g:+.0f}" for _, g, _ in modes) + f" dB  [{conf}]")
+        name, hit, tot, d = mat
+        ok = tot and hit / tot >= 0.75
+        lines.append(f"closest material: {name} ({hit}/{tot} ratios within 2%), d~{d:.0f} vs {sfx.MATERIALS[name][1]}"
+                     + ("" if ok else "; no table fits well: keep the measured modes list") + f"  [{'medium' if ok else 'low'}]")
+    if band:
+        lines.append(f"noise: {band['type']}, cutoff " + " -> ".join(f"{hz} Hz@{t * 1000:.0f}ms" for t, hz in band["cutoff"])
+                     + f", q {band['q']}  [medium]")
+        lines.append(f"envelope: attack {env['attack'] * 1000:.0f} ms, hold {env['hold'] * 1000:.0f} ms, release "
+                     f"{env['release'] * 1000:.0f} ms, curve {env['curve']}  [medium]")
+    tail_txt = f"tail T60 {tail:.2f} s" if tail else "no clear tail"
+    if rv:
+        lines.append(f"reverb: decay {rv['decay']} s, mix ~{rv['mix']} ({tail_txt})  [medium]")
+    elif modes:
+        lines.append(f"reverb: no separate room slope ({tail_txt}); a wet impact hides it: if the example sounds roomy, "
+                     "try a candidate with master.reverb decay = the tail T60  [low]")
+    else:
+        lines.append(f"reverb: none, one decay slope ({tail_txt})  [medium]")
+    lines.append("residual, draft vs example: " + ("; ".join(gaps) if gaps else "no band off by 6 dB or more") + "  [low]")
+    return {"m": m, "hits": hits, "tonal": tr, "noise": nr, "f0": f0, "modes": modes, "material": mat, "band": band,
+            "env": env, "reverb": rv, "tail": tail, "draft": draft, "lines": lines}
+
+
+def _hz(c):
+    return f"{c / 1000:.1f} kHz" if c >= 1000 else f"{c:.0f} Hz"
+
+
+def _gap_words(gaps, limit=6):
+    """Runs of neighbouring bands off by `limit` dB or more, the same way: ["draft lacks 126-200 Hz (up to 13 dB)", ...]."""
+    out, run = [], []
+    for c, g in gaps + [(0, 0.0)]:
+        sign = (g >= limit) - (g <= -limit)
+        if run and sign != run[0][2]:
+            lo, hi, worst = run[0][0], run[-1][0], max(abs(r[1]) for r in run)
+            span = _hz(lo) if lo == hi else f"{_hz(lo)}-{_hz(hi)}"
+            out.append(f"draft {'has too much' if run[0][2] > 0 else 'lacks'} {span} (up to {worst:.0f} dB)")
+            run = []
+        if sign:
+            run.append((c, g, sign))
+    return out
+
+
+def _residual(x, sr, patch):
+    """[(band centre Hz, dB)] draft render minus the example per 1/3 octave, level-matched (doctor.band_gaps)."""
+    y = sfx.render(patch)
+    return doctor.band_gaps(doctor.avg_spectrum(y), SR, doctor.avg_spectrum(x), sr, len(x) / sr)
+
+
+def load(path):
+    """The example as mono samples at sfx.SR (any rate or format the doctor reads)."""
+    try:
+        return doctor.read_wav_at(path, SR)
+    except (OSError, doctor.AudioError) as ex:
+        sys.exit(str(ex))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("analyze", help="explain how an example sound is built; --json writes the draft patch")
+    a.add_argument("file")
+    a.add_argument("--json", help="write the draft patch here")
+    a.add_argument("--png", action="store_true", help="write <name>_analysis.png (the doctor's spectrogram)")
+    args = ap.parse_args(argv)
+    if args.cmd == "analyze":
+        x = load(args.file)
+        res = analyze(x, SR)
+        name = os.path.splitext(os.path.basename(args.file))[0]
+        print(f"{args.file}:")
+        for line in res["lines"]:
+            print("  " + line)
+        if args.json:
+            draft = {**res["draft"], "name": name + "_draft",
+                     "description": f"Draft from match.py analyze of {os.path.basename(args.file)}; refine with match.py fit."}
+            with open(args.json, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(draft, f, indent=2)
+                f.write("\n")
+            print(f"  draft patch -> {args.json}")
+        if args.png:
+            out = os.path.join(os.path.dirname(args.json) if args.json else ".", name + "_analysis.png")
+            doctor.write_png(x, SR, out)
+            print(f"  spectrogram -> {out}")
+
+
+if __name__ == "__main__":
+    main()
