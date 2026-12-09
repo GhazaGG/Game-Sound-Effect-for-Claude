@@ -261,7 +261,7 @@ def true_peak(x, over=4, taps=8):
 
 
 def envelope_stats(x, sr, hop_s=0.005):
-    """Attack and decay of the loudest event (10%->90% rise, then peak -> 40 dB down), and onset count."""
+    """Attack and decay of the loudest event (10%->90% rise, then peak -> 40 dB down), onset count and times (s)."""
     hop = max(1, int(hop_s * sr))
     pw = [sum(v * v for v in x[i:i + hop]) / hop for i in range(0, len(x), hop)]
     env = [math.sqrt(p) for p in pw]
@@ -283,6 +283,7 @@ def envelope_stats(x, sr, hop_s=0.005):
     # `low` is the baseline a hit must clear. While the level is still rising after a hit it holds the running top;
     # once the level has fallen 4 dB below that top (the hit's peak), it holds the lowest level since.
     hits, low, last, rising, top = 0, 0.0, -10 ** 9, False, 0.0
+    times = []  # s, one per hit
     for i, (p, e) in enumerate(zip(pw, lvl)):
         # Slow rule: the 25 ms level is within 30 dB of the loudest frame and 6 dB over the baseline.
         slow = e > gate and e > db(6) * low
@@ -300,10 +301,12 @@ def envelope_stats(x, sr, hop_s=0.005):
             # Restart the baseline at this level: after a fast strike the 25 ms level is still low, and following
             # it up from there keeps the strike's own rise from counting again 30 ms later.
             hits, last, rising, top, low = hits + 1, i, True, 0.0, e
+            times.append(i * hop_s)
         top = max(top, p)
         rising = rising and e >= db(-4) * low
         low = max(low, e) if rising else min(low, e)
-    return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits}
+    return {"attack_ms": (i90 - i10) * hop_s * 1000, "decay_ms": (end - ip) * hop_s * 1000, "hits": hits,
+            "hit_times": times}
 
 
 def pitch_track(x, sr, fmin=60.0, fmax=3000.0, max_frames=60, bests=None):
