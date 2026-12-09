@@ -518,7 +518,7 @@ def decode(u, kind, x0):
 
 def free_params(patch, names=None):
     """[(address, kind)] fit may change. `names` (addresses) overrides the defaults; the kind follows the last key.
-    Defaults, in this order, at most MAX_FREE: a modes layer's gain_db, strike.hardness, damping; a noise layer's env
+    Defaults, in this order, at most MAX_FREE: a modes layer's gain_db (not layer 0's), strike.hardness, damping; a noise layer's env
     (attack, hold unless 0, release, curve), each filter's cutoff (a number, or every breakpoint's value) and q, and gain_db;
     a tick (a noise layer under 20 ms) only its gain_db and first filter cutoff; master.reverb mix and decay, master.highpass.
     Layer 0's gain_db never: the render is normalized to a loudness, so only the other layers' gains relative to it count.
@@ -627,12 +627,228 @@ def distance(x, sr, target):
     return d + band_time_gap(_band_rows(x, sr), target.rows) / 3
 
 
+# ---------------------------------------------------------------- fit: optimizers
+
+PATIENCE = 40  # evaluations without improvement before a run stops
+
+
+class _Budget:
+    """Counts evaluations, keeps the best, says when to stop (budget spent or PATIENCE evaluations without a gain)."""
+
+    def __init__(self, f, budget):
+        self.f, self.budget, self.n, self.best, self.bu, self.since = f, budget, 0, math.inf, None, 0
+
+    def __call__(self, u):
+        u = [min(1.0, max(0.0, v)) for v in u]
+        fu = self.f(u)
+        self.n += 1
+        if fu < self.best - 1e-9:
+            self.best, self.bu, self.since = fu, u, 0
+        else:
+            self.since += 1
+        return fu
+
+    def done(self):
+        return self.n >= self.budget or self.since >= PATIENCE
+
+
+def nelder_mead(f, u0, budget, step=0.15):
+    """Nelder-Mead simplex in [0, 1]^n (points clamped) -> (best u, its value, evaluations)."""
+    ev = _Budget(f, budget)
+    n = len(u0)
+    pts = [list(u0)] + [[v + (step if j == i else 0) * (1 if v < 0.5 else -1) for j, v in enumerate(u0)] for i in range(n)]
+    vals = [ev(p) for p in pts]
+    while not ev.done():
+        order = sorted(range(n + 1), key=lambda i: vals[i])
+        pts, vals = [pts[i] for i in order], [vals[i] for i in order]
+        c = [sum(p[j] for p in pts[:-1]) / n for j in range(n)]
+        refl = [c[j] + (c[j] - pts[-1][j]) for j in range(n)]
+        fr = ev(refl)
+        if fr < vals[0]:
+            exp = [c[j] + 2 * (c[j] - pts[-1][j]) for j in range(n)]
+            fe = ev(exp)
+            pts[-1], vals[-1] = (exp, fe) if fe < fr else (refl, fr)
+        elif fr < vals[-2]:
+            pts[-1], vals[-1] = refl, fr
+        else:
+            con = [c[j] + 0.5 * (pts[-1][j] - c[j]) for j in range(n)]
+            fc = ev(con)
+            if fc < vals[-1]:
+                pts[-1], vals[-1] = con, fc
+            else:  # shrink toward the best
+                for i in range(1, n + 1):
+                    if ev.done():
+                        break
+                    pts[i] = [pts[0][j] + 0.5 * (pts[i][j] - pts[0][j]) for j in range(n)]
+                    vals[i] = ev(pts[i])
+    return ev.bu, ev.best, ev.n
+
+
+def cma_diag(f, u0, budget, step=0.15, pop=8, seed=0):
+    """Separable (diagonal) CMA-ES (Ros & Hansen 2008) in [0, 1]^n, samples clamped -> (best u, its value, evaluations)."""
+    import random
+    rng = random.Random(seed)
+    ev = _Budget(f, budget)
+    n = len(u0)
+    mu = pop // 2
+    w = [math.log(mu + 0.5) - math.log(i + 1) for i in range(mu)]
+    w = [v / sum(w) for v in w]
+    mueff = 1 / sum(v * v for v in w)
+    cs = (mueff + 2) / (n + mueff + 5)
+    ds = 1 + 2 * max(0.0, math.sqrt((mueff - 1) / (n + 1)) - 1) + cs
+    cc = (4 + mueff / n) / (n + 4 + 2 * mueff / n)
+    c1 = 2 / ((n + 1.3) ** 2 + mueff) * (n + 2) / 3
+    cmu = min(1 - c1, 2 * (mueff - 2 + 1 / mueff) / ((n + 2) ** 2 + mueff) * (n + 2) / 3)
+    chin = math.sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n))
+    m, sigma, cdiag = list(u0), step, [1.0] * n
+    ps, pc = [0.0] * n, [0.0] * n
+    ev(m)
+    gen = 0
+    while not ev.done():
+        gen += 1
+        cand = []
+        for _ in range(pop):
+            if ev.done():
+                break
+            x = [min(1.0, max(0.0, m[j] + sigma * math.sqrt(cdiag[j]) * rng.gauss(0, 1))) for j in range(n)]
+            cand.append((ev(x), x))
+        if len(cand) < mu:
+            break
+        cand.sort(key=lambda q: q[0])
+        ys = [[(x[j] - m[j]) / sigma for j in range(n)] for _, x in cand[:mu]]
+        yw = [sum(w[i] * ys[i][j] for i in range(mu)) for j in range(n)]
+        m = [m[j] + sigma * yw[j] for j in range(n)]
+        ps = [(1 - cs) * ps[j] + math.sqrt(cs * (2 - cs) * mueff) * yw[j] / math.sqrt(cdiag[j]) for j in range(n)]
+        norm = math.sqrt(sum(v * v for v in ps))
+        hsig = norm / math.sqrt(1 - (1 - cs) ** (2 * gen)) / chin < 1.4 + 2 / (n + 1)
+        pc = [(1 - cc) * pc[j] + hsig * math.sqrt(cc * (2 - cc) * mueff) * yw[j] for j in range(n)]
+        cdiag = [(1 - c1 - cmu) * cdiag[j] + c1 * pc[j] ** 2 + cmu * sum(w[i] * ys[i][j] ** 2 for i in range(mu))
+                 for j in range(n)]
+        sigma *= math.exp(cs / ds * (norm / chin - 1))
+        sigma = min(sigma, 0.5)
+    return ev.bu, ev.best, ev.n
+
+
+METHODS = {"nm": nelder_mead, "cma": cma_diag}
+DEFAULT_METHOD = "nm"
+
+
+def _objective(patch, params, target):
+    x0 = [get(patch, a) for a, _ in params]
+
+    def build(u):
+        p = patch
+        for (a, kind), v, b in zip(params, u, x0):
+            val = decode(v, kind, b)
+            p = put(p, a, round(val, 1) if kind == "db" else float(f"{val:.3g}"))  # 3 significant digits: 124 Hz, 0.171 s
+        return p
+
+    def f(u):
+        return distance(sfx.render(build(u), seed=0), SR, target)
+
+    u0 = [encode(b, kind, b) for (_, kind), b in zip(params, x0)]
+    return f, build, u0, x0
+
+
+def fit_patches(patches, target, budget=200, free=None, method=DEFAULT_METHOD, log=None):
+    """Fit each candidate patch to the target. With several, successive halving: each gets min(30, budget // n)
+    evaluations, then the best continues from its best point with what is left. -> results, best first:
+    [{"name", "start", "end", "evals", "patch", "moved": [text, ...], "params"}]."""
+    opt = METHODS[method]
+    first = budget if len(patches) == 1 else min(30, budget // len(patches))
+    res = []
+    for p in patches:
+        params = free_params(p, free)
+        f, build, u0, x0 = _objective(p, params, target)
+        start = f(u0)
+        if params:
+            u, end, n = opt(f, u0, max(1, first - 1))
+        else:
+            u, end, n = u0, start, 0
+        res.append({"name": p.get("name", "patch"), "start": start, "end": min(end, start), "evals": n + 1,
+                    "u": u if end < start else u0, "build": build, "f": f, "params": params, "x0": x0})
+        if log:
+            log(f"  {res[-1]['name']}: distance {start:.2f} -> {res[-1]['end']:.2f} in {n + 1} evaluations")
+    res.sort(key=lambda r: r["end"])
+    left = budget - sum(r["evals"] for r in res)
+    if len(res) > 1 and left > 8 and res[0]["params"]:
+        top = res[0]
+        u, end, n = opt(top["f"], top["u"], left, step=0.08)
+        if end < top["end"]:
+            top["u"], top["end"] = u, end
+        top["evals"] += n
+        if log:
+            log(f"  {top['name']}: continued, distance -> {top['end']:.2f} ({top['evals']} evaluations in all)")
+    for r in res:
+        r["patch"] = r["build"](r["u"])
+        moved = []
+        for (a, kind), b in zip(r["params"], r["x0"]):
+            v = get(r["patch"], a)
+            size = abs(math.log(max(v, EPS) / max(b, EPS))) if kind == "log" else abs(v - b) / (12 if kind == "db" else 0.5)
+            moved.append((size, f"{a} {b:g} -> {v:g}"))
+        r["moved"] = [t for s, t in sorted(moved, reverse=True)[:4] if s > 0.05]
+        for k in ("build", "f", "u", "x0"):
+            del r[k]
+    return res
+
+
 def load(path):
     """The example as mono samples at sfx.SR (any rate or format the doctor reads)."""
     try:
         return doctor.read_wav_at(path, SR)
     except (OSError, doctor.AudioError) as ex:
         sys.exit(str(ex))
+
+
+def fit_cli(args):
+    import time
+    files, missing = doctor.expand(args.patches)
+    if missing:
+        sys.exit("no patch matches " + ", ".join(missing))
+    patches = []
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            p = json.load(f)
+        try:
+            sfx.validate(p)
+        except ValueError as ex:
+            sys.exit(f"{path}: {ex}")
+        p.setdefault("name", os.path.splitext(os.path.basename(path))[0])
+        patches.append(p)
+    x = load(args.ref)
+    target = Target(x, SR, args.ref)
+    free = [a.strip() for a in args.free.split(",")] if args.free else None
+    t = time.time()
+    distance(sfx.render(patches[0], seed=0), SR, target)
+    each = time.time() - t
+    print(f"fit {len(patches)} candidate(s) to {args.ref}, {args.budget} renders, about {each * args.budget / 60:.1f} min")
+    res = fit_patches(patches, target, args.budget, free, log=print)
+    os.makedirs(args.out, exist_ok=True)
+    print(f"{'candidate':24} {'start':>7} {'end':>7} {'renders':>8}  moved most")
+    for r in res:
+        print(f"{r['name'][:24]:24} {r['start']:7.2f} {r['end']:7.2f} {r['evals']:8d}  " + "; ".join(r["moved"]))
+    best = res[0]
+    p = best["patch"]
+    orig = next(q for q in patches if q.get("name") == best["name"])
+    y = sfx.render(p, seed=0)
+    c0, c1 = check(sfx.render(orig, seed=0), SR, target), check(y, SR, target)
+    m, _ = doctor.analyze(y, SR)
+    _, dd, _ = doctor.ref_compare(y, SR, m, doctor.ref_load(args.ref))
+    out = os.path.join(args.out, f"{p['name']}_fit.json")
+    p = {**p, "name": p["name"] + "_fit",
+         "description": (p.get("description", "") + f" Fit to {os.path.basename(args.ref)}: distance "
+                         f"{best['start']:.1f} -> {best['end']:.1f}.").strip(),
+         "expect": {**p.get("expect", {}), "ref": os.path.relpath(os.path.abspath(args.ref), os.path.abspath(args.out)).replace(os.sep, "/"),
+                    "ref_distance": math.ceil(dd + 1)}}
+    with open(out, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(p, f, indent=2)
+        f.write("\n")
+    print(f"best: {best['name']} -> {out}  (doctor ref distance {dd:.1f}, pinned at {math.ceil(dd + 1)})")
+    print(f"check metric (not optimized): {c0:.2f} -> {c1:.2f}")
+    if c1 > c0 + 0.5:
+        print("  WARN the check metric rose while the distance fell: the fit may be gaming the distance. "
+              "Look at both spectrograms (doctor.py --png --ref) before trusting it.")
+    print("next: listen. review.py with the example next to the render; the ear decides.")
 
 
 def main(argv=None):
@@ -642,7 +858,15 @@ def main(argv=None):
     a.add_argument("file")
     a.add_argument("--json", help="write the draft patch here")
     a.add_argument("--png", action="store_true", help="write <name>_analysis.png (the doctor's spectrogram)")
+    fp = sub.add_parser("fit", help="tune candidate patches toward the example; writes <name>_fit.json")
+    fp.add_argument("patches", nargs="+", help="candidate patch JSONs (globs work)")
+    fp.add_argument("--ref", required=True, help="the example sound")
+    fp.add_argument("--budget", type=int, default=200, help="renders in all (default 200)")
+    fp.add_argument("--free", help="comma-separated addresses to fit instead of the defaults, e.g. 0.env.release,1.gain_db")
+    fp.add_argument("-o", "--out", default=".", help="folder for <name>_fit.json (default: here)")
     args = ap.parse_args(argv)
+    if args.cmd == "fit":
+        return fit_cli(args)
     if args.cmd == "analyze":
         x = load(args.file)
         res = analyze(x, SR)
