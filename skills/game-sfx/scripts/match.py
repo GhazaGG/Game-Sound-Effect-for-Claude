@@ -66,8 +66,8 @@ def _line(ts, ys):
 
 def tracks(x, sr, size=None, hop=None, floor_db=60):
     """Sinusoidal partial tracks (McAulay-Quatieri style), strongest first:
-    [{"f": Hz (median), "db": peak level dB, "t60": s, "n": frames, "start": s, "rise": start to peak s,
-      "spread": max / min frequency - 1}, ...].
+    [{"f": Hz (median), "db": peak level dB, "t60": s, "n": frames, "start": s,
+      "spread": 90th / 10th percentile frequency - 1 over the frames within 20 dB of the peak, "bin": FFT bin Hz}, ...].
     A peak must be the largest bin within +-2 bins (Hann side lobes sit 2.5 bins out, next to the main lobe), within `floor_db` of the loudest
     frame, and is refined by parabolic interpolation on dB. Peaks link to the nearest live track within 3%;
     tracks shorter than 3 frames (noise, the strike's click) are dropped. T60 is a line fit to dB over the track after its
@@ -122,8 +122,11 @@ def tracks(x, sr, size=None, hop=None, floor_db=60):
             if slope < 0:
                 t60 = min(-60 / slope, 4 * len(x) / sr)
         fs = sorted(p[1] for p in tr)
+        # frequency spread over the loud frames only (10th to 90th percentile): a quiet tail's estimates wobble
+        ls = sorted(p[1] for p in tr if p[2] > lvls[ip] - 20)
+        lo, hi = ls[len(ls) // 10], ls[(len(ls) * 9) // 10]
         out.append({"f": fs[len(fs) // 2], "db": lvls[ip], "t60": t60, "n": len(tr), "start": tr[0][3],
-                    "rise": tr[ip][3] - tr[0][3], "spread": fs[-1] / fs[0] - 1})
+                    "spread": hi / lo - 1, "bin": sr / size})
     # one mode can break into pieces (a beat, a dip): keep the strongest piece within 1%
     out.sort(key=lambda q: -q["db"])
     kept = []
@@ -134,10 +137,11 @@ def tracks(x, sr, size=None, hop=None, floor_db=60):
 
 
 def struck(q):
-    """A mode of a struck object: it rings (has a T60), peaks within 40 ms of its start and holds its frequency (2%).
-    A swung stick's aeolian whistle is tonal too, but it swells and glides with the speed, so it breaks into many short
-    tracks that rise slowly: those are not modes. Under 60 Hz is rumble or handling noise in a recording."""
-    return q["t60"] and q["rise"] <= 0.04 and q["spread"] <= 0.02 and q["f"] >= 60
+    """A mode of a struck object: it rings (has a T60) and holds its frequency (3%, or 1.5 FFT bins for low modes, where
+    one bin is wider than 3%). Under 60 Hz is rumble or handling noise in a recording. Whether the sound is struck at all is decided by its attack (see IMPULSIVE_MS), not per track:
+    a rule "peaks within 40 ms of the track's start" threw away the strongest, lowest modes of CC0 recordings (a track
+    linked to noise before the hit, or peaking on a second tap), and the ear heard every copy as pitched too high."""
+    return q["t60"] and q["spread"] <= max(0.03, 1.5 * q["bin"] / q["f"]) and q["f"] >= 60
 
 
 def modes_from_tracks(trks, span_db=40, max_modes=12):
@@ -434,7 +438,15 @@ def analyze(x, sr):
     draft = {"name": "draft", "description": "Draft from match.py analyze; refine with match.py fit.",
              "layers": layers, "master": master}
 
-    gaps = _gap_words(_residual(x, sr, draft))
+    res = _residual(x, sr, draft)
+    lack_air = [c for c, g in res if c >= 4000 and g <= -10]
+    if band and lack_air:
+        # A real swing carries air hiss above the swept band; the ear hears it as "high" (a copy without it was heard
+        # as not high enough). The same envelope, high-passed where the residual starts lacking; fit sets its level.
+        layers.append({"wave": "noise", "env": dict(env), "filters": [{"type": "highpass", "cutoff": round(min(lack_air))}],
+                       "gain_db": -12, "at": [round(t_env, 3)]})
+        res = _residual(x, sr, draft)
+    gaps = _gap_words(res)
     lines = [f"length {m['duration'] * 1000:.0f} ms, {m['lufs']:.1f} LUFS, attack {m['attack_ms']:.0f} ms, "
              f"decay {m['decay_ms']:.0f} ms  [high]"]
     gap_txt = ""
